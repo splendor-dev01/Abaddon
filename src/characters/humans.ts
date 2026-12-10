@@ -39,6 +39,9 @@ export const SETS = [
 export const HEADGEAR_PIECES = ['hg_bare', 'hg_helmet', 'hg_mask', 'hg_horns', 'hg_hood', 'hg_halo'];
 export const CAPE_PIECES = [null, 'cape_short', 'cape_long'];
 
+// Hosts that cannot serve .glb get the same models as embedded glTF JSON (scripts/glb-to-gltf-json.mjs).
+const CHAR_EXT = import.meta.env.VITE_CHAR_EXT || '.glb';
+
 type Base = { scene: T.Object3D; clips: T.AnimationClip[]; meta: any };
 const BASES: Record<string, Base> = {};
 let envTex: T.Texture = null;
@@ -49,7 +52,7 @@ export async function loadHumans(onProgress?: (k: number) => void) {
   let done = 0;
   await Promise.all(
     names.map(async (n) => {
-      const g = await loader.loadAsync(import.meta.env.BASE_URL + 'assets/characters/' + n + '.glb');
+      const g = await loader.loadAsync(import.meta.env.BASE_URL + 'assets/characters/' + n + CHAR_EXT);
       let meta: any = {};
       g.scene.traverse((o: any) => {
         if (o.userData && o.userData.abaddon) meta = JSON.parse(o.userData.abaddon);
