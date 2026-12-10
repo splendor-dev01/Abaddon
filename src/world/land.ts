@@ -6,6 +6,7 @@ import { col } from '../core/util';
 import { DATA } from '../data/load';
 import { i16 } from '../data/nyc';
 import { pip } from './collision';
+import { addDetail } from './surfaces';
 /* ---------- land ---------- */
 export const LAND = [];
 {
@@ -63,9 +64,13 @@ export function buildLand() {
     const g = new T.ShapeGeometry(shapes);
     const m = new T.Mesh(
       g,
-      new T.MeshLambertMaterial({
-        color: col(L.name === 'Manhattan' ? '#8f908b' : L.name === 'New Jersey' ? '#6f7a66' : '#7f8279'),
-      }),
+      // the open ground between buildings and kerbs is sidewalk: concrete slabs (Poly Haven CC0)
+      addDetail(
+        new T.MeshLambertMaterial({
+          color: col(L.name === 'Manhattan' ? '#8f908b' : L.name === 'New Jersey' ? '#6f7a66' : '#7f8279'),
+        }),
+        { mode: 'world', id: 'concrete_pavement', strength: L.name === 'Manhattan' ? 1 : 0.4 },
+      ),
     );
     m.rotation.x = -Math.PI / 2;
     m.receiveShadow = true;

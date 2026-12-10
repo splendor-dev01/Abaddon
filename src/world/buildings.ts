@@ -5,6 +5,7 @@ import { maxAniso } from '../core/renderer';
 import { canvasEl, col, hash01, mulberry } from '../core/util';
 import { envHooks } from '../environment/env';
 import { inBuilding, ringArea } from './collision';
+import { addDetail } from './surfaces';
 /* ---------- facade textures (original, procedural) ---------- */
 export const FAC = [
   {
@@ -254,20 +255,29 @@ export function storeTex(emi) {
   t.anisotropy = maxAniso;
   return t;
 }
+// facade variant -> [Poly Haven texture, strength]; variants 2, 3 and 6 are glass
+const FAC_DETAIL: Record<number, [string, number]> = {
+  0: ['brick_wall_001', 0.6],
+  1: ['concrete_wall_003', 0.35],
+  4: ['concrete_wall_003', 0.3],
+  5: ['brick_wall_001', 0.55],
+};
 export let FACMAT = [],
   STOREMAT = null;
 export const ROOFMAT = new T.MeshLambertMaterial({ vertexColors: true });
 export const LOMAT = new T.MeshLambertMaterial({ vertexColors: true, emissive: 0x000000 });
 export function initFacades() {
-  FACMAT = FAC.map(
-    (P, v) =>
-      new T.MeshLambertMaterial({
-        map: facadeTex(v, false),
-        emissiveMap: facadeTex(v, true),
-        emissive: 0xffffff,
-        emissiveIntensity: 0.2,
-      }),
-  );
+  FACMAT = FAC.map((P, v) => {
+    const m = new T.MeshLambertMaterial({
+      map: facadeTex(v, false),
+      emissiveMap: facadeTex(v, true),
+      emissive: 0xffffff,
+      emissiveIntensity: 0.2,
+    });
+    // masonry variants get real brick / stone texture on their wall areas (glass curtain walls stay as drawn)
+    const d = FAC_DETAIL[v];
+    return d ? addDetail(m, { mode: 'uv', id: d[0], strength: d[1], uvMetres: 16, wall: col(P.wall) }) : m;
+  });
   STOREMAT = new T.MeshLambertMaterial({
     map: storeTex(false),
     emissiveMap: storeTex(true),

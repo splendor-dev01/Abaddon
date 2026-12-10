@@ -6,9 +6,9 @@ Chromium, screenshots in `shots/`, which is not committed). Everything else is m
 | Directive milestone | Status | What exists | What does not |
 |---|---|---|---|
 | 1. Audit | Done | This file; `docs/RESEARCH.md`; `DATA_SOURCES.md` | — |
-| 2. Human foundation | Done (first version) | Eight MakeHuman CC0 bodies with fitted skeletons, CMU mocap clips (idle, walk, run, guard, punch, punch mirrored, kick, jump), retargeting pipeline, ordinary NPC people distinct from player skins | Textured skin, strand or card hair, faces beyond the base mesh, facial animation, IK |
+| 2. Human foundation | Done (first version) | Eight MakeHuman CC0 bodies with fitted skeletons, CMU mocap clips (idle, walk, run, guard, punch, punch mirrored, kick, jump), retargeting pipeline, ordinary NPC people distinct from player skins | Strand hair (hair is MakeHuman alpha cards), faces beyond the base mesh, facial animation, IK, normal/AO maps on bodies and clothes. Now done: photographed CC0 skin textures, real hair, eyebrows and eyelashes, and fitted MakeHuman clothes and shoes (see DATA_SOURCES.md) |
 | 3. Playable characters | Done (first version) | Male and female player bodies; five skin sets (Vanguard, Shadow Operative, Rogue Commander, Dread Knight, Celestial) with distinct silhouettes; faction palettes; headgear, cape, build, emblem, tone, colours; saved in localStorage and sent to other players through the existing multiplayer | Legendary and faction-exclusive skins, separate gloves/boots/back slots, unlockable collections, per-part face and hair editing |
-| 4. City reconstruction | Not started in this pass | The inherited Midtown model (real footprints and streets, simple facades) | Fresh data from NYC Open Data/OSM (hosts blocked here), textured facades, other cities. Only part of Midtown Manhattan exists: no other part of New York or any other city is recreated |
+| 4. City reconstruction | Partial | `public/data/nyc-midtown.json` is rebuilt by script from NYC Open Data (building footprints with roof heights, Parks properties, borough shorelines) and Census TIGER/Line 2024 streets. Poly Haven CC0 brick, stone, asphalt and concrete textures are on facades, roads and sidewalks | OSM (no response from overpass-api.de here), per-building facade materials and window layouts (facades are procedural styles picked per building), landmarks modelled individually, terrain, other cities. Only Midtown is playable; the rest of Manhattan is a skyline of extruded towers; Brooklyn, Queens and New Jersey are procedural stand-ins |
 | 5. World population | Partial | Pedestrians near the camera are skinned people in everyday clothes, walking and running with mocap; traffic as before; day/night and rain as before | Ambient sound, smoke, fire, destruction and repair |
 | 6. Game integration | Done for characters | Players, bots and remote players use the new characters; attacks play mocap clips stretched to the game's timing; wardrobe has Skin and Body rows; the game is renamed ABADDON with Team Save the World / Team Destroy the World | Authoritative backend, persistent global war, accounts. Territory ownership is still client-side, as in the prototype, and the command center says the global war state is story setup, not live data |
 | 7. Testing and optimisation | Partial | Typecheck and production build pass; the screenshot tour runs with no errors; shadow LOD by distance; pooled skinned crowd | Character mesh LOD, GLB compression, real-GPU profiling (only SwiftShader is available here) |
@@ -19,7 +19,7 @@ Chromium, screenshots in `shots/`, which is not committed). Everything else is m
 |---|---|---|
 | Triangles, street view | ≈1.9 M | ≈2.65 M |
 | Draw calls, street view | ≈640 | ≈620 |
-| Download | ≈1.3 MB data + JS | + ≈18 MB character GLBs (uncompressed) |
+| Download | ≈1.3 MB data + JS | ≈1.0 MB data + JS; ≈37 MB character GLBs with textures (uncompressed); 0.35 MB surface textures |
 
 ## Compatibility
 

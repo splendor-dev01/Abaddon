@@ -1,21 +1,39 @@
 # Data sources
 
-Status: **inherited from the prototype, not yet re-fetched from the primary sources.** The file
-`public/data/nyc-midtown.json` is byte-for-byte the JSON that was embedded in `reference/fault-line-nyc.html`.
-Rebuilding it from the primary sources with scripts in `scripts/` is the next pipeline milestone.
+Status: `public/data/nyc-midtown.json` is **rebuilt from the primary sources** by `scripts/data/build_nyc.py`
+(`fetch` then `build`; standard-library Python). Last build: December 10, 2026. Some fields are kept from the
+prototype's file and are labelled "kept" below.
 
 Projection: local meters from origin lat 40.781489324857006, lon −73.97696290461201; x = east, y = north
-(world z = −y). Manhattan grid axis: avenues run about 60.9° from east.
+(world z = −y), x = (lon − lon0)·111320·cos(lat0), y = (lat − lat0)·110540. Manhattan grid axis: avenues run about 60.9°
+from east.
 
-| Field in the JSON | Content | Upstream source (as recorded in HANDOFF.md) | License / terms | Status |
+| Field in the JSON | Content | Source | License / terms | Status |
 |---|---|---|---|---|
-| `bld` | 7,179 Midtown footprints + roof heights (int16, decimeters) | NYC Open Data, Building Footprints (dataset 5zhs-2jue), via GitHub mirror `anchitjaincfa/manhattan-3d` | NYC Open Data Terms of Use; **the mirror has no license file** | Must be re-fetched directly from NYC Open Data |
-| `lod` | 4,646 towers outside the district (distant skyline) | same as above | same | same |
-| `roads`, `names` | Street centerlines with class and name | US Census TIGER/Line roads, via `fillerwriter/nyc-streets` (Unlicense) | Public domain (US Government work) | Re-fetch from census.gov |
-| `land`, `landNames` | Manhattan, Brooklyn, Queens, Bronx shorelines; New Jersey | NYC borough boundaries via `dwillis/nyc-maps`; NJ from Natural Earth 1:10m land | NYC Open Data Terms of Use; Natural Earth is public domain | NJ is coarse (1:10m) |
-| `globe` | World coastlines for the opening globe | Natural Earth 1:110m land | Public domain | OK |
-| `parks` | Central Park (south part) and Bryant Park | **Hand-placed 4-corner rectangles, not dataset outlines** | n/a | Replace with NYC Parks properties data |
-| `avenues`, `streets`, `district`, `grid` | Grid-axis offsets used for zones and spawn points | Derived by hand from the street data | n/a | Derived values |
+| `bld` | 7,115 footprints whose centroid is in the Midtown play district, with roof heights (int16, decimeters). Footprints are simplified to 0.35 m and rounded to whole meters | NYC Open Data **Building Footprints** (`5zhs-2jue`, NYC Office of Technology and Innovation), SODA API, rows last updated 2026-12-06. Manhattan tax lots only (`base_bbl` 1…); feature codes 2100 building, 5100 under construction and 5110 garage are kept. Skybridges (2110), cantilevers (1006) and minor structures (1000-series) are dropped; 56 rows with no roof height are skipped | NYC Open Data Terms of Use | Rebuilt |
+| `lod` | 4,590 Manhattan towers outside the district (roof ≥ 30 m and footprint ≥ 150 m²), used for the distant skyline | same | same | Rebuilt |
+| `roads`, `names` | 13,325 street segments with class and name. TIGER chains are split at every shared vertex, so segments meet at intersections. Classes: 1 S1100 highway, 2 S1200 avenue, 3 S1400 local street, 4 S1630 ramp, 5 S1710/S1720/S1820/S1830 walkway, stairs or path, 6 S1730 alley | US Census **TIGER/Line 2024** roads, New York County (`tl_2024_36061_roads.zip`, www2.census.gov) | Public domain (US Government work) | Rebuilt |
+| `parks` | 203 NYC Parks properties in Manhattan (≥ 0.3 acre; strips, malls, parkways and lots left out), outer ring simplified to 1.5 m. Central Park and Bryant Park come first because the tree planting uses them | NYC Open Data **Parks Properties** (`enfh-gkve`, NYC Parks) | NYC Open Data Terms of Use | Rebuilt (replaces the old hand-placed rectangles) |
+| `land`, `landNames` | Shorelines of Manhattan, Brooklyn, Queens and the Bronx, clipped to the map window | NYC Open Data **Borough Boundaries** (`gthc-hcne`, NYC Department of City Planning, clipped to the shoreline) | NYC Open Data Terms of Use | Rebuilt |
+| `land` (New Jersey) | New Jersey shore | Natural Earth 1:10m land | Public domain | Kept (coarse) |
+| `globe` | World coastlines for the opening globe | Natural Earth 1:110m land | Public domain | Kept |
+| `avenues`, `streets`, `district`, `grid`, `origin` | Projection and grid-axis offsets used for zones and spawn points | Derived by hand in the prototype | n/a | Kept. Checked against the new TIGER centerlines: most avenues are within 3 m; 12th Ave is 7 m off, 9th Ave 19 m and 11th Ave 21 m. The 6th Ave check mixes in segments named "6th Ave" outside Midtown; in Midtown TIGER calls it "Ave of the Americas" |
+
+## City surface textures
+
+`scripts/data/fetch_polyhaven.py` downloads these from the Poly Haven API (api.polyhaven.com, dl.polyhaven.org) into
+`public/assets/textures/`. Each is 512 px and normalized so the game can multiply a surface by it
+(`src/world/surfaces.ts`).
+
+| Texture | Used on | Real size | Authors (Poly Haven) | License |
+|---|---|---|---|---|
+| Brick Wall 001 (`brick_wall_001`) | wall areas of the two brick facade styles | 3 m | Dimitrios Savva (photography), Rob Tuytel (processing) | CC0 1.0 |
+| Concrete Wall 003 (`concrete_wall_003`) | wall areas of the two stone/concrete facade styles | 3 m | Dimitrios Savva, Rico Cilliers | CC0 1.0 |
+| Asphalt 02 (`asphalt_02`) | road surfaces | 3 m | Rob Tuytel | CC0 1.0 |
+| Concrete Pavement (`concrete_pavement`) | sidewalks and open ground | 1.8 m | Charlotte Baglioni | CC0 1.0 |
+
+The window layouts on the facades are still the prototype's procedural drawings (original work). They are not
+photographs of the real buildings: no per-building facade data is used.
 
 One-way street directions are encoded in code (`world/streets.ts`, `AVDIR`) from known Manhattan patterns, not from a
 dataset. Buildings across the rivers are procedural stand-ins (`world/filler.ts`), not real data.

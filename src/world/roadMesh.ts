@@ -4,6 +4,7 @@ import { gb, gbGeo } from '../core/geom';
 import { scene } from '../core/renderer';
 import { col } from '../core/util';
 import { inPark } from './land';
+import { addDetail } from './surfaces';
 import { EDGES, NODES, ROADS, dashes, rectXZ, ribbon } from './streets';
 export function buildRoads() {
   const A = gb(),
@@ -63,12 +64,15 @@ export function buildRoads() {
   }
   const am = new T.Mesh(
     gbGeo(A),
-    new T.MeshLambertMaterial({
-      vertexColors: true,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    }),
+    addDetail(
+      new T.MeshLambertMaterial({
+        vertexColors: true,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      }),
+      { mode: 'world', id: 'asphalt_02', strength: 0.55 },
+    ),
   );
   am.receiveShadow = true;
   scene.add(am);

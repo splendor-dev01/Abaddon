@@ -5,7 +5,7 @@
 | Asset | File | Content |
 |---|---|---|
 | Player bodies | `public/assets/characters/player_male.glb`, `player_female.glb` (≈3.8 MB each) | Athletic MakeHuman body, 33-bone skeleton, 8 animation clips, 5 skin sets, 6 headgear pieces, 2 capes |
-| Civilian bodies | `civ_male_a/b/c.glb`, `civ_female_a/b/c.glb` (≈1.8–1.9 MB each) | Six ordinary bodies (different age, height, weight, ancestry mix), same clips, everyday clothes and hair |
+| Civilian bodies | `civ_male_a/b/c.glb`, `civ_female_a/b/c.glb` (≈4.1–5.1 MB each) | Six ordinary bodies (different age, height, weight, ancestry mix), same clips, real MakeHuman clothes, shoes and hair plus the palette garments |
 
 Animation clips (all retargeted from CMU motion capture and baked into every GLB): `idle` (40_10, 4 s), `walk`
 (08_01, 1.0 s cycle), `run` (09_01, 0.73 s cycle), `guard` (14_01 boxing stance, looped), `punch` (13_17),
@@ -79,18 +79,30 @@ with glowing straps, wraps and a holster. Rogue Commander has a long open coat, 
 Dread Knight has a heavy cuirass with a burning core, spiked triple pauldrons, tassets and spiked knees. Celestial
 has white-and-gold plate, blade wings and a tabard.
 
-Civilians (`civilianLook`) get a random everyday outfit (T-shirt, long sleeves or jacket; trousers, shorts or skirt;
-shoes; short, long or bun hair) and never wear armour.
+Civilians (`civilianLook`) never wear armour. Three in four wear one of their body's real MakeHuman outfits (photographed
+fabric textures; casual, work, elegant or sport) with real shoes and hair. The rest wear the original palette-coloured
+garments (T-shirt, long sleeves or jacket; trousers, shorts or skirt) with real hair.
+
+## Real MakeHuman assets (CC0)
+
+`tools/characters/mhproxy.py` fits MakeHuman `.mhclo` proxies (clothes, shoes, hair, eyebrows, eyelashes) to every
+morphed body. Each proxy vertex is bound to three body vertices plus an offset scaled to the body, so the fit is exact,
+and skin weights come from the same three vertices. Every body has a photographed skin texture chosen for its age and
+ancestry. In the game, civilians show it as photographed. Players' skin is tinted to the tone picked in the wardrobe
+(texture × tone ÷ the texture's mean colour, which the build writes to the GLB as `texAvg`). Hair is tinted the same
+way. A player with a bare head wears real hair (male short02, female ponytail01). Mask and halo keep the sculpted
+short hair that is part of those pieces. Helmet and hood hide the eyebrows and eyelashes. The asset list and the logo
+and trademark edits are in DATA_SOURCES.md.
 
 ## Limitations
 
-* Bodies and clothes have no textures: no skin pores, fabric weave or normal maps. Materials are flat PBR colours.
-  The CC0 texture and hair libraries (Poly Haven, the MakeHuman asset packs) are not reachable from the build
-  environment.
-* Hair is a shell or simple sheet, not strands or cards. No eyebrows, eyelashes or teeth.
+* Skin, clothes and hair have colour textures only: no normal, roughness or AO maps yet. The armour is untextured
+  PBR colour. Faces are the MakeHuman base face with no expression shapes, and there is no teeth mesh.
+* Hair is alpha-cut cards (MakeHuman), not strands. It is drawn with alpha test, so edges are hard at low resolution.
 * No facial animation, no finger animation beyond the mocap's coarse hand bones, no IK (feet can slide when the game
   speed exceeds the clip's natural speed; sprint speed is far above a human run).
 * Only the clips listed above exist. Crouch, climb, aim, reload, death and interaction clips are not built yet:
   death, dodge and hit reactions are procedural overlays.
 * Every body is full resolution (≈19k vertices). There is no mesh LOD yet, only shadow LOD by distance.
-* The GLBs are uncompressed (≈18 MB in total).
+* The GLBs are uncompressed (≈37 MB in total, mostly textures; every civilian GLB carries 2–3 outfits, 2 pairs of
+  shoes and 2–3 hairstyles).
