@@ -1,0 +1,335 @@
+// Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
+// Module evaluation order mirrors the order of sections in the original single-file prototype.
+import './styles.css';
+import './core/util';
+import './core/renderer';
+import './core/geom';
+import './environment/env';
+import './characters/skins';
+import './characters/rig';
+import './data/load';
+import './data/nyc';
+import './world/collision';
+import './world/land';
+import './world/streets';
+import './world/roadMesh';
+import './world/buildings';
+import './world/streaming';
+import './world/furniture';
+import './world/billboards';
+import './world/filler';
+import './traffic/traffic';
+import './crowds/peds';
+import './navigation/nav';
+import './world/coreMarker';
+import './combat/fighters';
+import './combat/attacks';
+import './combat/effects';
+import './characters/pose';
+import './core/state';
+import './combat/ai';
+import './combat/player';
+import './combat/simulate';
+import './ui/hud';
+import './ui/input';
+import './ui/menu';
+import './net/multiplayer';
+import './globe/globe';
+import './ui/command';
+import './camera/flyover';
+import './ui/settings';
+import './ui/minimap';
+import './camera/camera';
+import './core/viewport';
+import './net/recruit';
+import * as T from 'three';
+import { updCamera } from './camera/camera';
+import { fly, startFlyover } from './camera/flyover';
+import { pose } from './characters/pose';
+import { cleanSkin } from './characters/skins';
+import { resetBots } from './combat/ai';
+import { FAULT_C, updFlash, updParticles, updRings } from './combat/effects';
+import { FIGHTERS, mkFighter } from './combat/fighters';
+import { keys } from './combat/player';
+import { separate, updFighter } from './combat/simulate';
+import { camera, renderer, scene } from './core/renderer';
+import { S, player, setPlayer } from './core/state';
+import { $, HERO, VILL, clamp, fail, lerp, nextFrame } from './core/util';
+import { resize } from './core/viewport';
+import { PEDS, initPeds, updPeds } from './crowds/peds';
+import { BW, TS } from './data/nyc';
+import { ENV, QUAL, sky, stars, updEnv, updRain } from './environment/env';
+import { buildGlobe, gCam, gScene, setGlobeClock, updGlobe } from './globe/globe';
+import { indexNodes, initStaging } from './navigation/nav';
+import { netTick } from './net/multiplayer';
+import { CARS, initTraffic, updTraffic } from './traffic/traffic';
+import { openCommand, pickFaction } from './ui/command';
+import { newRound, updHud } from './ui/hud';
+import { enterCity, loadProfile, refreshMenu } from './ui/menu';
+import { drawMini } from './ui/minimap';
+import { applyQuality, updLocation, updStats } from './ui/settings';
+import { buildBillboards, updBillboards } from './world/billboards';
+import { buildBuildings, initFacades } from './world/buildings';
+import { BLD, LODB } from './world/collision';
+import { core, coreMat, ringMat } from './world/coreMarker';
+import { buildFiller } from './world/filler';
+import { buildFurniture } from './world/furniture';
+import { buildLand } from './world/land';
+import { buildRoads } from './world/roadMesh';
+import { TILE_ARR, streamTiles } from './world/streaming';
+import { EDGES, NODES, ROADS, buildGraph } from './world/streets';
+/* ================= boot ================= */
+function setProg(p, txt) {
+  $('lprog').style.width = (p * 100).toFixed(0) + '%';
+  if (txt) $('lstep').textContent = txt;
+}
+async function chunked(list, fn, p0, p1, txt) {
+  let t0 = performance.now();
+  for (let i = 0; i < list.length; i++) {
+    fn(list[i], i);
+    if (performance.now() - t0 > 30) {
+      setProg(lerp(p0, p1, i / list.length), txt);
+      await nextFrame();
+      t0 = performance.now();
+    }
+  }
+}
+async function boot() {
+  resize();
+  applyQuality();
+  loadProfile();
+  setProg(0.03, 'Reading NYC Open Data footprints for ' + BLD.length.toLocaleString() + ' Midtown buildings');
+  await nextFrame();
+  initFacades();
+  setProg(0.08, 'Building Manhattan, the rivers and the far shores');
+  await nextFrame();
+  buildLand();
+  buildGraph();
+  indexNodes();
+  initStaging();
+  setProg(0.14, 'Laying ' + ROADS.length.toLocaleString() + ' street segments from US Census TIGER/Line');
+  await nextFrame();
+  buildRoads();
+  setProg(0.2, 'Street trees, lamps, hydrants and signals');
+  await nextFrame();
+  buildFurniture();
+  buildBillboards();
+  buildFiller();
+  setProg(0.26, 'Raising the skyline beyond Midtown');
+  await nextFrame();
+  const farChunks = [];
+  for (let i = 0; i < LODB.length; i += 600) farChunks.push(LODB.slice(i, i + 600));
+  await chunked(
+    farChunks,
+    (ch) => {
+      scene.add(buildBuildings(ch, 'far'));
+    },
+    0.26,
+    0.42,
+    'Raising the skyline beyond Midtown',
+  );
+  await chunked(
+    TILE_ARR,
+    (t) => {
+      t.lo = buildBuildings(t.list, 'lo');
+      scene.add(t.lo);
+    },
+    0.42,
+    0.62,
+    'Midtown at a distance',
+  );
+  const near = TILE_ARR.filter((t) => Math.hypot(t.cx - TS.x, t.cz - TS.z) < Math.min(700, QUAL[ENV.quality].R)).sort(
+    (a, b) => Math.hypot(a.cx - TS.x, a.cz - TS.z) - Math.hypot(b.cx - TS.x, b.cz - TS.z),
+  );
+  await chunked(
+    near,
+    (t) => {
+      t.hi = buildBuildings(t.list, 'hi');
+      scene.add(t.hi);
+      t.lo.visible = false;
+    },
+    0.62,
+    0.86,
+    'Detailing Times Square and Midtown streets',
+  );
+  setProg(0.88, 'Traffic, crowds and both teams');
+  await nextFrame();
+  initTraffic();
+  initPeds();
+  setPlayer(
+    mkFighter({
+      type: 'player',
+      side: S.side,
+      name: S.name || 'You',
+      skin: cleanSkin(S.skin, S.side),
+      x: TS.x,
+      z: TS.z + 8,
+      hp: 140,
+    }),
+  );
+  player.active = false;
+  player.max = 140;
+  resetBots('h', 8, 8);
+  buildGlobe();
+  setProg(1, 'Ready');
+  camera.position.set(TS.x - BW.x * 200, 140, TS.z - BW.z * 200);
+  camera.lookAt(TS.x, 20, TS.z);
+  $('loading').hidden = true;
+  let seen = false;
+  try {
+    seen = localStorage.getItem('faultline.nyc.seen') === '1';
+  } catch (e) {}
+  if (seen && S.skinSet) {
+    openCommand();
+  } else {
+    S.mode = 'intro';
+    S.view = 'globe';
+    $('intro').hidden = false;
+    setGlobeClock(0);
+  }
+  requestAnimationFrame(frame);
+}
+
+let last = performance.now(),
+  hudT = 0,
+  miniT = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  update(dt);
+  render();
+}
+function render() {
+  if (S.view === 'globe') renderer.render(gScene, gCam);
+  else renderer.render(scene, camera);
+}
+function update(dt) {
+  updStats(dt);
+  if (S.view === 'globe') {
+    updGlobe(dt);
+    return;
+  }
+  let sdt = dt;
+  if (S.hitstop > 0) {
+    S.hitstop -= dt;
+    sdt *= 0.12;
+  }
+  S.time += sdt;
+  if (S.mode === 'menu' || S.mode === 'wardrobe' || S.mode === 'flyover') {
+    for (const f of FIGHTERS) if (f.type === 'bot') f.active = true;
+    if (player) player.active = false;
+  }
+  updFlash(dt);
+  if (S.roundEnd > 0) {
+    S.roundEnd -= sdt;
+    if (S.roundEnd <= 0) newRound();
+  }
+  const frozen = S.mode === 'wardrobe';
+  for (const f of FIGHTERS.slice()) {
+    if (f === player && S.mode !== 'play') {
+      f.dead = 0;
+      continue;
+    }
+    updFighter(f, frozen && f === player ? 0 : sdt);
+  }
+  separate();
+  updTraffic(sdt);
+  updPeds(sdt, S.time);
+  updParticles(sdt);
+  updRings(sdt);
+  updRain(dt);
+  updBillboards(dt, ENV.night);
+  for (const f of FIGHTERS) {
+    pose(f, f.type === 'player' && S.mode !== 'play' ? dt * 0.2 : sdt);
+    f.rig.root.visible =
+      !(f.dead > 0 && f.deadT > 3.2) && !(f === player && S.mode === 'flyover' && fly && fly.t < fly.dur * 0.8);
+  }
+  for (const f of FIGHTERS) {
+    const show =
+      f.active &&
+      f.dead <= 0 &&
+      f.type !== 'player' &&
+      Math.hypot(f.x - camera.position.x, f.z - camera.position.z) < 32;
+    f.bar.visible = show;
+    if (show) {
+      f.bar.position.set(f.x, f.y + 2.15, f.z);
+      f.bar.quaternion.copy(camera.quaternion);
+      const w = clamp(f.hp / f.max, 0, 1);
+      f.bar.userData.fill.scale.x = Math.max(0.001, w);
+      f.bar.userData.fill.position.x = -(1 - w) * 0.5;
+      f.bar.userData.fill.material.color.set(f.side === 'h' ? HERO : VILL);
+    }
+    if (f.tag) {
+      f.tag.visible = f.active && f.dead <= 0 && f.type === 'remote';
+      f.tag.position.set(f.x, f.y + 2.55, f.z);
+    }
+  }
+  if (S.mode === 'play') netTick(dt);
+  updCamera(dt);
+  const fx = S.mode === 'flyover' ? { x: camera.position.x, z: camera.position.z } : player;
+  updEnv(dt, player);
+  streamTiles(dt, (fx.x + camera.position.x) / 2, (fx.z + camera.position.z) / 2, S.mode === 'flyover' ? 14 : 7);
+  sky.position.copy(camera.position);
+  stars.position.copy(camera.position);
+  {
+    const t = S.time,
+      k = clamp(S.ctl / 100, -1, 1);
+    const c = new T.Color(),
+      a = new T.Color(HERO),
+      b = new T.Color(VILL),
+      w = new T.Color(FAULT_C);
+    if (k >= 0) c.copy(w).lerp(a, k);
+    else c.copy(w).lerp(b, -k);
+    coreMat.color.copy(c);
+    ringMat.color.copy(c);
+    core.userData.light.color.copy(c);
+    core.userData.light.intensity = 1 + 1.6 * ENV.night;
+    core.userData.pyl.rotation.y = t * 0.8;
+    core.userData.ring.rotation.z = t * 0.6;
+    core.userData.ring2.rotation.z = -t * 0.9;
+    core.userData.pyl.position.y = 4.4 + Math.sin(t * 1.5) * 0.2;
+  }
+  hudT += dt;
+  if (hudT > 0.05) {
+    updHud(hudT);
+    hudT = 0;
+  }
+  miniT += dt;
+  if (miniT > 0.1 && S.mode === 'play') {
+    drawMini();
+    miniT = 0;
+  }
+  updLocation(dt);
+}
+window.__fl = {
+  update,
+  S,
+  FIGHTERS,
+  get player() {
+    return player;
+  },
+  enterCity,
+  refreshMenu,
+  camera,
+  scene,
+  renderer,
+  keys,
+  ENV,
+  TS,
+  TILE_ARR,
+  CARS,
+  PEDS,
+  EDGES,
+  NODES,
+  pickFaction,
+  startFlyover,
+  openCommand,
+  applyQuality,
+  gScene,
+  gCam,
+};
+boot().catch((e) => {
+  console.error(e);
+  fail('Something went wrong while building the city: ' + ((e && e.message) || e));
+});

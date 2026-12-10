@@ -1,0 +1,145 @@
+// Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
+import { S, shake } from '../core/state';
+import { $, HERO, VILL } from '../core/util';
+import { lastFight } from '../crowds/peds';
+import { TS, inDist } from '../data/nyc';
+import { netHit } from '../net/multiplayer';
+import { feedLine } from '../ui/hud';
+import { pushOut } from '../world/collision';
+import { MON_R } from '../world/coreMarker';
+import { onLand } from '../world/land';
+import { FAULT_C, flashHurt, popup, ring, sparkBurst } from './effects';
+import { FIGHTERS } from './fighters';
+/* attacks */
+export const ATK = {
+  p1: { dur: 0.36, hit: 0.13, dmg: 12, rng: 2.1, arc: 0.35, kn: 3.4, lunge: 2.6 },
+  p2: { dur: 0.36, hit: 0.13, dmg: 12, rng: 2.1, arc: 0.35, kn: 3.4, lunge: 2.6 },
+  k: { dur: 0.52, hit: 0.2, dmg: 20, rng: 2.4, arc: 0.3, kn: 7, lunge: 3.6 },
+  s: { dur: 0.64, hit: 0.26, dmg: 18, rad: 7.5, kn: 10, lunge: 0 },
+  b1: { dur: 0.66, hit: 0.36, dmg: 7, rng: 2.1, arc: 0.3, kn: 2.6, lunge: 1.4 },
+  b2: { dur: 0.74, hit: 0.4, dmg: 10, rng: 2.3, arc: 0.3, kn: 4.4, lunge: 2 },
+};
+export const ACODE = { p1: 1, p2: 2, k: 3, s: 4, b1: 1, b2: 3 },
+  KFROM = [null, 'p1', 'p2', 'k', 's'];
+export function startAttack(f, k, visualOnly?) {
+  const d = ATK[k];
+  Object.assign(lastFight, { x: f.x, z: f.z, t: S.time });
+  f.atk = { k, t: 0, done: !!visualOnly, d };
+  if (!visualOnly && d.lunge) {
+    f.vx += Math.sin(f.yaw) * d.lunge;
+    f.vz += Math.cos(f.yaw) * d.lunge;
+  }
+  f.seq++;
+}
+export function hostile(a, b) {
+  return b !== a && b.active && b.dead <= 0 && b.side !== a.side && b.type !== 'civ';
+}
+export function resolveAttack(f) {
+  const a = f.atk,
+    d = a.d;
+  let any = false;
+  if (a.k === 's') {
+    ring(f.x, f.z, d.rad, f.side === 'h' ? HERO : VILL);
+    shake(0.35);
+    sparkBurst(f.x, 1, f.z, f.side === 'h' ? HERO : VILL, 30, 7);
+    for (const g of FIGHTERS) {
+      if (!hostile(f, g)) continue;
+      const dx = g.x - f.x,
+        dz = g.z - f.z,
+        dist = Math.hypot(dx, dz);
+      if (dist < d.rad) {
+        hit(f, g, d.dmg, dx / (dist || 1), dz / (dist || 1), d.kn, true);
+        any = true;
+      }
+    }
+    return;
+  }
+  const fx = Math.sin(f.yaw),
+    fz = Math.cos(f.yaw);
+  let n = 0;
+  for (const g of FIGHTERS) {
+    if (!hostile(f, g)) continue;
+    const dx = g.x - f.x,
+      dz = g.z - f.z,
+      dist = Math.hypot(dx, dz);
+    if (dist > d.rng + 0.4 || dist < 0.001) continue;
+    if ((dx * fx + dz * fz) / dist < d.arc) continue;
+    hit(f, g, d.dmg, dx / dist, dz / dist, d.kn, a.k === 'k');
+    n++;
+    if (n >= 3) break;
+  }
+}
+export function hit(att, tg, dmg, kx, kz, kn, strong) {
+  if (tg.inv > 0) {
+    if (tg.type === 'player') popup(tg.x, 2.2, tg.z, 'Dodged', FAULT_C);
+    return;
+  }
+  const mine = att.type === 'player' || tg.type === 'player';
+  if (tg.type === 'remote') {
+    netHit(tg, dmg, kx, kz);
+    tg.hurt = 0.25;
+    tg.kbx = kx * kn;
+    tg.kbz = kz * kn;
+    sparkBurst(tg.x, 1.3, tg.z, '#ffffff', 10, 5);
+    popup(tg.x, 2.3, tg.z, String(dmg), '#ffffff');
+    if (att.type === 'player') S.hitstop = 0.05;
+    return;
+  }
+  tg.hp -= dmg;
+  tg.combat = 4;
+  tg.vx += kx * kn;
+  tg.vz += kz * kn;
+  sparkBurst(tg.x, 1.3, tg.z, tg.side === 'h' ? '#9fdcff' : '#ffb08a', strong ? 16 : 9, 5);
+  if (tg.hurtImm <= 0) {
+    tg.hurt = strong ? 0.34 : 0.22;
+    tg.hurtImm = 0.55;
+    if ((tg.atk && tg.type !== 'player') || strong) tg.atk = null;
+  }
+  if (mine) {
+    S.hitstop = Math.max(S.hitstop, strong ? 0.07 : 0.04);
+  }
+  if (tg.type === 'player') {
+    shake(0.25);
+    flashHurt();
+    popup(tg.x, 2.3, tg.z, '-' + dmg, '#ff6b5a');
+  } else if (att.type === 'player') {
+    popup(tg.x, 2.3, tg.z, String(dmg), '#ffffff');
+  }
+  if (tg.hp <= 0) {
+    tg.hp = 0;
+    kill(att, tg);
+  }
+}
+export function kill(att, tg) {
+  tg.dead = 1;
+  tg.deadT = 0;
+  tg.atk = null;
+  tg.respawn = tg.type === 'player' ? 4 : 5 + Math.random() * 3;
+  if (att.type === 'player') {
+    S.kills++;
+  }
+  if (tg.type === 'player') {
+    S.deaths++;
+    $('downMsg').hidden = false;
+  }
+  feedLine((att.name || 'Someone') + ' downed ' + (tg.name || 'a fighter'), att.side);
+}
+
+export function slide(f, dx, dz) {
+  const ox = f.x,
+    oz = f.z;
+  f.x += dx;
+  f.z += dz;
+  pushOut(f, 0.42);
+  const mx = f.x - TS.x,
+    mz = f.z - TS.z,
+    md = Math.hypot(mx, mz);
+  if (md < MON_R + 0.42 && md > 1e-3) {
+    f.x = TS.x + (mx / md) * (MON_R + 0.42);
+    f.z = TS.z + (mz / md) * (MON_R + 0.42);
+  }
+  if (!inDist(f.x, f.z, 60) || (f.type === 'player' && !onLand(f.x, f.z))) {
+    f.x = ox;
+    f.z = oz;
+  }
+}

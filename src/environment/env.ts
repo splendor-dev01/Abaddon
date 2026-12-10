@@ -1,0 +1,305 @@
+// Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
+import * as T from 'three';
+import { camera, hemi, renderer, scene, sun } from '../core/renderer';
+import { TAU, canvasEl, clamp, col, crand, isTouch, lerp, mulberry, rnd, smooth } from '../core/util';
+import { GA, GBv } from '../data/nyc';
+/* ================= environment: sky, time of day, weather ================= */
+export const ENV = {
+  tod: 17.6,
+  auto: false,
+  rain: false,
+  quality: isTouch ? 'low' : 'medium',
+  stats: false,
+  day: 1,
+  night: 0,
+};
+export const QUAL = {
+  low: { R: 650, fog: 1600, shadow: false, peds: 380, cars: 110, pr: 1, trees: 700 },
+  medium: { R: 1000, fog: 2500, shadow: true, peds: 800, cars: 190, pr: 1.5, trees: 1800 },
+  high: { R: 1450, fog: 3400, shadow: true, peds: 1100, cars: 250, pr: 2, trees: 3200 },
+};
+export const skyU = {
+  top: { value: new T.Color() },
+  hor: { value: new T.Color() },
+  sun: { value: new T.Vector3(0, 1, 0) },
+  sunCol: { value: new T.Color() },
+  sunAmt: { value: 1 },
+};
+export const sky = new T.Mesh(
+  new T.SphereGeometry(3600, 32, 16),
+  new T.ShaderMaterial({
+    side: T.BackSide,
+    depthWrite: false,
+    fog: false,
+    uniforms: skyU,
+    vertexShader:
+      'varying vec3 vP; void main(){ vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    fragmentShader:
+      'varying vec3 vP; uniform vec3 top,hor,sun,sunCol; uniform float sunAmt; void main(){ vec3 d=normalize(vP); float h=clamp(d.y,0.0,1.0); vec3 c=mix(hor,top,smoothstep(0.0,0.6,pow(h,0.75))); if(d.y<0.0) c=hor*0.92; float s=max(dot(d,normalize(sun)),0.0); c+=sunCol*(pow(s,6.0)*0.32+pow(s,60.0)*0.45)*sunAmt+vec3(1.0,0.95,0.82)*pow(s,1400.0)*sunAmt*1.6; gl_FragColor=vec4(c,1.0); }',
+  }),
+);
+sky.frustumCulled = false;
+sky.renderOrder = -10;
+scene.add(sky);
+export const stars = (() => {
+  const n = 1400,
+    p = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * TAU,
+      y = Math.random() * 0.95 + 0.05,
+      r = Math.sqrt(1 - y * y);
+    p[i * 3] = Math.cos(a) * r * 3300;
+    p[i * 3 + 1] = y * 3300;
+    p[i * 3 + 2] = Math.sin(a) * r * 3300;
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.BufferAttribute(p, 3));
+  const s = new T.Points(
+    g,
+    new T.PointsMaterial({
+      color: 0xffffff,
+      size: 1.6,
+      sizeAttenuation: false,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      fog: false,
+    }),
+  );
+  s.frustumCulled = false;
+  scene.add(s);
+  return s;
+})();
+export const cloudTex = (() => {
+  const c = canvasEl(128, 64),
+    g = c.getContext('2d');
+  const gr = g.createRadialGradient(64, 32, 2, 64, 32, 60);
+  gr.addColorStop(0, 'rgba(255,255,255,.9)');
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr;
+  g.save();
+  g.scale(1, 0.5);
+  g.translate(0, 32);
+  g.fillRect(0, -32, 128, 128);
+  g.restore();
+  return new T.CanvasTexture(c);
+})();
+export const clouds = [];
+for (let i = 0; i < 22; i++) {
+  const s = new T.Sprite(
+    new T.SpriteMaterial({
+      map: cloudTex,
+      transparent: true,
+      opacity: 0.5,
+      fog: false,
+      depthWrite: false,
+      color: 0xffffff,
+    }),
+  );
+  const a = crand() * TAU,
+    r = 900 + crand() * 1900;
+  s.position.set(Math.cos(a) * r, 420 + crand() * 380, Math.sin(a) * r);
+  s.scale.set(600 + crand() * 700, 150 + crand() * 120, 1);
+  s.userData.base = s.material.opacity = 0.4 + crand() * 0.3;
+  scene.add(s);
+  clouds.push(s);
+}
+/* rain */
+export const RN = 2600,
+  rainPos = new Float32Array(RN * 6);
+export const rainGeo = new T.BufferGeometry();
+rainGeo.setAttribute('position', new T.BufferAttribute(rainPos, 3));
+export const rain = new T.LineSegments(
+  rainGeo,
+  new T.LineBasicMaterial({ color: 0xaabbd0, transparent: true, opacity: 0.45, fog: false }),
+);
+rain.frustumCulled = false;
+rain.visible = false;
+scene.add(rain);
+export const rainDrops = [];
+for (let i = 0; i < RN; i++) rainDrops.push({ x: rnd(-45, 45), y: rnd(0, 40), z: rnd(-45, 45), v: rnd(24, 32) });
+export function updRain(dt) {
+  if (!rain.visible) return;
+  const cx = camera.position.x,
+    cy = camera.position.y,
+    cz = camera.position.z;
+  for (let i = 0; i < RN; i++) {
+    const d = rainDrops[i];
+    d.y -= d.v * dt;
+    if (d.y < -cy - 1 || d.y < -12) {
+      d.y = rnd(15, 40);
+      d.x = rnd(-45, 45);
+      d.z = rnd(-45, 45);
+    }
+    const x = cx + d.x,
+      y = cy + d.y,
+      z = cz + d.z;
+    rainPos[i * 6] = x;
+    rainPos[i * 6 + 1] = y;
+    rainPos[i * 6 + 2] = z;
+    rainPos[i * 6 + 3] = x + 0.05;
+    rainPos[i * 6 + 4] = y - 0.9;
+    rainPos[i * 6 + 5] = z + 0.05;
+  }
+  rainGeo.attributes.position.needsUpdate = true;
+}
+/* water */
+export const waterNormal = (() => {
+  const S = 256,
+    c = canvasEl(S, S),
+    g = c.getContext('2d'),
+    img = g.createImageData(S, S);
+  const h = new Float32Array(S * S);
+  const r = mulberry(7);
+  for (let o = 0; o < 4; o++) {
+    const f = 4 << o,
+      a = 1 / (o + 1);
+    const grid = [];
+    for (let i = 0; i <= f; i++) {
+      grid.push([]);
+      for (let j = 0; j <= f; j++) grid[i].push(r());
+    }
+    for (let y = 0; y < S; y++)
+      for (let x = 0; x < S; x++) {
+        const gx = (x / S) * f,
+          gy = (y / S) * f,
+          ix = Math.floor(gx),
+          iy = Math.floor(gy),
+          fx = gx - ix,
+          fy = gy - iy;
+        const v = lerp(
+          lerp(grid[iy][ix], grid[iy][(ix + 1) % f], fx),
+          lerp(grid[(iy + 1) % f][ix], grid[(iy + 1) % f][(ix + 1) % f], fx),
+          fy,
+        );
+        h[y * S + x] += v * a;
+      }
+  }
+  for (let y = 0; y < S; y++)
+    for (let x = 0; x < S; x++) {
+      const dx = h[y * S + ((x + 1) % S)] - h[y * S + ((x + S - 1) % S)],
+        dy = h[((y + 1) % S) * S + x] - h[((y + S - 1) % S) * S + x];
+      const nx = -dx * 2,
+        ny = -dy * 2,
+        nz = 1,
+        l = Math.hypot(nx, ny, nz);
+      const i = (y * S + x) * 4;
+      img.data[i] = ((nx / l) * 0.5 + 0.5) * 255;
+      img.data[i + 1] = ((ny / l) * 0.5 + 0.5) * 255;
+      img.data[i + 2] = ((nz / l) * 0.5 + 0.5) * 255;
+      img.data[i + 3] = 255;
+    }
+  g.putImageData(img, 0, 0);
+  const t = new T.CanvasTexture(c);
+  t.wrapS = t.wrapT = T.RepeatWrapping;
+  t.repeat.set(160, 160);
+  return t;
+})();
+export const waterMat = new T.MeshPhongMaterial({
+  color: col('#2a5878'),
+  specular: 0x8899aa,
+  shininess: 90,
+  normalMap: waterNormal,
+  normalScale: new T.Vector2(0.55, 0.55),
+});
+export const water = new T.Mesh(new T.PlaneGeometry(24000, 24000), waterMat);
+water.rotation.x = -Math.PI / 2;
+water.position.y = -1.6;
+water.receiveShadow = true;
+scene.add(water);
+
+export const SUNV = new T.Vector3();
+export const C_SKY = {
+  dayTop: new T.Color('#3b76c9'),
+  dayHor: new T.Color('#c4dbf1'),
+  setTop: new T.Color('#2f477f'),
+  setHor: new T.Color('#ffa062'),
+  nightTop: new T.Color('#03050b'),
+  nightHor: new T.Color('#141d34'),
+  rainTop: new T.Color('#5d6672'),
+  rainHor: new T.Color('#9ba4ae'),
+};
+
+export function sunVec(tod, out) {
+  const h = ((tod - 6) / 12) * Math.PI,
+    el = Math.sin(h) * 1.05;
+  const bx = GBv[0],
+    bz = -GBv[1],
+    sx = -GA[0],
+    sz = GA[1];
+  const hx = Math.cos(h) * bx + Math.sin(h) * sx,
+    hz = Math.cos(h) * bz + Math.sin(h) * sz;
+  const ce = Math.cos(clamp(el, -1.2, 1.2));
+  out.set(hx * ce, Math.sin(el), hz * ce).normalize();
+  return out;
+}
+export const _ct = new T.Color(),
+  _ch = new T.Color(),
+  _c2 = new T.Color();
+export const LAMP_ON = new T.Color('#ffe1a6'),
+  LAMP_OFF = new T.Color('#55524a');
+export const envHooks = [];
+export function updEnv(dt, focus) {
+  if (ENV.auto) ENV.tod = (ENV.tod + (dt * 24) / (20 * 60)) % 24;
+  sunVec(ENV.tod, SUNV);
+  const el = SUNV.y;
+  const day = smooth(-0.04, 0.3, el),
+    night = 1 - smooth(-0.14, 0.02, el),
+    sunset = clamp(1 - Math.abs(el - 0.04) / 0.24, 0, 1) * (1 - night * 0.7);
+  ENV.day = day;
+  ENV.night = night;
+  _ct
+    .copy(C_SKY.nightTop)
+    .lerp(C_SKY.dayTop, day)
+    .lerp(C_SKY.setTop, sunset * 0.55);
+  _ch
+    .copy(C_SKY.nightHor)
+    .lerp(C_SKY.dayHor, day)
+    .lerp(C_SKY.setHor, sunset * 0.85);
+  if (ENV.rain) {
+    _c2.copy(C_SKY.rainTop).multiplyScalar(0.25 + 0.75 * day);
+    _ct.lerp(_c2, 0.8);
+    _c2.copy(C_SKY.rainHor).multiplyScalar(0.2 + 0.8 * day);
+    _ch.lerp(_c2, 0.8);
+  }
+  skyU.top.value.copy(_ct);
+  skyU.hor.value.copy(_ch);
+  skyU.sun.value.copy(SUNV);
+  skyU.sunCol.value.setRGB(1, 0.62 + 0.3 * day, 0.35 + 0.5 * day);
+  skyU.sunAmt.value = (ENV.rain ? 0.15 : 1) * smooth(-0.08, 0.02, el);
+  scene.fog.color.copy(_ch).lerp(_ct, 0.22).convertSRGBToLinear();
+  const q = QUAL[ENV.quality];
+  (scene.fog as T.Fog).far = ENV.rain ? Math.min(900, q.fog) : q.fog;
+  (scene.fog as T.Fog).near = ENV.rain ? 60 : q.fog * 0.3;
+  const rainK = ENV.rain ? 0.35 : 1;
+  if (el > -0.02) {
+    sun.intensity = 2.3 * smooth(-0.02, 0.2, el) * rainK;
+    sun.color.set('#ffae66').lerp(_c2.set('#fff1dc'), smooth(0.02, 0.45, el));
+    sun.position.copy(SUNV);
+  } else {
+    sun.intensity = 0.32 * rainK;
+    sun.color.set('#8fa6d6');
+    sun.position.copy(SUNV).multiplyScalar(-1);
+    sun.position.y = Math.abs(sun.position.y) + 0.4;
+  }
+  hemi.intensity = (0.22 + 0.78 * day) * (ENV.rain ? 0.75 : 1) + 0.08;
+  hemi.color.set('#cfe0ff').lerp(_c2.set('#4a5a80'), night);
+  hemi.groundColor.set('#8d7c6c').lerp(_c2.set('#1c1a22'), night);
+  renderer.toneMappingExposure = 1.05 + 0.35 * night;
+  stars.material.opacity = night * (ENV.rain ? 0 : 0.9);
+  for (const c of clouds) {
+    c.material.color.copy(_ch).lerp(_c2.set('#ffffff'), day * 0.6);
+    c.material.opacity = c.userData.base * (ENV.rain ? 1.6 : 1) * (0.35 + 0.65 * Math.max(day, sunset));
+  }
+  waterMat.color.set('#2a5878').lerp(_c2.set('#0a1322'), night).convertSRGBToLinear();
+  waterMat.specular.setScalar(0.25 + 0.5 * day * rainK + 0.2 * sunset);
+  waterNormal.offset.x += dt * 0.004;
+  waterNormal.offset.y += dt * 0.0025;
+  rain.visible = ENV.rain;
+  if (focus) {
+    sun.target.position.set(focus.x, 0, focus.z);
+    const p = sun.position.clone().normalize();
+    sun.position.set(focus.x + p.x * 420, Math.max(40, p.y * 420), focus.z + p.z * 420);
+  }
+  for (const h of envHooks) h(day, night);
+}

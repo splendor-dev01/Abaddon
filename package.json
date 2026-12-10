@@ -1,0 +1,23 @@
+{
+  "name": "fault-line",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write src",
+    "shots": "node scripts/screenshots.mjs"
+  },
+  "dependencies": {
+    "three": "0.128.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.128.0",
+    "prettier": "3.10.2",
+    "typescript": "5.9.3",
+    "vite": "8.4.2"
+  }
+}

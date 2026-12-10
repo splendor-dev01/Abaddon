@@ -1,0 +1,119 @@
+// Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
+import { TAU, pick, rnd } from '../core/util';
+import { TS } from '../data/nyc';
+import { STAGE, navTo } from '../navigation/nav';
+import { NODES } from '../world/streets';
+import { hostile, startAttack } from './attacks';
+import { FIGHTERS, NAMES_A, NAMES_B, botSkin, mkFighter, removeFighter } from './fighters';
+export function spawnPt(side, near) {
+  const l = STAGE[side];
+  const n = NODES[pick(l)];
+  return { x: n.x + rnd(-3, 3), z: n.z + rnd(-3, 3) };
+}
+export function spawnBot(side) {
+  const p = spawnPt(side, false);
+  const nm = pick(NAMES_A) + '-' + pick(NAMES_B);
+  return mkFighter({
+    type: 'bot',
+    side,
+    name: nm,
+    skin: botSkin(side),
+    x: p.x,
+    z: p.z,
+    yaw: side === 'h' ? Math.PI / 2 : -Math.PI / 2,
+    hp: 70,
+  });
+}
+export function resetBots(allySide, nA, nE) {
+  for (const f of FIGHTERS.slice()) if (f.type === 'bot') removeFighter(f);
+  const es = allySide === 'h' ? 'v' : 'h';
+  for (let i = 0; i < nA; i++) spawnBot(allySide);
+  for (let i = 0; i < nE; i++) spawnBot(es);
+}
+
+export function steerTo(f, tx, tz, spd, dt, acc?) {
+  const dx = tx - f.x,
+    dz = tz - f.z,
+    d = Math.hypot(dx, dz) || 1;
+  const wx = (dx / d) * spd,
+    wz = (dz / d) * spd;
+  f.vx += (wx - f.vx) * Math.min(1, dt * (acc || 8));
+  f.vz += (wz - f.vz) * Math.min(1, dt * (acc || 8));
+}
+export function turn(f, ty, dt, rate?) {
+  let d = ((((ty - f.yaw + Math.PI) % TAU) + TAU) % TAU) - Math.PI;
+  f.yaw += d * Math.min(1, dt * (rate || 12));
+}
+
+export function botAI(f, dt) {
+  f.think -= dt;
+  if (f.think <= 0) {
+    f.think = 0.25 + Math.random() * 0.25;
+    let best = null,
+      bd = 34;
+    for (const g of FIGHTERS) {
+      if (!hostile(f, g)) continue;
+      const d = Math.hypot(g.x - f.x, g.z - f.z);
+      if (d < bd) {
+        bd = d;
+        best = g;
+      }
+    }
+    f.target = best;
+  }
+  f.cd -= dt;
+  f.strafeT -= dt;
+  if (f.strafeT <= 0) {
+    f.strafeT = 1 + Math.random() * 1.6;
+    f.strafe = Math.random() < 0.5 ? -1 : 1;
+  }
+  if (f.hurt > 0 || f.atk) {
+    f.vx *= Math.pow(0.02, dt);
+    f.vz *= Math.pow(0.02, dt);
+    if (f.atk && f.target) turn(f, Math.atan2(f.target.x - f.x, f.target.z - f.z), dt, 6);
+    return;
+  }
+  let tx,
+    tz,
+    spd = 4.4,
+    stop = 0;
+  if (f.target) {
+    const g = f.target;
+    tx = g.x;
+    tz = g.z;
+    const d = Math.hypot(g.x - f.x, g.z - f.z);
+    f.combat = 3;
+    if (d > 14) spd = 6.6;
+    else if (d > 2.3) spd = 4.8;
+    if (d < 2.3) {
+      spd = 0;
+      turn(f, Math.atan2(g.x - f.x, g.z - f.z), dt, 14);
+      if (f.cd <= 0) {
+        startAttack(f, Math.random() < 0.7 ? 'b1' : 'b2');
+        f.cd = 1.1 + Math.random() * 1.1;
+      }
+    } else if (d < 5) {
+      const nx = (g.x - f.x) / d,
+        nz = (g.z - f.z) / d;
+      tx = g.x + -nz * f.strafe * 3;
+      tz = g.z + nx * f.strafe * 3;
+    }
+    if (d >= 2.3) {
+      const w = navTo(f, tx, tz, dt);
+      steerTo(f, w[0], w[1], spd, dt);
+    } else {
+      f.vx *= Math.pow(0.01, dt);
+      f.vz *= Math.pow(0.01, dt);
+    }
+  } else {
+    if (!f.goal || Math.hypot(f.goal.x - f.x, f.goal.z - f.z) < 4) {
+      const a = Math.random() * TAU,
+        r = rnd(3, 13);
+      f.goal = { x: TS.x + Math.cos(a) * r, z: TS.z + Math.sin(a) * r };
+    }
+    const w = navTo(f, f.goal.x, f.goal.z, dt);
+    steerTo(f, w[0], w[1], 4.6, dt);
+  }
+  const sp = Math.hypot(f.vx, f.vz);
+  if (sp > 0.4) turn(f, Math.atan2(f.vx, f.vz), dt, 10);
+}
