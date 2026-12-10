@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Fault Line: New York</title>
-<meta name="claude:search" content="Fault Line: New York is a browser 3D action game prototype set in a real-data Midtown Manhattan built from NYC Open Data building footprints and US Census street centerlines. It opens on a cinematic Earth, asks you to join the Heroes or the Villains, then drops you into Midtown with traffic, crowds, Times Square billboards, a day and night cycle and rain. Heroes and villains fight for Times Square, like an open-world superhero brawler.">
+<title>ABADDON: The Final Conflict</title>
+<meta name="claude:search" content="ABADDON: The Final Conflict is a browser 3D action game in development, set in a real-data Midtown Manhattan built from NYC Open Data building footprints and US Census street centerlines. It opens on a cinematic Earth, asks you to join Team Save the World or Team Destroy the World, then drops you into Midtown with traffic, people on the sidewalks, Times Square billboards, a day and night cycle and rain. Armoured fighters of both teams battle for Times Square.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -18,7 +18,7 @@
   <div class="ctl">
     <div class="row">
       <b class="h num" id="nH">0</b>
-      <svg id="fault" viewBox="0 0 1000 22" preserveAspectRatio="none" role="img" aria-label="Plaza control: Heroes against Villains"><rect width="1000" height="22" fill="#ff5a2b"/><path id="fHero" d="M0 0H500V22H0Z" fill="#3db8ff"/><path id="fLine" d="M500 0V22" fill="none" stroke="#d6c8ff" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>
+      <svg id="fault" viewBox="0 0 1000 22" preserveAspectRatio="none" role="img" aria-label="Plaza control: Team Save the World against Team Destroy the World"><rect width="1000" height="22" fill="#ff3348"/><path id="fHero" d="M0 0H500V22H0Z" fill="#3db8ff"/><path id="fLine" d="M500 0V22" fill="none" stroke="#d6c8ff" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>
       <b class="v num" id="nV">0</b>
     </div>
     <p id="objective"></p>
@@ -54,14 +54,18 @@
 
 <div class="menu" id="menu" hidden>
   <div class="mpanel">
-    <h1 id="mTitle">Fault Line</h1>
+    <h1 id="mTitle">ABADDON</h1>
     <p class="tag" id="mTag">Pick a side. Build your look. Hold the city.</p>
     <h3>Side</h3>
     <div class="sides">
-      <button class="sidebtn h" id="sideH" type="button" aria-pressed="true"><b>Heroes</b><span>Protect the city</span></button>
-      <button class="sidebtn v" id="sideV" type="button" aria-pressed="false"><b>Villains</b><span>Take the city</span></button>
+      <button class="sidebtn h" id="sideH" type="button" aria-pressed="true"><b>Save the World</b><span>Protect the city</span></button>
+      <button class="sidebtn v" id="sideV" type="button" aria-pressed="false"><b>Destroy the World</b><span>Take the city</span></button>
     </div>
     <h3>Skin</h3>
+    <div class="seg" id="segSet"></div>
+    <h3>Body</h3>
+    <div class="seg" id="segBody"></div>
+    <h3>Faction colours</h3>
     <div class="presets" id="presets"></div>
     <h3>Colors</h3>
     <div class="colors">
@@ -82,23 +86,23 @@
     <h3>Callsign</h3>
     <input type="text" id="callsign" maxlength="16" autocomplete="off" placeholder="Pick a name">
     <button class="go" id="goBtn" type="button">Enter the city</button>
-    <p class="mnote" id="mNote">Heroes and Villains each get bots on their team. Other players who open this page appear in the same city.</p>
+    <p class="mnote" id="mNote">Both teams get bots on their side. Other players who open this page appear in the same city.</p>
   </div>
 </div>
 
 
-<div id="loading" class="screen"><div class="lbox"><h1>Fault Line</h1><p class="lsub">New York City · Midtown Manhattan</p><div class="lbar"><i id="lprog"></i></div><p id="lstep">Starting</p>
+<div id="loading" class="screen"><div class="lbox"><h1>ABADDON</h1><p class="lsub">The Final Conflict · Midtown Manhattan, New York</p><div class="lbar"><i id="lprog"></i></div><p id="lstep">Starting</p>
   <p class="lsrc">Building footprints: NYC Open Data. Streets: US Census TIGER/Line. Coastlines: NYC borough boundaries and Natural Earth.</p></div></div>
 <div id="intro" class="screen clear" hidden><p id="iLine" class="iline"></p><button class="skip" id="skip" type="button">Skip intro</button></div>
 <div id="choose" class="screen clear" hidden>
   <div class="ch"><h1 class="chT">Protect the world<br>or destroy it.</h1>
     <div class="chB">
-      <button class="join h" id="joinH" type="button"><svg viewBox="0 0 80 110" aria-hidden="true"><path d="M40 6c7 0 12 6 12 13s-5 13-12 13-12-6-12-13S33 6 40 6Zm-22 36c6-6 14-8 22-8s16 2 22 8l12 44-12 4-8-26v46H26V60l-8 26-12-4 12-44Z" fill="#3db8ff"/><path d="M18 42 4 104h30" fill="#3db8ff" opacity=".35"/></svg><b>Join the Heroes</b><span>Defend cities. Rebuild what was broken.</span></button>
-      <button class="join v" id="joinV" type="button"><svg viewBox="0 0 80 110" aria-hidden="true"><path d="M28 4l6 12h12l6-12 2 18c0 9-6 15-14 15s-14-6-14-15l2-18Zm-10 38c6-6 14-8 22-8s16 2 22 8l12 44-12 4-8-26v46H26V60l-8 26-12-4 12-44Z" fill="#ff5a2b"/></svg><b>Join the Villains</b><span>Break the defenses. Take the cities.</span></button>
+      <button class="join h" id="joinH" type="button"><svg viewBox="0 0 80 110" aria-hidden="true"><path d="M40 6c7 0 12 6 12 13s-5 13-12 13-12-6-12-13S33 6 40 6Zm-22 36c6-6 14-8 22-8s16 2 22 8l12 44-12 4-8-26v46H26V60l-8 26-12-4 12-44Z" fill="#3db8ff"/><path d="M18 42 4 104h30" fill="#3db8ff" opacity=".35"/></svg><b>Team Save the World</b><span>Defend cities. Rebuild what was broken.</span></button>
+      <button class="join v" id="joinV" type="button"><svg viewBox="0 0 80 110" aria-hidden="true"><path d="M28 4l6 12h12l6-12 2 18c0 9-6 15-14 15s-14-6-14-15l2-18Zm-10 38c6-6 14-8 22-8s16 2 22 8l12 44-12 4-8-26v46H26V60l-8 26-12-4 12-44Z" fill="#ff3348"/></svg><b>Team Destroy the World</b><span>Break the defenses. Take the cities.</span></button>
     </div><p class="chN">You choose once. Everyone on the planet plays on one of the two sides.</p></div></div>
 <div id="command" class="screen clear" hidden>
   <div class="cmd">
-    <div class="ctop"><span class="cfac h" id="cFaction">Heroes</span><span id="cName"></span><button class="sbtn" id="cSet" type="button">Settings</button></div>
+    <div class="ctop"><span class="cfac h" id="cFaction">Save the World</span><span id="cName"></span><button class="sbtn" id="cSet" type="button">Settings</button></div>
     <h2>Global war</h2>
     <div class="battle"><b>Active battle · Times Square, New York</b><div class="bbar"><i id="cBattleBar"></i></div><span id="cBattle"></span></div>
     <div class="cbtns"><button class="go2" id="cPlay" type="button">Enter New York</button><button class="sbtn big" id="cChar" type="button">Character</button></div>

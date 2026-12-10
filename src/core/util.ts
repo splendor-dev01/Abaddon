@@ -45,7 +45,7 @@ export const hash01 = (i) => {
 export const col = (h) => new T.Color(h).convertSRGBToLinear();
 export const isTouch = (window.matchMedia && matchMedia('(pointer: coarse)').matches) || 'ontouchstart' in window;
 export const HERO = '#3db8ff',
-  VILL = '#ff5a2b';
+  VILL = '#ff3348';
 export function canvasEl(w, h) {
   const c = document.createElement('canvas');
   c.width = w;

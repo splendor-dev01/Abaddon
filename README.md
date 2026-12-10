@@ -1,6 +1,7 @@
-# Fault Line
+# ABADDON: The Final Conflict
 
-Browser-first open-world game where every player joins the **Heroes** or the **Villains**. The playable area today is
+(Formerly *Fault Line*.) Browser-first open-world game where every player joins **Team Save the World** or
+**Team Destroy the World**. The playable area today is
 about 10 km² of real Midtown Manhattan (30th to about 66th Street, river to river). See `HANDOFF.md` for the vision and
 priorities and `DATA_SOURCES.md` for data provenance.
 
@@ -23,9 +24,9 @@ npm run preview    # serve dist/
 | `src/world/` | Land and parks, street data and graph, road meshes, building collision, building meshes and facades, tile streaming, street furniture and signals, Times Square billboards, far-shore stand-ins, the Times Square objective marker |
 | `src/environment/` | Sky, sun path, day/night, clouds, stars, rain, water, quality presets |
 | `src/traffic/` | Cars, taxis and buses on the real street graph with signals |
-| `src/crowds/` | Instanced sidewalk pedestrians |
+| `src/crowds/` | Sidewalk pedestrians: instanced far away, skinned people (pooled) near the camera |
 | `src/navigation/` | A* on the street graph, team staging areas |
-| `src/characters/` | Skins and presets, procedural rig, animation poses |
+| `src/characters/` | `humans.ts` (loads the character GLBs, palette material, animation helpers), `skins.ts` (skin sets, faction palettes, civilian outfits), `rig.ts` (fighter rig + emblem), `pose.ts` (mocap blending and overlays) |
 | `src/combat/` | Fighters, attacks, effects, bot AI, player control, per-fighter simulation |
 | `src/camera/` | Third-person camera and the opening flyover |
 | `src/globe/` | The opening Earth and city markers |
@@ -33,6 +34,16 @@ npm run preview    # serve dist/
 | `src/net/` | Live presence through the claude.ai artifact `room` capability (works only inside claude.ai), recruit button |
 | `reference/` | The original single-file prototype, kept unchanged as the behavioral baseline |
 | `scripts/screenshots.mjs` | Headless browser tour that captures screenshots and render stats |
+| `tools/characters/` | Character build pipeline (headless Blender): `build_humans.py`, `outfits.py`; dev pages `viewer.html`, `skins.html` |
+| `assets-src/` | Licensed inputs for the pipeline (MakeHuman CC0 mesh/targets, MPFB2 CC0 rig, CMU mocap) |
+| `public/assets/characters/` | Built character GLBs (body, skeleton, outfits, animation clips) |
+| `docs/` | `AUDIT.md` (status against the directive), `RESEARCH.md` (techniques studied), `CHARACTERS.md` (pipeline) |
+
+## Characters
+
+Players, bots and nearby pedestrians are skinned 3D humans built from MakeHuman's CC0 base mesh and animated with CMU
+motion capture. Rebuild them with `python -I tools/characters/build_humans.py` (needs the `bpy` pip package); see
+`docs/CHARACTERS.md`.
 
 ## Status
 

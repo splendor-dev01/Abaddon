@@ -3,3 +3,6 @@ dist
 shots/tmp
 *.log
 shots/
+__pycache__/
+*.pyc
+.venv-blender/

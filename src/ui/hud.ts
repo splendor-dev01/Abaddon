@@ -68,9 +68,9 @@ export function updHud(dt) {
     S.roundEnd > 0
       ? ''
       : mine === 'h'
-        ? 'Hold Times Square. Push the line toward the Heroes.'
-        : 'Take Times Square. Push the line toward the Villains.';
-  $('roundInfo').textContent = 'Round ' + S.round + ' · Heroes ' + S.tallyH + ' – ' + S.tallyV + ' Villains';
+        ? 'Hold Times Square. Push the line toward Team Save the World.'
+        : 'Take Times Square. Push the line toward Team Destroy the World.';
+  $('roundInfo').textContent = 'Round ' + S.round + ' · Save ' + S.tallyH + ' – ' + S.tallyV + ' Destroy';
   if (player) {
     $('hpBar').style.width = (player.hp / player.max) * 100 + '%';
     $('hpBar').style.background =
@@ -87,13 +87,13 @@ export function endRound(w) {
   if (w === 'h') S.tallyH++;
   else S.tallyV++;
   $('banner').hidden = false;
-  $('bTitle').textContent = w === 'h' ? 'Heroes hold Times Square' : 'Villains take Times Square';
+  $('bTitle').textContent = w === 'h' ? 'Team Save the World holds Times Square' : 'Team Destroy the World takes Times Square';
   $('bTitle').style.color = w === 'h' ? HERO : VILL;
   $('bSub').textContent =
     w === S.side
       ? 'Your side holds Times Square. Next round starts in a moment.'
       : 'Times Square fell. Next round starts in a moment.';
-  feedLine(w === 'h' ? 'Heroes took Times Square' : 'Villains took Times Square', w);
+  feedLine(w === 'h' ? 'Team Save the World took Times Square' : 'Team Destroy the World took Times Square', w);
 }
 export function newRound() {
   S.roundEnd = 0;
