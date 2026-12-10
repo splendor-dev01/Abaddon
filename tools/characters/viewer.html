@@ -1,0 +1,47 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Character viewer (dev only)</title>
+<style>html,body{margin:0;height:100%;background:#202428;overflow:hidden}#info{position:fixed;left:8px;top:8px;color:#ddd;font:12px monospace}</style>
+</head>
+<body><div id="info"></div>
+<script type="module">
+import * as T from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const q = new URLSearchParams(location.search);
+const names = (q.get('c') || 'player_male').split(',');
+const clip = q.get('clip') || '';
+const t = parseFloat(q.get('t') || '0');
+const r = new T.WebGLRenderer({ antialias: true });
+r.setPixelRatio(devicePixelRatio); r.setSize(innerWidth, innerHeight);
+r.shadowMap.enabled = true;
+document.body.appendChild(r.domElement);
+const scene = new T.Scene(); scene.background = new T.Color(0x30343a);
+const cam = new T.PerspectiveCamera(30, innerWidth / innerHeight, 0.05, 100);
+scene.add(new T.HemisphereLight(0xdfe8ff, 0x403830, 1.2));
+const sun = new T.DirectionalLight(0xfff2e0, 2.5); sun.position.set(2, 4, 3); sun.castShadow = true; scene.add(sun);
+const ground = new T.Mesh(new T.PlaneGeometry(20, 20), new T.MeshStandardMaterial({ color: 0x55585c }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const loader = new GLTFLoader();
+const info = [];
+const mixers = [];
+const views = { front: [0, 1, 4.6], side: [4.6, 1, 0], back: [0, 1, -4.6], three: [3, 1.2, 3.6] };
+const v = views[q.get('view') || 'front'];
+cam.position.set(v[0] * Math.max(1, names.length * 0.5), v[1], v[2] * Math.max(1, names.length * 0.5));
+cam.lookAt(0, 0.9, 0);
+let loaded = 0;
+names.forEach((n, i) => loader.load(`/public/assets/characters/${n}.glb`, g => {
+  const o = g.scene; o.position.x = (i - (names.length - 1) / 2) * 0.9;
+  o.traverse(m => { if (m.isMesh) { m.castShadow = true; } });
+  scene.add(o);
+  const box = new T.Box3().setFromObject(o);
+  info.push(`${n}: h=${(box.max.y - box.min.y).toFixed(3)} clips=[${g.animations.map(a => a.name + ':' + a.duration.toFixed(2)).join(' ')}]`);
+  if (clip) {
+    const mx = new T.AnimationMixer(o); const a = g.animations.find(a => a.name === clip);
+    if (a) { mx.clipAction(a).play(); mx.setTime(t); mixers.push(mx); }
+  }
+  if (++loaded === names.length) { document.getElementById('info').textContent = info.join('\n'); window.__ready = info; }
+}, undefined, e => { window.__ready = ['ERR ' + e]; }));
+function loop() { r.render(scene, cam); requestAnimationFrame(loop); }
+loop();
+</script>
+</body></html>

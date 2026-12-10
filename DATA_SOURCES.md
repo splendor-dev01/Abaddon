@@ -23,3 +23,17 @@ dataset. Buildings across the rivers are procedural stand-ins (`world/filler.ts`
 Bundled code: `reference/vendor/three-r128.min.js` is three.js r128 (MIT, see `three-LICENSE.txt`), kept so the
 original prototype can run where cdnjs is not reachable. Fonts are loaded from Google Fonts (Big Shoulders Display,
 Instrument Sans; SIL Open Font License).
+
+## Characters (human bodies and animation)
+
+Built by `tools/characters/build_humans.py` (headless Blender, pip package `bpy` 5.3.1) into
+`public/assets/characters/*.glb`. The script reads the files below as data only.
+
+| Input (in `assets-src/`) | Content | Upstream | License |
+|---|---|---|---|
+| `makehuman/base.obj`, `makehuman/targets/*.target`, `makehuman/eyes/brown_eye.png` | MakeHuman base mesh (19,158 verts), macro shape targets (gender, age, muscle, weight, African/Asian/Caucasian), eye texture | github.com/makehumancommunity/makehuman @ a8bc2d5 | CC0 1.0 (`makehuman/LICENSE-CC0.md`, from the repo's LICENSE.ASSETS.md) |
+| `makehuman/rig/rig.cmu_mb.json`, `makehuman/rig/weights.cmu_mb.json` | 31-bone skeleton (CMU/MotionBuilder names) and skin weights for the base mesh | github.com/makehumancommunity/mpfb2 @ 3dd4b20 | CC0 1.0 (`makehuman/rig/LICENSE-MPFB2-ASSETS-CC0.md`) |
+| `mocap/cmu/*.bvh` | CMU Graphics Lab Motion Capture Database, BVH conversion by B. Hahne (2010): 07_01, 08_01 walk; 09_01 run; 10_01 kick; 13_11, 16_01 jump; 13_17, 14_01 boxing; 40_10 idle | github.com/una-dinosauria/cmu-mocap @ 09a07f5 | "free for use in research and commercial projects worldwide" (CMU), no added restrictions by the converter (`mocap/cmu/READMEFIRST.txt`). Credit: "The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217." |
+
+The skin colour, armour and clothing are made by the build script itself (original work). No hair, clothing or
+skin-texture assets from MakeHuman's asset site were used: that site is not reachable from the build environment.
