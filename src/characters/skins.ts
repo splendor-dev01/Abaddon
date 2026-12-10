@@ -1,7 +1,7 @@
 // Player looks. The saved/networked skin record keeps the prototype's fields (su, ac, gl, tn, hg, cp, bd, em)
 // and adds sk (skin set: Vanguard, Shadow Operative, Rogue Commander, Dread Knight, Celestial) and gd (body).
 import { clamp, pick } from '../core/util';
-import { CAPE_PIECES, CIV_BASES, HEADGEAR_PIECES, Look, SETS } from './humans';
+import { CAPE_PIECES, CIV_BASES, HEADGEAR_PIECES, Look, SETS, mhPieces } from './humans';
 /* ================= characters ================= */
 export const HEADS = ['Bare', 'Helmet', 'Mask', 'Horns', 'Hood', 'Halo'],
   CAPES = ['None', 'Short', 'Long'],
@@ -73,12 +73,16 @@ const mix = (a: string, b: string, t: number) => {
 /** Combatant look: skin set + headgear + cape over a full-body suit, in the faction's palette. */
 export function fighterLook(sk, side): Look {
   const set = SETS[sk.sk] || SETS[0];
-  const pieces = ['set_' + set.id, HEADGEAR_PIECES[sk.hg]];
+  const base = sk.gd === 1 ? 'player_female' : 'player_male';
+  // bare heads wear real (MakeHuman) hair; the original sculpted hair piece hg_bare stays in the model as a fallback
+  const realHair = sk.hg === 0 ? mhPieces(base, 'mh_hair_')[0] : null;
+  const pieces = ['set_' + set.id, realHair || HEADGEAR_PIECES[sk.hg]];
+  if (sk.hg !== 1 && sk.hg !== 4) pieces.push('mh_brows', 'mh_lashes'); // helmet and hood cover the face
   if (CAPE_PIECES[sk.cp]) pieces.push(CAPE_PIECES[sk.cp]);
   const hero = side === 'h';
   const suit = mix(sk.su, hero ? '#141a26' : '#0b0b0e', 0.78);
   return {
-    base: sk.gd === 1 ? 'player_female' : 'player_male',
+    base,
     pieces,
     colors: {
       SKIN: sk.tn,
@@ -123,12 +127,24 @@ const SHOES = ['#1a1a1a', '#3d2b1f', '#e6e6e6', '#5a4632', '#20242c'];
 /** A random everyday outfit for one of the civilian bodies. Ordinary people never wear armour. */
 export function civilianLook(base = pick(CIV_BASES)): Look {
   const female = base.includes('female');
+  const hairs = mhPieces(base, 'mh_hair_'),
+    suits = mhPieces(base, 'mh_suit_'),
+    shoes = mhPieces(base, 'mh_shoes_');
+  const hairCol = (old: boolean) => (old && Math.random() < 0.6 ? pick(HAIRS.slice(6)) : pick(HAIRS.slice(0, 6)));
+  const isOld = base === 'civ_male_b' || base === 'civ_female_b';
+  // most people wear real MakeHuman clothes (textured); the rest wear the original palette-coloured garments
+  if (suits.length && Math.random() < 0.75) {
+    const pieces = [pick(suits), 'mh_brows', 'mh_lashes'];
+    if (shoes.length) pieces.push(pick(shoes));
+    if (hairs.length) pieces.push(pick(hairs));
+    return { base, pieces, colors: { HAIR: hairCol(isOld) }, regions: {}, rawSkin: true };
+  }
   const top = pick(['top_tee', 'top_tee', 'top_long', 'top_jacket']);
   const bottom = female
     ? pick(['bottom_pants', 'bottom_skirt', 'bottom_pants', 'bottom_shorts'])
     : pick(['bottom_pants', 'bottom_pants', 'bottom_shorts']);
-  const hair = female ? pick(['hair_long', 'hair_bun', 'hair_short']) : pick(['hair_short', 'hair_short', null]);
-  const pieces = [top, bottom, 'shoes'];
+  const hair = hairs.length ? pick(hairs) : female ? pick(['hair_long', 'hair_bun', 'hair_short']) : pick(['hair_short', 'hair_short', null]);
+  const pieces = [top, bottom, 'shoes', 'mh_brows', 'mh_lashes'];
   if (hair) pieces.push(hair);
   const old = base === 'civ_male_b' || base === 'civ_female_b';
   const cloth = pick(SHIRTS),
@@ -143,11 +159,12 @@ export function civilianLook(base = pick(CIV_BASES)): Look {
       CLOTH2: legs,
       ACCENT: cloth2, // jacket
       LEATHER: pick(SHOES),
-      HAIR: old && Math.random() < 0.6 ? pick(HAIRS.slice(6)) : pick(HAIRS.slice(0, 6)),
+      HAIR: hairCol(old),
       TRIM: '#9aa0a8',
       DARK: '#15161a',
     },
     rm: { ACCENT: [0.8, 0], TRIM: [0.4, 0.6] }, // jackets are fabric, not metal
+    rawSkin: true,
     // paint the body under clothes in the clothes' colours so nothing skin-coloured shows through at joints
     regions: {
       torso: 6,

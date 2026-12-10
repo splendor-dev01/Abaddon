@@ -6,6 +6,8 @@ Inputs (all vendored in assets-src/, see DATA_SOURCES.md):
   makehuman/rig/*.json          CC0 MPFB2 'cmu_mb' skeleton definition and skinning weights
   mocap/cmu/*.bvh               CMU Graphics Lab motion capture (BVH conversion, T-pose first frame)
 
+  makehuman/system/            CC0 MakeHuman 1.1 skins, hair, eyebrows, eyelashes and clothes (.mhclo proxies)
+
 Outputs: public/assets/characters/<name>.glb : skinned body + skeleton + retargeted animation clips.
 
 This script reads those files as data. It does not import or run any third-party Python code.
@@ -13,7 +15,7 @@ Run:  python -I tools/characters/build_humans.py [--only name,...]
 """
 import bpy, json, math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # our own outfits.py (python -I drops it)
-import outfits
+import outfits, mhproxy
 from mathutils import Vector, Quaternion, Matrix
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
@@ -49,6 +51,27 @@ CLIPS = {
     'jump':   ('16_01.bvh', None, None, True, False),
     'guard':  ('14_01.bvh', None, None, True, True),   # boxing stance, cycle found automatically
 }
+# MakeHuman system assets per character (assets-src/makehuman/system, vendored by vendor_mh_system.py).
+# skin: skin material; hair/suits/shoes: alternatives a civilian may wear; brows/lashes are always worn.
+MALE_FACE = dict(brows='eyebrow001', lashes='eyelashes01')
+FEMALE_FACE = dict(brows='eyebrow006', lashes='eyelashes02')
+ASSETS = {
+    'player_male':   dict(skin='young_caucasian_male', hair=['short02'], **MALE_FACE),
+    'player_female': dict(skin='young_caucasian_female', hair=['ponytail01'], **FEMALE_FACE),
+    'civ_male_a':    dict(skin='young_african_male', hair=['afro01', 'short04'], suits=['male_casualsuit01', 'male_casualsuit03', 'male_worksuit01'],
+                          shoes=['shoes01', 'shoes02'], **MALE_FACE),
+    'civ_male_b':    dict(skin='old_caucasian_male', hair=['short04', 'short02'], suits=['male_elegantsuit01', 'male_casualsuit02', 'male_casualsuit04'],
+                          shoes=['shoes02', 'shoes03'], **MALE_FACE),
+    'civ_male_c':    dict(skin='young_asian_male', hair=['short02', 'short01'], suits=['male_casualsuit05', 'male_casualsuit06', 'male_casualsuit03'],
+                          shoes=['shoes01', 'shoes02'], **MALE_FACE),
+    'civ_female_a':  dict(skin='young_caucasian_female', hair=['bob01', 'long01', 'ponytail01'], suits=['female_casualsuit01', 'female_elegantsuit01', 'female_sportsuit01'],
+                          shoes=['shoes03', 'shoes01'], **FEMALE_FACE),
+    'civ_female_b':  dict(skin='middleage_african_female', hair=['bob02', 'short03'], suits=['female_casualsuit02', 'female_elegantsuit01'],
+                          shoes=['shoes03', 'shoes01'], **FEMALE_FACE),
+    'civ_female_c':  dict(skin='young_asian_female', hair=['ponytail01', 'braid01'], suits=['female_casualsuit01', 'female_casualsuit02', 'female_sportsuit01'],
+                          shoes=['shoes03', 'shoes02'], **FEMALE_FACE),
+}
+SYS = os.path.join(MH, 'system')
 BVH_FPS, OUT_FPS = 120, 30
 SWING_KEYS = ('UpLeg', 'Leg', 'Foot', 'ToeBase', 'Arm', 'Hand', 'Finger', 'Thumb')
 NAME_MAP = {'LeftHandIndex1': 'LeftHandFinger1', 'RightHandIndex1': 'RightHandFinger1'}
@@ -147,7 +170,7 @@ def to_blender(p):  # obj y-up decimetres -> Blender z-up metres
 KEEP_GROUPS = {'body', 'helper-l-eye', 'helper-r-eye'}
 
 
-def build_human(name, c, V, VT, F, rig, weights):
+def build_human(name, c, V, VT, F, rig, weights, skin_tex=None):
     P = morphed_vertices(V, c)
     world = [to_blender(p) for p in P]
     # joint marker cubes -> joint centres
@@ -173,7 +196,7 @@ def build_human(name, c, V, VT, F, rig, weights):
     mat_skin = bpy.data.materials.new('Skin')
     mat_skin.diffuse_color = (0.78, 0.57, 0.45, 1)
     mat_eye = bpy.data.materials.new('Eye')
-    setup_materials(mat_skin, mat_eye)
+    setup_materials(mat_skin, mat_eye, skin_tex)
     me.materials.append(mat_skin)
     me.materials.append(mat_eye)
     for poly, (_, _, g) in zip(me.polygons, faces):
@@ -225,13 +248,17 @@ def build_human(name, c, V, VT, F, rig, weights):
     body.parent = arm
     mod = body.modifiers.new('Armature', 'ARMATURE')
     mod.object = arm
-    return arm, body
+    return arm, body, P, shift, remap
 
 
-def setup_materials(skin, eye):
+def setup_materials(skin, eye, skin_tex=None):
     skin.use_nodes = True
     bsdf = skin.node_tree.nodes.get('Principled BSDF')
     bsdf.inputs['Base Color'].default_value = (0.78, 0.57, 0.45, 1)
+    if skin_tex:
+        tex = skin.node_tree.nodes.new('ShaderNodeTexImage')
+        tex.image = bpy.data.images.load(skin_tex)
+        skin.node_tree.links.new(tex.outputs['Color'], bsdf.inputs['Base Color'])
     bsdf.inputs['Roughness'].default_value = 0.55
     eye.use_nodes = True
     nt = eye.node_tree
@@ -241,6 +268,56 @@ def setup_materials(skin, eye):
     tex.image = img
     nt.links.new(tex.outputs['Color'], bsdf.inputs['Base Color'])
     bsdf.inputs['Roughness'].default_value = 0.15
+
+
+# ---------------------------------------------------------------- MakeHuman proxies and texture statistics
+def _lin(c):
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def image_mean(img, uvs=None):
+    """Mean colour of an image in linear RGB: alpha-weighted over all pixels, or sampled at the given UVs."""
+    import numpy as np
+    w, h = img.size
+    px = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(px)
+    px = px.reshape(h, w, 4)
+    if uvs is not None:
+        uv = np.asarray(uvs, dtype=np.float32) % 1.0
+        s = px[(uv[:, 1] * (h - 1)).astype(int), (uv[:, 0] * (w - 1)).astype(int)]
+        rgb = s[:, :3].mean(axis=0)
+    else:
+        a = px[..., 3:4]
+        rgb = (px[..., :3] * a).sum(axis=(0, 1)) / max(1e-6, float(a.sum()))
+    # byte images hold sRGB-encoded values
+    return [round(_lin(float(c)), 4) for c in rgb]
+
+
+def build_mh_pieces(name, ctx, arm, body, P, shift, remap, per_vertex):
+    a = ASSETS[name]
+    out, tex_avg = [], {}
+
+    def add(kind, asset, piece_name, alpha=False):
+        ob, delete = mhproxy.build_proxy(piece_name, os.path.join(SYS, kind, asset, asset + '.mhclo'), P, to_blender, shift,
+                                         per_vertex, arm, alpha=alpha)
+        ctx.cover[piece_name] = {remap[i] for i in delete if i in remap}
+        out.append(ob)
+        if alpha:
+            tex_avg[piece_name] = image_mean(ob.data.materials[0].node_tree.nodes['Image Texture'].image)
+    add('eyebrows', a['brows'], 'mh_brows', alpha=True)
+    add('eyelashes', a['lashes'], 'mh_lashes', alpha=True)
+    for h in a.get('hair', []):
+        add('hair', h, 'mh_hair_' + h, alpha=True)
+    for c in a.get('suits', []):
+        add('clothes', c, 'mh_suit_' + c)
+    for c in a.get('shoes', []):
+        add('clothes', c, 'mh_shoes_' + c)
+    # skin: mean texel over the skin faces, so the game can tint it to a chosen tone
+    me = body.data
+    uvl = me.uv_layers[0].data
+    uvs = [uvl[li].uv[:] for p in me.polygons if p.material_index == 0 for li in p.loop_indices]
+    tex_avg['skin'] = image_mean(me.materials[0].node_tree.nodes['Image Texture'].image, uvs)
+    return out, tex_avg
 
 
 # ---------------------------------------------------------------- retargeting
@@ -405,6 +482,7 @@ def main():
     V, VT, F = load_obj(os.path.join(MH, 'base.obj'))
     rig = json.load(open(os.path.join(MH, 'rig', 'rig.cmu_mb.json')))
     weights = json.load(open(os.path.join(MH, 'rig', 'weights.cmu_mb.json')))['weights']
+    per_vertex = mhproxy.vertex_weights(weights)
     log('base mesh', len(V), 'verts;', len(F), 'faces; rig', len(rig), 'bones')
 
     # sample all mocap once (source skeleton is shared by every character)
@@ -457,18 +535,25 @@ def main():
         for a in list(bpy.data.actions):
             if a.use_fake_user:
                 bpy.data.actions.remove(a)
-        arm, body = build_human(name, c, V, VT, F, rig, weights)
+        for coll in (bpy.data.meshes, bpy.data.materials, bpy.data.images, bpy.data.armatures):
+            for d in list(coll):
+                if d.users == 0 and d.name != 'Outfit':  # outfits.py keeps one shared 'Outfit' material
+                    coll.remove(d)  # leftovers of the previous character, so names stay unsuffixed
+        skin = ASSETS[name]['skin']
+        arm, body, P, shift, remap = build_human(name, c, V, VT, F, rig, weights, os.path.join(SYS, 'skins', skin, skin + '_diffuse.jpg'))
         ctx = outfits.Ctx(arm, body)
         outfits.add_extra_bones(arm, ctx)
         outfits.tag_body_regions(ctx)
         extra = outfits.build_player_outfits(ctx) if name.startswith('player') else outfits.build_civilian_outfits(ctx, c['gender'] < 0.5)
+        mh_pieces, tex_avg = build_mh_pieces(name, ctx, arm, body, P, shift, remap, per_vertex)
+        extra += mh_pieces
         for o in extra:
             log('  piece', o.name, len(o.data.vertices), 'verts,', len(ctx.cover.get(o.name, ())), 'body verts covered')
         cover_bits = outfits.tag_body_cover(ctx, extra)
         dst_hip_h = (arm.matrix_world @ arm.data.bones['Hips'].head_local).z
         for cname, (sname, s, in_place, src_hip_h) in clip_samples.items():
             retarget(bpy.data.objects[sname], arm, s, cname, in_place, dst_hip_h / src_hip_h)
-        arm['abaddon'] = json.dumps({'hipHeight': round(dst_hip_h, 4), 'cover': cover_bits,
+        arm['abaddon'] = json.dumps({'hipHeight': round(dst_hip_h, 4), 'cover': cover_bits, 'texAvg': tex_avg,
                                      'clipSpeed': {k: round(v * dst_hip_h, 3) for k, v in clip_travel.items()}})
         arm.animation_data.action = None  # rest pose stays the bind pose; the exporter samples each action
         # export only this character
@@ -479,7 +564,7 @@ def main():
         bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True, export_animations=True,
                                   export_animation_mode='ACTIONS', export_force_sampling=True, export_frame_step=1,
                                   export_skins=True, export_morph=False, export_apply=False, export_yup=True,
-                                  export_image_format='JPEG', export_texcoords=True, export_normals=True, export_attributes=True, export_extras=True)
+                                  export_image_format='AUTO', export_texcoords=True, export_normals=True, export_attributes=True, export_extras=True)
         log('wrote', path, os.path.getsize(path) // 1024, 'KB')
 
 

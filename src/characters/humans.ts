@@ -67,10 +67,22 @@ export async function loadHumans(onProgress?: (k: number) => void) {
   pm.dispose();
 }
 export const humansReady = () => Object.keys(BASES).length > 0;
+/** Names of the MakeHuman pieces a base carries with a given prefix (e.g. 'mh_hair_', 'mh_suit_'). */
+export function mhPieces(base: string, prefix: string): string[] {
+  const B = BASES[base];
+  if (!B) return [];
+  if (!B.meta._names) {
+    const names: string[] = [];
+    B.scene.traverse((o) => isMH(o.name) && names.push(o.name));
+    B.meta._names = names;
+  }
+  return B.meta._names.filter((n: string) => n.startsWith(prefix));
+}
 
 // ---------------------------------------------------------------- palette material
-function paletteMaterial(body: boolean) {
+function paletteMaterial(body: boolean, map: T.Texture = null) {
   const m = new T.MeshStandardMaterial({
+    map,
     color: 0xffffff,
     roughness: 0.6,
     metalness: 0,
@@ -83,6 +95,7 @@ function paletteMaterial(body: boolean) {
     uEmis: { value: new Array(NROLE).fill(0) },
     uRegRole: { value: new Array(REGION.length).fill(0) },
     uHide: { value: 0 },
+    uSkinTint: { value: new T.Vector3(1, 1, 1) },
   };
   m.userData.u = u;
   m.onBeforeCompile = (sh) => {
@@ -94,7 +107,7 @@ function paletteMaterial(body: boolean) {
         ${
           body
             ? `attribute float _region; attribute float _cover; uniform float uRegRole[${REGION.length}]; uniform int uHide;
-        uniform vec3 uPal[${NROLE}]; uniform vec2 uRM[${NROLE}]; varying vec3 vBodyCol; varying vec2 vBodyRM;`
+        uniform vec3 uPal[${NROLE}]; uniform vec2 uRM[${NROLE}]; varying vec3 vBodyCol; varying vec2 vBodyRM; varying float vSkinW;`
             : 'attribute float _role;'
         }
         flat varying float vRole;`,
@@ -107,7 +120,8 @@ function paletteMaterial(body: boolean) {
             ? `float bodyRole = uRegRole[int(_region + 0.5)];
         vRole = (int(_cover + 0.5) & uHide) != 0 ? -1.0 : bodyRole;
         // colour is interpolated (not flat) so region borders blend instead of showing a sawtooth of triangles
-        vBodyCol = uPal[int(max(bodyRole, 0.0) + 0.5)]; vBodyRM = uRM[int(max(bodyRole, 0.0) + 0.5)];`
+        vBodyCol = uPal[int(max(bodyRole, 0.0) + 0.5)]; vBodyRM = uRM[int(max(bodyRole, 0.0) + 0.5)];
+        vSkinW = bodyRole < 0.5 ? 1.0 : 0.0; // bare skin shows the skin texture`
             : 'vRole = _role;'
         }`,
       );
@@ -117,14 +131,14 @@ function paletteMaterial(body: boolean) {
         `#include <common>
         uniform vec3 uPal[${NROLE}]; uniform vec2 uRM[${NROLE}]; uniform float uEmis[${NROLE}];
         flat varying float vRole;
-        ${body ? 'varying vec3 vBodyCol; varying vec2 vBodyRM;' : ''}`,
+        ${body ? 'varying vec3 vBodyCol; varying vec2 vBodyRM; varying float vSkinW; uniform vec3 uSkinTint;' : ''}`,
       )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
         if (vRole < -0.5) discard;
         int rIdx = int(vRole + 0.5);
-        diffuseColor.rgb = ${body ? 'vBodyCol' : 'uPal[rIdx]'};`,
+        diffuseColor.rgb = ${body ? 'mix(vBodyCol, diffuseColor.rgb * uSkinTint, vSkinW)' : 'uPal[rIdx]'};`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
@@ -165,7 +179,17 @@ export type Look = {
   regions: Partial<Record<string, number>>; // region -> role (or -1 to hide); default skin
   scale?: [number, number, number];
   rm?: Partial<Record<keyof typeof ROLE, [number, number]>>; // roughness/metalness overrides
+  rawSkin?: boolean; // show the skin texture as photographed instead of tinting it to colors.SKIN
 };
+
+// MakeHuman asset pieces (clothes, hair, eyebrows, eyelashes: node names start with mh_) keep their own textures.
+const isMH = (n: string) => n.startsWith('mh_');
+const ALPHA_MH = (n: string) => n.startsWith('mh_hair') || n === 'mh_brows' || n === 'mh_lashes';
+// ratio that turns a texture whose mean colour is `avg` into one whose mean is `c` (clamped so it stays a tint)
+function tintFor(c: T.Color, avg: number[], out: T.Color) {
+  const f = (a: number, b: number) => Math.min(4, a / Math.max(0.004, b));
+  return out.setRGB(f(c.r, avg[0]), f(c.g, avg[1]), f(c.b, avg[2]));
+}
 
 export class Human {
   root = new T.Group();
@@ -175,7 +199,8 @@ export class Human {
   bones: Record<string, T.Bone> = {};
   meta: any;
   pieceMat = paletteMaterial(false);
-  bodyMat = paletteMaterial(true);
+  bodyMat: T.MeshStandardMaterial = null;
+  mhMats: Record<string, T.MeshStandardMaterial> = {};
   pieces: Record<string, T.Object3D> = {};
   body: T.SkinnedMesh = null;
   extras: T.Object3D[] = [];
@@ -192,11 +217,25 @@ export class Human {
         o.castShadow = true;
         o.frustumCulled = false; // skinned bounds do not follow the animation
         const geo = o.geometry as T.BufferGeometry;
-        if (geo.getAttribute('_role')) {
+        if (isMH(o.name)) {
+          const src = o.material as T.MeshStandardMaterial;
+          const m = new T.MeshStandardMaterial({ map: src.map, roughness: 0.85, metalness: 0, envMap: envTex, envMapIntensity: 0.35 });
+          if (ALPHA_MH(o.name)) {
+            // strands are alpha-cut cards: no sorting needed, both faces drawn
+            m.alphaTest = 0.4;
+            m.side = T.DoubleSide;
+            m.alphaToCoverage = true;
+            o.castShadow = o.name.startsWith('mh_hair');
+          }
+          o.material = m;
+          this.mhMats[o.name] = m;
+          this.pieces[o.name] = o;
+        } else if (geo.getAttribute('_role')) {
           o.material = this.pieceMat;
           this.pieces[o.name] = o; // node name = Blender object name (set_vanguard, hg_helmet, cape_long...)
         } else if (geo.getAttribute('_region')) {
-          if (!Array.isArray(o.material) && o.material.map) return; // eyes keep their texture
+          if (Array.isArray(o.material) || !o.material.name.startsWith('Skin')) return; // eyes keep their texture
+          this.bodyMat = paletteMaterial(true, o.material.map);
           o.material = this.bodyMat;
           this.body = o;
         }
@@ -224,6 +263,14 @@ export class Human {
       bu.uEmis.value[i] = e;
     }
     REGION.forEach((r, i) => (bu.uRegRole.value[i] = look.regions[r] ?? ROLE.SKIN));
+    const avg = this.meta.texAvg || {};
+    if (look.rawSkin || !avg.skin || !look.colors.SKIN) bu.uSkinTint.value.set(1, 1, 1);
+    else {
+      tintFor(col(look.colors.SKIN), avg.skin, _c);
+      bu.uSkinTint.value.set(_c.r, _c.g, _c.b);
+    }
+    for (const [n, m] of Object.entries(this.mhMats))
+      if (n.startsWith('mh_hair') && look.colors.HAIR && avg[n]) tintFor(col(look.colors.HAIR), avg[n], m.color);
     // hide the skin under every equipped piece that fully covers it
     let hide = 0;
     for (const p of look.pieces) hide |= (this.meta.cover && this.meta.cover[p]) || 0;
@@ -300,6 +347,7 @@ export class Human {
     b.quaternion.premultiply(_q);
   }
 }
+const _c = new T.Color();
 const _pq = new T.Quaternion(),
   _q = new T.Quaternion(),
   _a = new T.Vector3();
@@ -308,5 +356,6 @@ const _pq = new T.Quaternion(),
 export function disposeHuman(h: Human) {
   h.mixer.stopAllAction();
   h.pieceMat.dispose();
-  h.bodyMat.dispose();
+  h.bodyMat && h.bodyMat.dispose();
+  for (const m of Object.values(h.mhMats)) m.dispose();
 }

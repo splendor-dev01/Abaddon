@@ -781,10 +781,16 @@ def build_civilian_outfits(ctx, female):
 def tag_body_cover(ctx, pieces):
     """Body attribute _cover: bit k set where piece k fully covers the skin. Returns {piece: bit}."""
     bits, cover = {}, [0] * len(ctx.co)
-    for k, ob in enumerate(pieces):
+    k = 0
+    for ob in pieces:
+        if not ctx.cover.get(ob.name):
+            continue  # covers no skin (eyebrows, hair): no bit needed
+        if k > 30:
+            raise ValueError('more than 31 covering pieces: the game keeps the hide mask in one int')
         bits[ob.name] = 1 << k
-        for i in ctx.cover.get(ob.name, ()):
+        for i in ctx.cover[ob.name]:
             cover[i] |= 1 << k
+        k += 1
     at = ctx.body.data.attributes.new('_cover', 'FLOAT', 'POINT')
     at.data.foreach_set('value', [float(c) for c in cover])
     return bits
