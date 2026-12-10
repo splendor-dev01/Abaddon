@@ -1,0 +1,66 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>ABADDON skins (dev only)</title>
+<style>html,body{margin:0;height:100%;background:#202428;overflow:hidden}canvas{display:block;width:100%;height:100%}</style>
+</head>
+<body><canvas id="view"></canvas>
+<script type="module">
+// Dev-only lineup of characters, drawn with the game's own renderer settings and character module.
+import * as T from 'three';
+import { renderer, LEGACY_LIGHT } from '/src/core/renderer.ts';
+import { loadHumans, Human } from '/src/characters/humans.ts';
+import { fighterLook, civilianLook, defaultSkin, HERO_P, VILL_P } from '/src/characters/skins.ts';
+const q = new URLSearchParams(location.search);
+renderer.setPixelRatio(devicePixelRatio);
+renderer.setSize(innerWidth, innerHeight, false);
+const scene = new T.Scene();
+scene.background = new T.Color(0x2a2e35);
+scene.add(new T.HemisphereLight(0xcfe0ff, 0x8d7c6c, 0.9 * LEGACY_LIGHT));
+const sun = new T.DirectionalLight(0xffd6a0, 2 * LEGACY_LIGHT);
+sun.position.set(3, 6, 5); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 4, bottom: -1 }); scene.add(sun);
+const ground = new T.Mesh(new T.PlaneGeometry(40, 40), new T.MeshStandardMaterial({ color: 0x4a4d52, roughness: 0.9 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+await loadHumans();
+const mode = q.get('mode') || 'sets';
+const clip = q.get('clip') || 'idle', t = parseFloat(q.get('t') || '0.5');
+const looks = [];
+if (mode === 'sets') {
+  const side = q.get('side') || 'h', gd = +(q.get('gd') || 0);
+  for (let i = 0; i < 5; i++) {
+    const P = side === 'h' ? HERO_P : VILL_P;
+    const p = P[i % P.length];
+    const sk = Object.assign(defaultSkin(side), { su: p.su, ac: p.ac, gl: p.gl, sk: i, gd, hg: [1, 4, 2, 3, 5][i], cp: +(q.get('cp') ?? (i === 3 ? 2 : 0)) });
+    looks.push(fighterLook(sk, side));
+  }
+} else if (mode === 'heads') {
+  for (let i = 0; i < 6; i++) looks.push(fighterLook(Object.assign(defaultSkin('h'), { hg: i, cp: 0, gd: i % 2 }), 'h'));
+} else {
+  let seed = +(q.get('seed') || 1); Math.random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (const b of ['civ_male_a', 'civ_female_a', 'civ_male_b', 'civ_female_b', 'civ_male_c', 'civ_female_c']) looks.push(civilianLook(b));
+}
+const hs = looks.map((l, i) => {
+  if (q.get('nohide')) l.pieces = l.pieces.slice();
+  const h = new Human(l);
+  if (q.get('nohide')) h.bodyMat.userData.u.uHide.value = 0;
+  if (q.get('nobody')) h.body.visible = false;
+  h.root.position.x = (i - (looks.length - 1) / 2) * 1.05;
+  scene.add(h.root);
+  h.blend({ [clip]: 1 });
+  if (!['idle', 'walk', 'run', 'guard'].includes(clip)) h.hold(clip, t);
+  h.mixer.setTime(t);
+  return h;
+});
+const cam = new T.PerspectiveCamera(30, innerWidth / innerHeight, 0.05, 100);
+const view = q.get('view') || 'front';
+const dist = 2.2 + looks.length * 0.9;
+const V = { front: [0, 1.1, dist], back: [0, 1.1, -dist], three: [dist * 0.6, 1.4, dist * 0.8], close: [0, 1.5, 2.2], neck: [0.3, 1.5, 0.8] }[view];
+cam.position.set(...V);
+cam.lookAt(0, view === 'close' ? 1.45 : 0.95, 0);
+if (view === 'close' || view === 'neck') { const k = +(q.get('i') || 0); cam.position.x += hs[k].root.position.x; cam.lookAt(hs[k].root.position.x, 1.45, 0); }
+renderer.render(scene, cam);
+window.__ready = looks.map((l) => l.base + ':' + l.pieces.join('+'));
+function loop() { renderer.render(scene, cam); requestAnimationFrame(loop); }
+loop();
+</script>
+</body></html>

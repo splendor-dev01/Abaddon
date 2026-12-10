@@ -46,6 +46,7 @@ import * as T from 'three';
 import { updCamera } from './camera/camera';
 import { fly, startFlyover } from './camera/flyover';
 import { pose } from './characters/pose';
+import { loadHumans } from './characters/humans';
 import { cleanSkin } from './characters/skins';
 import { resetBots } from './combat/ai';
 import { FAULT_C, updFlash, updParticles, updRings } from './combat/effects';
@@ -152,6 +153,8 @@ async function boot() {
     0.86,
     'Detailing Times Square and Midtown streets',
   );
+  setProg(0.87, 'Loading people: MakeHuman bodies with motion-captured movement');
+  await loadHumans((k) => setProg(0.87 + 0.01 * k, 'Loading people: MakeHuman bodies with motion-captured movement'));
   setProg(0.88, 'Traffic, crowds and both teams');
   await nextFrame();
   initTraffic();

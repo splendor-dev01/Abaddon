@@ -1,7 +1,7 @@
 :root{
   --void:#05070d; --panel:rgba(8,12,22,.9); --raised:#111a2b; --line:#1e2a40; --line2:#2d3d5c;
   --bone:#e9eef8; --dim:#93a0ba; --faint:#5b6782;
-  --hero:#3db8ff; --vill:#ff5a2b; --fault:#d6c8ff;
+  --hero:#3db8ff; --vill:#ff3348; --fault:#d6c8ff;
   --display:'Big Shoulders Display','Arial Narrow','Helvetica Neue',Arial,sans-serif;
   --body:'Instrument Sans',system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;
   color-scheme:dark; box-sizing:border-box;

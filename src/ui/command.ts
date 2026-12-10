@@ -41,11 +41,11 @@ export function openCommand() {
 }
 export function renderCommand() {
   document.body.classList.toggle('vil', S.side === 'v');
-  $('cFaction').textContent = S.side === 'h' ? 'Heroes' : 'Villains';
+  $('cFaction').textContent = S.side === 'h' ? 'Save the World' : 'Destroy the World';
   $('cFaction').className = 'cfac ' + S.side;
   $('cName').textContent = S.name ? 'Callsign ' + S.name : 'No callsign yet';
   const hp = Math.round((S.ctl + 100) / 2);
-  $('cBattle').textContent = 'Heroes ' + hp + '% · Villains ' + (100 - hp) + '%';
+  $('cBattle').textContent = 'Save the World ' + hp + '% · Destroy the World ' + (100 - hp) + '%';
   $('cBattleBar').style.width = hp + '%';
   const box = $('cCities');
   box.textContent = '';

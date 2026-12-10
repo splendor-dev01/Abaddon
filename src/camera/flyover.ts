@@ -68,7 +68,7 @@ export function openBuilder() {
   setMenuMode('start');
   $('menu').hidden = false;
   $('mTitle').textContent = 'Your character';
-  $('mTag').textContent = 'Build your look. You fight as ' + (S.side === 'h' ? 'a Hero' : 'a Villain') + '.';
+  $('mTag').textContent = 'Build your look. You fight for ' + (S.side === 'h' ? 'Team Save the World' : 'Team Destroy the World') + '.';
   $('goBtn').textContent = 'Enter the city';
   $('sideH').disabled = $('sideV').disabled = true;
   $('callsign').value = S.name || '';

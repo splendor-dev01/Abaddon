@@ -12,6 +12,8 @@ This script reads those files as data. It does not import or run any third-party
 Run:  python -I tools/characters/build_humans.py [--only name,...]
 """
 import bpy, json, math, os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # our own outfits.py (python -I drops it)
+import outfits
 from mathutils import Vector, Quaternion, Matrix
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
@@ -45,6 +47,7 @@ CLIPS = {
     'punch':  ('13_17.bvh', None, None, True, False),  # boxing; best single punch found automatically
     'kick':   ('10_01.bvh', None, None, True, False),  # soccer kick
     'jump':   ('16_01.bvh', None, None, True, False),
+    'guard':  ('14_01.bvh', None, None, True, True),   # boxing stance, cycle found automatically
 }
 BVH_FPS, OUT_FPS = 120, 30
 SWING_KEYS = ('UpLeg', 'Leg', 'Foot', 'ToeBase', 'Arm', 'Hand', 'Finger', 'Thumb')
@@ -282,6 +285,29 @@ def face_forward(src, samples):
     return [({n: c @ q for n, q in rots.items()}, c @ hips) for rots, hips in samples]
 
 
+def _mirror_name(n):
+    for a, b in (('Left', 'Right'), ('LHip', 'RHip'), ('LThumb', 'RThumb')):
+        if n.startswith(a):
+            return b + n[len(a):]
+        if n.startswith(b):
+            return a + n[len(b):]
+    return n
+
+
+def mirror_samples(src, samples):
+    """Left/right mirror of a clip: mirror each bone's world delta from the T-pose and give it to its twin."""
+    rest = {b.name: world_rest_rot(src, b) for b in src.data.bones}
+    mq = lambda q: Quaternion((q.w, q.x, -q.y, -q.z))  # reflection through the x = 0 plane
+    out = []
+    for rots, hips in samples:
+        new = {}
+        for n, q in rots.items():
+            m = _mirror_name(n)
+            new[m] = mq(q @ rest[n].inverted()) @ rest[m]
+        out.append((new, Vector((-hips.x, hips.y, hips.z))))
+    return out
+
+
 def find_loop(samples, min_len, max_len):
     """Return (start, end) sample indices whose poses match best, for a seamless cycle."""
     names = ['LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg', 'LeftArm', 'RightArm']
@@ -385,6 +411,7 @@ def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.scene.render.fps = OUT_FPS
     clip_samples = {}
+    clip_travel = {}
     for cname, (fname, a, b, in_place, loop) in CLIPS.items():
         src = import_bvh(os.path.join(SRC, 'mocap', 'cmu', fname))
         fr = src.animation_data.action.frame_range
@@ -392,7 +419,10 @@ def main():
         step = BVH_FPS / OUT_FPS
         frames = [start + k * step for k in range(int((end - start) / step))]
         s = sample_source(src, frames)
-        if cname in ('walk', 'run'):
+        if cname == 'guard':
+            lo, hi = find_loop(s, int(OUT_FPS * 1.0), int(OUT_FPS * 2.0))
+            s = s[lo:hi]
+        elif cname in ('walk', 'run'):
             lo, hi = find_loop(s, int(OUT_FPS * (0.9 if cname == 'walk' else 0.55)), int(OUT_FPS * (1.4 if cname == 'walk' else 0.9)))
             s = s[lo:hi]
         elif cname == 'punch':
@@ -402,14 +432,19 @@ def main():
         elif cname == 'jump':
             lo, hi = find_peak_action(s, ['LeftUpLeg', 'RightUpLeg', 'LeftArm', 'RightArm'], int(OUT_FPS * 1.4)); s = s[lo:hi]
         s = face_forward(src, s)
+        travel = (s[-1][1] - s[0][1]).to_2d().length  # metres the actor covered, before the clip is made in-place
         src_hip_h = (src.matrix_world @ src.data.bones['Hips'].head_local).z - min((src.matrix_world @ bb.tail_local).z for bb in src.data.bones)
         clip_samples[cname] = (src.name, s, in_place, src_hip_h)
+        clip_travel[cname] = travel / max(1e-6, (len(s) - 1) / OUT_FPS) / src_hip_h  # ground speed per metre of hip height
         log(f'clip {cname}: {fname} {len(s)} frames ({len(s)/OUT_FPS:.2f}s)')
+        if cname == 'punch':
+            clip_samples['punch_l'] = (src.name, mirror_samples(src, s), in_place, src_hip_h)
     for sname, *_ in clip_samples.values():  # source actions must not be exported with the characters
         src = bpy.data.objects[sname]
         act = src.animation_data.action
-        src.animation_data.action = None
-        bpy.data.actions.remove(act)
+        if act:  # mirrored clips share their source with the original
+            src.animation_data.action = None
+            bpy.data.actions.remove(act)
 
     for name, c in CHARACTERS.items():
         if only and name not in only:
@@ -423,19 +458,28 @@ def main():
             if a.use_fake_user:
                 bpy.data.actions.remove(a)
         arm, body = build_human(name, c, V, VT, F, rig, weights)
+        ctx = outfits.Ctx(arm, body)
+        outfits.add_extra_bones(arm, ctx)
+        outfits.tag_body_regions(ctx)
+        extra = outfits.build_player_outfits(ctx) if name.startswith('player') else outfits.build_civilian_outfits(ctx, c['gender'] < 0.5)
+        for o in extra:
+            log('  piece', o.name, len(o.data.vertices), 'verts,', len(ctx.cover.get(o.name, ())), 'body verts covered')
+        cover_bits = outfits.tag_body_cover(ctx, extra)
         dst_hip_h = (arm.matrix_world @ arm.data.bones['Hips'].head_local).z
         for cname, (sname, s, in_place, src_hip_h) in clip_samples.items():
             retarget(bpy.data.objects[sname], arm, s, cname, in_place, dst_hip_h / src_hip_h)
+        arm['abaddon'] = json.dumps({'hipHeight': round(dst_hip_h, 4), 'cover': cover_bits,
+                                     'clipSpeed': {k: round(v * dst_hip_h, 3) for k, v in clip_travel.items()}})
         arm.animation_data.action = None  # rest pose stays the bind pose; the exporter samples each action
         # export only this character
         for o in bpy.context.scene.objects:
-            o.select_set(o in (arm, body))
+            o.select_set(o in (arm, body) or o in extra)
         bpy.context.view_layer.objects.active = arm
         path = os.path.join(OUT, name + '.glb')
         bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True, export_animations=True,
                                   export_animation_mode='ACTIONS', export_force_sampling=True, export_frame_step=1,
                                   export_skins=True, export_morph=False, export_apply=False, export_yup=True,
-                                  export_image_format='JPEG', export_texcoords=True, export_normals=True)
+                                  export_image_format='JPEG', export_texcoords=True, export_normals=True, export_attributes=True, export_extras=True)
         log('wrote', path, os.path.getsize(path) // 1024, 'KB')
 
 
