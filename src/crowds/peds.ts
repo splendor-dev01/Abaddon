@@ -1,15 +1,29 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 import * as T from 'three';
+<<<<<<< HEAD
 import { TONES } from '../characters/skins';
 import { G, gb, gbAdd, gbGeo } from '../core/geom';
 import { scene } from '../core/renderer';
+=======
+import { CIV_BASES, Human } from '../characters/humans';
+import { TONES, civilianLook } from '../characters/skins';
+import { G, gb, gbAdd, gbGeo } from '../core/geom';
+import { camera, scene } from '../core/renderer';
+>>>>>>> origin/main
 import { TAU, isTouch, pick, rnd } from '../core/util';
 import { TS } from '../data/nyc';
 import { ENV, QUAL } from '../environment/env';
 import { _ep } from '../traffic/traffic';
 import { _col, _o } from '../world/furniture';
 import { EDGES, NODES, edgePoint } from '../world/streets';
+<<<<<<< HEAD
 /* ================= sidewalk crowds (lightweight instanced pedestrians) ================= */
+=======
+/* ================= sidewalk crowds =================
+   Every pedestrian is simulated here. Far away they are drawn as lightweight instanced figures; the ones nearest
+   the camera are drawn as full skinned people (MakeHuman bodies, everyday clothes, motion-captured walk/run)
+   from a small pool, so the street up close is populated by ordinary-looking humans. */
+>>>>>>> origin/main
 export const PEDS = [];
 export let pedTorso, pedHead, pedLegL, pedLegR;
 export function initPeds() {
@@ -80,6 +94,87 @@ export function initPeds() {
     pedHead.setColorAt(i, _col.set(pick(TONES)));
   }
   pedTorso.count = pedHead.count = pedLegL.count = pedLegR.count = n;
+<<<<<<< HEAD
+=======
+  initPeople(QUAL[ENV.quality].people || 0);
+}
+/* ---- near pedestrians as skinned people */
+const PEOPLE: { h: Human; base: string; ped: number }[] = [];
+const PEOPLE_RANGE = 70;
+let peopleT = 0;
+const HIDDEN = new T.Matrix4().makeScale(0, 0, 0);
+function initPeople(k) {
+  for (let i = 0; i < k; i++) {
+    const base = CIV_BASES[i % CIV_BASES.length];
+    const h = new Human(civilianLook(base));
+    h.root.visible = false;
+    scene.add(h.root);
+    PEOPLE.push({ h, base, ped: -1 });
+  }
+  PEDS.forEach((p, i) => (p.base = CIV_BASES[i % CIV_BASES.length]));
+}
+function assignPeople() {
+  // nearest pedestrians per body base; keep existing assignments that are still near
+  const cx = camera.position.x,
+    cz = camera.position.z;
+  const near = {};
+  PEDS.forEach((p, i) => {
+    const d = Math.hypot(p.x - cx, p.z - cz);
+    if (d < PEOPLE_RANGE) (near[p.base] = near[p.base] || []).push([d, i]);
+  });
+  for (const b of CIV_BASES) {
+    const slots = PEOPLE.filter((s) => s.base === b);
+    const list = (near[b] || [])
+      .sort((a, c) => a[0] - c[0])
+      .slice(0, slots.length)
+      .map((a) => a[1]);
+    const want = new Set(list);
+    const free = [];
+    for (const s of slots) {
+      if (s.ped >= 0 && want.has(s.ped)) want.delete(s.ped);
+      else free.push(s);
+    }
+    for (const s of free) {
+      const next = want.values().next();
+      if (next.done) {
+        s.ped = -1;
+        s.h.root.visible = false;
+        continue;
+      }
+      want.delete(next.value);
+      s.ped = next.value;
+      const p = PEDS[s.ped];
+      if (!p.look) p.look = civilianLook(b); // each pedestrian keeps its own outfit
+      s.h.setLook(p.look);
+      s.h.root.visible = true;
+    }
+  }
+}
+function updPeople(dt) {
+  if (!PEOPLE.length) return;
+  peopleT -= dt;
+  if (peopleT <= 0) {
+    peopleT = 0.4;
+    assignPeople();
+  }
+  for (const s of PEOPLE) {
+    if (s.ped < 0) continue;
+    const p = PEDS[s.ped],
+      h = s.h;
+    const v = p.panic > 0 ? 4.6 : p.v;
+    const cs = h.meta.clipSpeed || {};
+    const run = p.panic > 0;
+    h.blend(run ? { run: 1 } : { walk: 1 }, { walk: v / (cs.walk || 1.6), run: v / (cs.run || 3.5) });
+    h.mixer.update(dt);
+    h.root.position.set(p.x, 0, p.z);
+    h.root.rotation.y = p.yaw;
+    h.setShadow(Math.hypot(p.x - camera.position.x, p.z - camera.position.z) < 35);
+    pedTorso.setMatrixAt(s.ped, HIDDEN);
+    pedHead.setMatrixAt(s.ped, HIDDEN);
+    pedLegL.setMatrixAt(s.ped, HIDDEN);
+    pedLegR.setMatrixAt(s.ped, HIDDEN);
+  }
+>>>>>>> origin/main
 }
 export let lastFight = { x: 0, z: 0, t: -99 };
 export function updPeds(dt, now) {
@@ -140,6 +235,10 @@ export function updPeds(dt, now) {
     pedLegR.setMatrixAt(i, _o.matrix);
     _o.rotation.order = 'XYZ';
   }
+<<<<<<< HEAD
+=======
+  updPeople(dt);
+>>>>>>> origin/main
   pedTorso.instanceMatrix.needsUpdate =
     pedHead.instanceMatrix.needsUpdate =
     pedLegL.instanceMatrix.needsUpdate =

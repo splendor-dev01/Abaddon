@@ -1,5 +1,9 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 import * as T from 'three';
+<<<<<<< HEAD
+=======
+import { disposeHuman } from '../characters/humans';
+>>>>>>> origin/main
 import { makeRig } from '../characters/rig';
 import { HERO_P, TONES, VILL_P } from '../characters/skins';
 import { scene } from '../core/renderer';
@@ -39,6 +43,11 @@ export function botSkin(side) {
     cp: Math.floor(Math.random() * 3),
     bd: Math.floor(Math.random() * 3),
     em: Math.floor(Math.random() * 6),
+<<<<<<< HEAD
+=======
+    sk: Math.floor(Math.random() * 5),
+    gd: Math.random() < 0.5 ? 0 : 1,
+>>>>>>> origin/main
   };
 }
 export function mkFighter(o) {
@@ -99,8 +108,14 @@ export function mkFighter(o) {
 export function attachRig(f) {
   if (f.rig) {
     scene.remove(f.rig.root);
+<<<<<<< HEAD
   }
   f.rig = makeRig(f.skin);
+=======
+    disposeHuman(f.rig.human);
+  }
+  f.rig = makeRig(f.skin, f.side);
+>>>>>>> origin/main
   scene.add(f.rig.root);
   if (!f.bar) {
     const g = new T.Group();
@@ -153,6 +168,10 @@ export function nameSprite(name, side) {
 }
 export function removeFighter(f) {
   scene.remove(f.rig.root);
+<<<<<<< HEAD
+=======
+  disposeHuman(f.rig.human);
+>>>>>>> origin/main
   if (f.bar) scene.remove(f.bar);
   if (f.tag) scene.remove(f.tag);
   const i = FIGHTERS.indexOf(f);

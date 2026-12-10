@@ -6,13 +6,13 @@ import { AW, BW, TS } from '../data/nyc';
 import { BLD, ringArea } from './collision';
 /* ---------- Times Square billboards (original content) ---------- */
 export const ADS = [
-  ['JOIN THE HEROES', 'The city needs you', '#0d3d6e', '#3db8ff'],
+  ['SAVE THE WORLD', 'The city needs you', '#0d3d6e', '#3db8ff'],
   ['NOVA COLA', 'Taste the skyline', '#b3261b', '#ffd25e'],
-  ['VILLAINS WANTED', 'No experience required', '#1a0d0d', '#ff5a2b'],
+  ['DESTROY THE WORLD', 'No experience required', '#1a0d0d', '#ff3348'],
   ['ORBIT PHONES', 'Call anyone, anywhere', '#1d1f3a', '#9fa8ff'],
   ['METRO NEWS 24', 'Times Square under siege?', '#0f2f2a', '#7cffd4'],
   ['SKYLINE', 'Running shoes for rooftops', '#e8e2d4', '#1b1b1b'],
-  ['FAULT LINE', 'Protect it or destroy it', '#140c22', '#d6c8ff'],
+  ['ABADDON', 'Protect it or destroy it', '#140c22', '#d6c8ff'],
   ['BRIGHTWATER', 'Clean energy for a loud city', '#08324a', '#7fe3ff'],
   ['ROOFTOP JAZZ', 'Every night at 9', '#3a1f0d', '#ffb05e'],
   ['PULSE RADIO', '104.7', '#2b0a3a', '#ff6bd6'],

@@ -1,6 +1,18 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 import { camTarget } from '../camera/camera';
-import { BUILDS, CAPES, EMBS, HEADS, HERO_P, TONES, VILL_P, cleanSkin, defaultSkin } from '../characters/skins';
+import {
+  BODIES,
+  BUILDS,
+  CAPES,
+  EMBS,
+  HEADS,
+  HERO_P,
+  SET_NAMES,
+  TONES,
+  VILL_P,
+  cleanSkin,
+  defaultSkin,
+} from '../characters/skins';
 import { resetBots, spawnPt } from '../combat/ai';
 import { attachRig, cleanName } from '../combat/fighters';
 import { cv } from '../core/renderer';
@@ -78,6 +90,8 @@ export function refreshMenu(rebuild) {
     });
     tn.appendChild(b);
   });
+  segBuild('segSet', SET_NAMES, 'sk');
+  segBuild('segBody', BODIES, 'gd');
   segBuild('segHead', HEADS, 'hg');
   segBuild('segCape', CAPES, 'cp');
   segBuild('segBuild', BUILDS, 'bd');
@@ -103,13 +117,13 @@ for (const [id, k] of [
 $('sideH').addEventListener('click', () => {
   if (menuMode !== 'start') return;
   S.side = 'h';
-  S.skin = Object.assign(defaultSkin('h'), { tn: S.skin.tn, bd: S.skin.bd });
+  S.skin = Object.assign(defaultSkin('h'), { tn: S.skin.tn, bd: S.skin.bd, gd: S.skin.gd });
   refreshMenu(true);
 });
 $('sideV').addEventListener('click', () => {
   if (menuMode !== 'start') return;
   S.side = 'v';
-  S.skin = Object.assign(defaultSkin('v'), { tn: S.skin.tn, bd: S.skin.bd });
+  S.skin = Object.assign(defaultSkin('v'), { tn: S.skin.tn, bd: S.skin.bd, gd: S.skin.gd });
   refreshMenu(true);
 });
 export function saveProfile() {

@@ -88,7 +88,11 @@ export function onPeers(ch) {
       f.px = f.x;
       f.pz = f.z;
       remotes.set(p.peer, f);
+<<<<<<< HEAD
       feedLine(nm + ' joined the ' + (d.s === 'h' ? 'Heroes' : 'Villains'), d.s);
+=======
+      feedLine(nm + ' joined the ' + (d.s === 'h' ? 'Team Save the World' : 'Team Destroy the World'), d.s);
+>>>>>>> origin/main
     }
     if (S.mode === 'menu') {
       f.active = false;

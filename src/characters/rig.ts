@@ -1,7 +1,15 @@
+<<<<<<< HEAD
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 import * as T from 'three';
 import { G, MAT_GLOW, MAT_LIT, gb, gbAdd, gbGeo } from '../core/geom';
 import { TAU, col } from '../core/util';
+=======
+// Fighter rig: skinned human + chest emblem. The emblem textures are from the prototype.
+import * as T from 'three';
+import { TAU } from '../core/util';
+import { Human } from './humans';
+import { fighterLook } from './skins';
+>>>>>>> origin/main
 export const embCache = {};
 export function emblemTex(id, color) {
   const key = id + color;
@@ -82,6 +90,7 @@ export function emblemTex(id, color) {
   return t;
 }
 
+<<<<<<< HEAD
 export function makeRig(sk) {
   const su = col(sk.su),
     ac = col(sk.ac),
@@ -237,4 +246,24 @@ export function makeRig(sk) {
     shinR: lR.s,
     cape,
   };
+=======
+/**
+ * A combatant: a skinned MakeHuman body in its skin set (see humans.ts / skins.ts), with the emblem as a badge on
+ * the chest. Replaces the prototype's box-and-sphere rig; pose.ts drives it from motion-capture clips.
+ */
+export function makeRig(sk, side = 'h') {
+  const human = new Human(fighterLook(sk, side));
+  const em = new T.Mesh(
+    new T.PlaneGeometry(0.1, 0.1),
+    new T.MeshBasicMaterial({ map: emblemTex(sk.em, sk.gl), transparent: true, toneMapped: false, depthWrite: false }),
+  );
+  const eb = human.bones.Emblem;
+  if (eb) {
+    // the Emblem bone points out of the chest (its +Y); turn the plane to face along it, upright
+    em.rotation.set(-Math.PI / 2, 0, Math.PI);
+    em.position.set(0, 0.012, 0);
+    eb.add(em);
+  }
+  return { root: human.root, human, emblem: em, lastAtk: null, cape: human.bones.Cape || null };
+>>>>>>> origin/main
 }

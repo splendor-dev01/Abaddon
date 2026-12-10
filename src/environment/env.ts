@@ -14,9 +14,15 @@ export const ENV = {
   night: 0,
 };
 export const QUAL = {
+<<<<<<< HEAD
   low: { R: 650, fog: 1600, shadow: false, peds: 380, cars: 110, pr: 1, trees: 700 },
   medium: { R: 1000, fog: 2500, shadow: true, peds: 800, cars: 190, pr: 1.5, trees: 1800 },
   high: { R: 1450, fog: 3400, shadow: true, peds: 1100, cars: 250, pr: 2, trees: 3200 },
+=======
+  low: { R: 650, fog: 1600, shadow: false, peds: 380, people: 8, cars: 110, pr: 1, trees: 700 },
+  medium: { R: 1000, fog: 2500, shadow: true, peds: 800, people: 20, cars: 190, pr: 1.5, trees: 1800 },
+  high: { R: 1450, fog: 3400, shadow: true, peds: 1100, people: 32, cars: 250, pr: 2, trees: 3200 },
+>>>>>>> origin/main
 };
 export const skyU = {
   top: { value: new T.Color() },
