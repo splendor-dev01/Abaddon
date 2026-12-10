@@ -1,19 +1,29 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 import * as T from 'three';
+<<<<<<< HEAD
+import { TONES } from '../characters/skins';
+import { G, gb, gbAdd, gbGeo } from '../core/geom';
+import { scene } from '../core/renderer';
+=======
 import { CIV_BASES, Human } from '../characters/humans';
 import { TONES, civilianLook } from '../characters/skins';
 import { G, gb, gbAdd, gbGeo } from '../core/geom';
 import { camera, scene } from '../core/renderer';
+>>>>>>> origin/main
 import { TAU, isTouch, pick, rnd } from '../core/util';
 import { TS } from '../data/nyc';
 import { ENV, QUAL } from '../environment/env';
 import { _ep } from '../traffic/traffic';
 import { _col, _o } from '../world/furniture';
 import { EDGES, NODES, edgePoint } from '../world/streets';
+<<<<<<< HEAD
+/* ================= sidewalk crowds (lightweight instanced pedestrians) ================= */
+=======
 /* ================= sidewalk crowds =================
    Every pedestrian is simulated here. Far away they are drawn as lightweight instanced figures; the ones nearest
    the camera are drawn as full skinned people (MakeHuman bodies, everyday clothes, motion-captured walk/run)
    from a small pool, so the street up close is populated by ordinary-looking humans. */
+>>>>>>> origin/main
 export const PEDS = [];
 export let pedTorso, pedHead, pedLegL, pedLegR;
 export function initPeds() {
@@ -84,6 +94,8 @@ export function initPeds() {
     pedHead.setColorAt(i, _col.set(pick(TONES)));
   }
   pedTorso.count = pedHead.count = pedLegL.count = pedLegR.count = n;
+<<<<<<< HEAD
+=======
   initPeople(QUAL[ENV.quality].people || 0);
 }
 /* ---- near pedestrians as skinned people */
@@ -162,6 +174,7 @@ function updPeople(dt) {
     pedLegL.setMatrixAt(s.ped, HIDDEN);
     pedLegR.setMatrixAt(s.ped, HIDDEN);
   }
+>>>>>>> origin/main
 }
 export let lastFight = { x: 0, z: 0, t: -99 };
 export function updPeds(dt, now) {
@@ -222,7 +235,10 @@ export function updPeds(dt, now) {
     pedLegR.setMatrixAt(i, _o.matrix);
     _o.rotation.order = 'XYZ';
   }
+<<<<<<< HEAD
+=======
   updPeople(dt);
+>>>>>>> origin/main
   pedTorso.instanceMatrix.needsUpdate =
     pedHead.instanceMatrix.needsUpdate =
     pedLegL.instanceMatrix.needsUpdate =

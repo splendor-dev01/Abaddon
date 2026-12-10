@@ -23,6 +23,8 @@ dataset. Buildings across the rivers are procedural stand-ins (`world/filler.ts`
 Bundled code: `reference/vendor/three-r128.min.js` is three.js r128 (MIT, see `three-LICENSE.txt`), kept so the
 original prototype can run where cdnjs is not reachable. Fonts are loaded from Google Fonts (Big Shoulders Display,
 Instrument Sans; SIL Open Font License).
+<<<<<<< HEAD
+=======
 
 ## Characters (human bodies and animation)
 
@@ -37,3 +39,4 @@ Built by `tools/characters/build_humans.py` (headless Blender, pip package `bpy`
 
 The skin colour, armour and clothing are made by the build script itself (original work). No hair, clothing or
 skin-texture assets from MakeHuman's asset site were used: that site is not reachable from the build environment.
+>>>>>>> origin/main
