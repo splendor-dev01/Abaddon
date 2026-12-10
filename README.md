@@ -1,4 +1,4 @@
-# ABADDON: The Final Conflict
+# ABADDON: THE FINAL CONFLICT
 
 (Formerly *Fault Line*.) Browser-first open-world game where every player joins **Team Save the World** or
 **Team Destroy the World**. The playable area today is
