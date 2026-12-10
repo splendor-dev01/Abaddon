@@ -1,7 +1,7 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 import * as T from 'three';
 import { G, MAT_LIT, gb, gbAdd, gbGeo } from '../core/geom';
-import { scene } from '../core/renderer';
+import { LEGACY_LIGHT, scene } from '../core/renderer';
 import { TS } from '../data/nyc';
 /* ================= the Core at Times Square (fictional objective marker) ================= */
 export const core = new T.Group();
@@ -32,7 +32,7 @@ export const coreMat = new T.MeshBasicMaterial({ color: 0xffffff, toneMapped: fa
   ring2.position.y = 5.6;
   core.add(ring2);
   core.userData.ring2 = ring2;
-  const pl = new T.PointLight(0xffffff, 1.6, 55, 1.6);
+  const pl = new T.PointLight(0xffffff, 1.6 * LEGACY_LIGHT, 55, 1.6);
   pl.position.y = 4.5;
   core.add(pl);
   core.userData.light = pl;

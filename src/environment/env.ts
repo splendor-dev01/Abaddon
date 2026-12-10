@@ -1,6 +1,6 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 import * as T from 'three';
-import { camera, hemi, renderer, scene, sun } from '../core/renderer';
+import { LEGACY_LIGHT, camera, hemi, renderer, scene, sun } from '../core/renderer';
 import { TAU, canvasEl, clamp, col, crand, isTouch, lerp, mulberry, rnd, smooth } from '../core/util';
 import { GA, GBv } from '../data/nyc';
 /* ================= environment: sky, time of day, weather ================= */
@@ -273,16 +273,16 @@ export function updEnv(dt, focus) {
   (scene.fog as T.Fog).near = ENV.rain ? 60 : q.fog * 0.3;
   const rainK = ENV.rain ? 0.35 : 1;
   if (el > -0.02) {
-    sun.intensity = 2.3 * smooth(-0.02, 0.2, el) * rainK;
+    sun.intensity = 2.3 * smooth(-0.02, 0.2, el) * rainK * LEGACY_LIGHT;
     sun.color.set('#ffae66').lerp(_c2.set('#fff1dc'), smooth(0.02, 0.45, el));
     sun.position.copy(SUNV);
   } else {
-    sun.intensity = 0.32 * rainK;
+    sun.intensity = 0.32 * rainK * LEGACY_LIGHT;
     sun.color.set('#8fa6d6');
     sun.position.copy(SUNV).multiplyScalar(-1);
     sun.position.y = Math.abs(sun.position.y) + 0.4;
   }
-  hemi.intensity = (0.22 + 0.78 * day) * (ENV.rain ? 0.75 : 1) + 0.08;
+  hemi.intensity = ((0.22 + 0.78 * day) * (ENV.rain ? 0.75 : 1) + 0.08) * LEGACY_LIGHT;
   hemi.color.set('#cfe0ff').lerp(_c2.set('#4a5a80'), night);
   hemi.groundColor.set('#8d7c6c').lerp(_c2.set('#1c1a22'), night);
   renderer.toneMappingExposure = 1.05 + 0.35 * night;

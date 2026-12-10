@@ -145,7 +145,7 @@ export function nameSprite(name, side) {
   g.fillStyle = side === 'h' ? HERO : VILL;
   g.fillText(name, 128, 40);
   const t = new T.CanvasTexture(c);
-  t.encoding = T.sRGBEncoding;
+  t.colorSpace = T.SRGBColorSpace;
   const s = new T.Sprite(new T.SpriteMaterial({ map: t, transparent: true, depthTest: false, toneMapped: false }));
   s.scale.set(2.2, 0.55, 1);
   s.renderOrder = 22;

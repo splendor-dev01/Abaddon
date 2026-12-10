@@ -2,6 +2,13 @@
 import * as T from 'three';
 import { $, fail, isTouch } from './util';
 
+/**
+ * three.js r155+ uses physical light units. The prototype was tuned on r128's legacy units, where
+ * ambient/hemisphere/directional lighting was effectively Math.PI times brighter. Every light intensity
+ * in the game is multiplied by this factor so the look matches the prototype.
+ */
+export const LEGACY_LIGHT = Math.PI;
+
 export const cv = $('view') as HTMLCanvasElement;
 export function createRenderer() {
   try {
@@ -12,17 +19,17 @@ export function createRenderer() {
   }
 }
 export const renderer = createRenderer();
-renderer.outputEncoding = T.sRGBEncoding;
+renderer.outputColorSpace = T.SRGBColorSpace;
 renderer.toneMapping = T.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = T.PCFSoftShadowMap;
+renderer.shadowMap.type = T.PCFShadowMap; // PCFSoftShadowMap was removed in r180; three already fell back to this
 export const scene = new T.Scene();
 scene.fog = new T.Fog(0xffffff, 300, 2200);
 export const camera = new T.PerspectiveCamera(58, 1, 0.4, 7000);
-export const hemi = new T.HemisphereLight(0xcfe0ff, 0x8d7c6c, 0.9);
+export const hemi = new T.HemisphereLight(0xcfe0ff, 0x8d7c6c, 0.9 * LEGACY_LIGHT);
 scene.add(hemi);
-export const sun = new T.DirectionalLight(0xffd6a0, 2);
+export const sun = new T.DirectionalLight(0xffd6a0, 2 * LEGACY_LIGHT);
 sun.castShadow = true;
 sun.shadow.mapSize.set(isTouch ? 1024 : 2048, isTouch ? 1024 : 2048);
 {

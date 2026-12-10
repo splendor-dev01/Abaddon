@@ -1,5 +1,12 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 import * as T from 'three';
+
+/**
+ * Colour handling matches the prototype (three r128): hex colours are converted to linear explicitly with col()
+ * below, so three's automatic colour management (on by default since r152) is turned off. This module is
+ * evaluated first, before any THREE.Color is created.
+ */
+T.ColorManagement.enabled = false;
 export const $ = (id: string): any => document.getElementById(id); // untyped DOM lookup, as in the prototype
 export function fail(msg) {
   document.body.insertAdjacentHTML(

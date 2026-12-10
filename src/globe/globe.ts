@@ -1,6 +1,6 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 import * as T from 'three';
-import { maxAniso } from '../core/renderer';
+import { LEGACY_LIGHT, maxAniso } from '../core/renderer';
 import { S } from '../core/state';
 import { $, HERO, VILL, canvasEl, lerp, mulberry, rnd, smooth } from '../core/util';
 import { DATA } from '../data/load';
@@ -86,7 +86,7 @@ export function buildGlobe() {
     g.fillRect(x - 22, y - 22, 44, 44);
   }
   const tex = new T.CanvasTexture(c);
-  tex.encoding = T.sRGBEncoding;
+  tex.colorSpace = T.SRGBColorSpace;
   tex.anisotropy = maxAniso;
   const earth = new T.Mesh(
     new T.SphereGeometry(100, 96, 64),
@@ -124,9 +124,9 @@ export function buildGlobe() {
     new T.PointsMaterial({ color: 0xffffff, size: 1.4, sizeAttenuation: false }),
   );
   gScene.add(sp);
-  gLight = new T.DirectionalLight(0xffffff, 1.6);
+  gLight = new T.DirectionalLight(0xffffff, 1.6 * LEGACY_LIGHT);
   gScene.add(gLight);
-  gScene.add(new T.AmbientLight(0x3a4a6a, 0.7));
+  gScene.add(new T.AmbientLight(0x3a4a6a, 0.7 * LEGACY_LIGHT));
   const dot = (() => {
     const c2 = canvasEl(64, 64),
       q = c2.getContext('2d'),

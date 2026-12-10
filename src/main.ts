@@ -52,7 +52,7 @@ import { FAULT_C, updFlash, updParticles, updRings } from './combat/effects';
 import { FIGHTERS, mkFighter } from './combat/fighters';
 import { keys } from './combat/player';
 import { separate, updFighter } from './combat/simulate';
-import { camera, renderer, scene } from './core/renderer';
+import { LEGACY_LIGHT, camera, renderer, scene } from './core/renderer';
 import { S, player, setPlayer } from './core/state';
 import { $, HERO, VILL, clamp, fail, lerp, nextFrame } from './core/util';
 import { resize } from './core/viewport';
@@ -284,7 +284,7 @@ function update(dt) {
     coreMat.color.copy(c);
     ringMat.color.copy(c);
     core.userData.light.color.copy(c);
-    core.userData.light.intensity = 1 + 1.6 * ENV.night;
+    core.userData.light.intensity = (1 + 1.6 * ENV.night) * LEGACY_LIGHT;
     core.userData.pyl.rotation.y = t * 0.8;
     core.userData.ring.rotation.z = t * 0.6;
     core.userData.ring2.rotation.z = -t * 0.9;

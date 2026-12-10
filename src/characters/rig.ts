@@ -77,7 +77,7 @@ export function emblemTex(id, color) {
     g.stroke();
   }
   const t = new T.CanvasTexture(c);
-  t.encoding = T.sRGBEncoding;
+  t.colorSpace = T.SRGBColorSpace;
   embCache[key] = t;
   return t;
 }

@@ -47,7 +47,7 @@ export function adTex(i, wide) {
   g.font = '600 ' + (wide ? 22 : 18) + 'px Arial,sans-serif';
   g.fillText(A[1], W / 2, H * (wide ? 0.82 : 0.78));
   const t = new T.CanvasTexture(c);
-  t.encoding = T.sRGBEncoding;
+  t.colorSpace = T.SRGBColorSpace;
   return t;
 }
 export const BILLBOARDS = [];

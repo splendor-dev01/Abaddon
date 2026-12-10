@@ -170,7 +170,7 @@ export function facadeTex(v, emi) {
   }
   const t = new T.CanvasTexture(c);
   t.wrapS = t.wrapT = T.RepeatWrapping;
-  t.encoding = T.sRGBEncoding;
+  t.colorSpace = T.SRGBColorSpace;
   t.anisotropy = maxAniso;
   return t;
 }
@@ -250,7 +250,7 @@ export function storeTex(emi) {
     }
   const t = new T.CanvasTexture(c);
   t.wrapS = T.RepeatWrapping;
-  t.encoding = T.sRGBEncoding;
+  t.colorSpace = T.SRGBColorSpace;
   t.anisotropy = maxAniso;
   return t;
 }
