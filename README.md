@@ -1,4 +1,4 @@
-# Fault Line
+# ABADDON: THE FINAL CONFLICT
 
 Browser-first open-world game where every player joins the **Heroes** or the **Villains**. The playable area today is
 about 10 km² of real Midtown Manhattan (30th to about 66th Street, river to river). See `HANDOFF.md` for the vision and
