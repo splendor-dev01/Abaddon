@@ -1,0 +1,228 @@
+// ABADDON on Cloudflare (Worker "abaddon-api"): serves the built game (static assets: free and unlimited) and runs
+// the City War authority in one Durable Object. The authority is the same code as the Node server (server/hub.ts on
+// top of src/conflict/rules.ts); the city and players' progress are saved to Supabase Postgres
+// (supabase/migrations), nowhere else.
+//
+//   /                the game (dist/)
+//   /ws              WebSocket: online City War (the game built with VITE_CITYWAR_SERVER=same-origin connects here)
+//   /status          status JSON (city control, players online, whether saving works)
+//   /config          public settings the game needs for sign-in (Supabase URL and publishable key; both public)
+//   /health          liveness (kept from the first abaddon-api Worker)
+//   /supabase-check  can the Worker reach Supabase Auth (kept from the first abaddon-api Worker)
+//
+// Variables (wrangler.jsonc, public): SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY.
+// Secret (Cloudflare dashboard or `wrangler secret put`, never in the repository): SUPABASE_SERVICE_KEY, the project's
+// secret key (sb_secret_...). Without it the game still runs online, but nothing is saved.
+import { DurableObject } from 'cloudflare:workers';
+import { Hub, basesFromGrid } from '../server/hub.ts';
+import type { Saved, Progress } from '../server/hub.ts';
+import { makeVerifier } from '../server/auth.ts';
+import { makeWalls } from '../src/conflict/walls.ts';
+import { CFG } from '../src/conflict/rules.ts';
+
+export interface Env {
+  CITY: DurableObjectNamespace<CityWar>;
+  ASSETS: Fetcher;
+  SUPABASE_URL?: string;
+  SUPABASE_PUBLISHABLE_KEY?: string;
+  SUPABASE_SERVICE_KEY?: string;
+  CITYWAR_SENTENCE?: string;
+  /** testing only (tests/citywar-server.test.mjs): game seconds per real second */
+  CITYWAR_TIME_SCALE?: string;
+}
+
+const JSONH = { 'content-type': 'application/json', 'cache-control': 'no-store' };
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const path = new URL(req.url).pathname;
+    // one city: every player joins the same object
+    if (path === '/ws' || path === '/status') return env.CITY.get(env.CITY.idFromName('city')).fetch(req);
+    if (path === '/config')
+      return Response.json(
+        { supabaseUrl: env.SUPABASE_URL || '', publishableKey: env.SUPABASE_PUBLISHABLE_KEY || '' },
+        { headers: { 'cache-control': 'public, max-age=300' } },
+      );
+    if (path === '/health')
+      return Response.json({ status: 'online', service: 'ABADDON API', timestamp: new Date().toISOString() });
+    if (path === '/supabase-check') {
+      try {
+        const r = await fetch(`${env.SUPABASE_URL}/auth/v1/health`, {
+          headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY || '', accept: 'application/json' },
+        });
+        return Response.json(
+          { worker: 'online', supabase: r.ok ? 'connected' : 'connection_error', supabase_status: r.status },
+          { status: r.ok ? 200 : 502 },
+        );
+      } catch (e) {
+        return Response.json(
+          { worker: 'online', supabase: 'unreachable', error: 'Connection request failed' },
+          { status: 502 },
+        );
+      }
+    }
+    return env.ASSETS.fetch(req);
+  },
+} satisfies ExportedHandler<Env>;
+
+const ROW = 'city';
+const SAVE_CITY = 10_000; // ms between city saves while anyone is connected (and when the last player leaves)
+const SAVE_PROGRESS = 30_000; // ms between saves of changed account progress (and when the last player leaves)
+
+export class CityWar extends DurableObject<Env> {
+  hub!: Hub;
+  /** 'supabase' when loading worked, otherwise why the city is not being saved */
+  saving = 'off';
+  socks = 0;
+  loop: ReturnType<typeof setInterval> | null = null;
+  lastCity = 0;
+  lastProg = 0;
+  busy = false;
+  again = false;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    ctx.blockConcurrencyWhile(() => this.load());
+  }
+
+  key() {
+    return this.env.SUPABASE_SERVICE_KEY || '';
+  }
+  db(path: string, init: RequestInit = {}) {
+    const key = this.key();
+    const h: Record<string, string> = { apikey: key, 'content-type': 'application/json', ...(init.headers as any) };
+    // legacy keys are JWTs and also go in Authorization; the new sb_secret_ keys go in apikey only
+    if (!key.startsWith('sb_')) h.authorization = 'Bearer ' + key;
+    return fetch(this.env.SUPABASE_URL!.replace(/\/+$/, '') + '/rest/v1/' + path, { ...init, headers: h });
+  }
+
+  async load() {
+    if (this.env.CITYWAR_SENTENCE) CFG.sentence = Math.max(30, Number(this.env.CITYWAR_SENTENCE) || CFG.sentence);
+    // faction bases and building footprints come from the district data that ships with the game
+    const md: any = await (await this.env.ASSETS.fetch('https://assets.local/data/nyc-midtown.json')).json();
+    let saved: Saved | null = null;
+    if (!this.env.SUPABASE_URL || !this.key()) this.saving = 'off: SUPABASE_URL / SUPABASE_SERVICE_KEY not set';
+    else {
+      try {
+        const r = await this.db(`citywar_state?id=eq.${ROW}&select=data`);
+        if (!r.ok) throw new Error(`Supabase answered ${r.status}`);
+        const rows: any[] = await r.json();
+        saved = rows[0] ? rows[0].data : null;
+        this.saving = 'supabase';
+      } catch (e) {
+        // never start an empty city over a saved one: run, but do not save, until loading works again
+        this.saving = 'off: could not load from Supabase (' + String((e as Error).message || e) + ')';
+        console.error('[citywar]', this.saving);
+      }
+    }
+    const url = this.env.SUPABASE_URL || '';
+    const verify = url ? makeVerifier(url) : undefined;
+    this.hub = new Hub(basesFromGrid(md.grid), saved, {
+      scale: Number(this.env.CITYWAR_TIME_SCALE) || 1,
+      walls: makeWalls(md),
+      verify,
+      loadProgress: this.saving === 'supabase' ? (sub) => this.loadProgress(sub) : undefined,
+    });
+    console.log(`[citywar] started; ${saved ? 'loaded the saved city' : 'new city'}; saving: ${this.saving}`);
+  }
+
+  async loadProgress(sub: string) {
+    const r = await this.db(`player_progress?user_id=eq.${encodeURIComponent(sub)}&select=cash,stats`);
+    if (!r.ok) throw new Error('progress ' + r.status);
+    const rows: any[] = await r.json();
+    return rows[0] || null;
+  }
+
+  async save(force = false) {
+    if (this.saving !== 'supabase') return;
+    if (this.busy) return void (this.again = true); // save again when this one is done
+    this.busy = true;
+    const t = Date.now();
+    try {
+      // progress first: cleanup only removes players whose progress is saved
+      if (force || t - this.lastProg >= SAVE_PROGRESS) {
+        this.lastProg = t;
+        const rows: Progress[] = this.hub.progress();
+        if (rows.length) {
+          const r = await this.db('player_progress?on_conflict=user_id', {
+            method: 'POST',
+            headers: { prefer: 'resolution=merge-duplicates,return=minimal' },
+            body: JSON.stringify(rows.map((x) => ({ ...x, updated_at: new Date().toISOString() }))),
+          });
+          if (r.ok) this.hub.markSaved(rows);
+          else console.error('[citywar] progress save failed', r.status, (await r.text()).slice(0, 200));
+        }
+      }
+      if ((force || t - this.lastCity >= SAVE_CITY) && this.hub.dirty) {
+        this.lastCity = t;
+        const r = await this.db('citywar_state?on_conflict=id', {
+          method: 'POST',
+          headers: { prefer: 'resolution=merge-duplicates,return=minimal' },
+          body: JSON.stringify({ id: ROW, data: this.hub.snapshot(), updated_at: new Date().toISOString() }),
+        });
+        if (!r.ok) console.error('[citywar] city save failed', r.status, (await r.text()).slice(0, 200));
+      }
+    } catch (e) {
+      console.error('[citywar] save failed', e);
+    } finally {
+      this.busy = false;
+      if (this.again) {
+        this.again = false;
+        await this.save(true);
+      }
+    }
+  }
+
+  async fetch(req: Request): Promise<Response> {
+    if (new URL(req.url).pathname === '/status') {
+      const s = JSON.parse(this.hub.status());
+      s.saving = this.saving;
+      return new Response(JSON.stringify(s), { headers: { ...JSONH, 'access-control-allow-origin': '*' } });
+    }
+    if (req.headers.get('upgrade') !== 'websocket') return new Response('WebSocket only', { status: 426 });
+    const pair = new WebSocketPair();
+    const [client, ws] = [pair[0], pair[1]];
+    ws.accept();
+    this.socks++;
+    const conn = this.hub.connect({
+      send: (d) => ws.send(d),
+      close: (code, why) => {
+        try {
+          ws.close(code, why);
+        } catch (e) {}
+      },
+      isOpen: () => ws.readyState === 1,
+    });
+    let gone = false;
+    const end = () => {
+      if (gone) return;
+      gone = true;
+      conn.close();
+      this.socks--;
+      if (this.socks <= 0) this.stop();
+    };
+    ws.addEventListener('message', (e) => {
+      if (typeof e.data === 'string') conn.message(e.data);
+    });
+    ws.addEventListener('close', end);
+    ws.addEventListener('error', end);
+    this.start();
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  start() {
+    if (this.loop) return;
+    // the world only runs while someone is connected; with nobody online the object can sleep (no duration used)
+    this.loop = setInterval(() => {
+      this.hub.tick();
+      const t = Date.now();
+      if (t - this.lastCity >= SAVE_CITY || t - this.lastProg >= SAVE_PROGRESS) this.ctx.waitUntil(this.save());
+    }, 100);
+  }
+  stop() {
+    if (this.loop) clearInterval(this.loop);
+    this.loop = null;
+    this.socks = 0;
+    this.ctx.waitUntil(this.save(true));
+  }
+}

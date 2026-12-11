@@ -81,7 +81,89 @@ page. A game served anywhere else (Vite, the claude.ai artifact) stays solo unle
 The repository has a `Dockerfile` (builds the game, then runs the server on port 8080), a Render blueprint
 (`render.yaml`) and a Fly.io config (`fly.toml`). Everyone who opens the host's URL plays in the same city.
 
-#### Free setup (no payment): game files and server on separate hosts
+#### Cloudflare + Supabase (free, recommended)
+
+One Cloudflare Worker (`abaddon-api`) serves the game files and runs the City War server. Supabase keeps the city,
+player accounts and saved progress.
+
+- `cloudflare/worker.ts`: the Worker. Game files come from `dist/` as static assets (free and unlimited on
+  Cloudflare). Routes:
+  - `/ws`: the online game (WebSocket).
+  - `/status`: players online, city state and `saving` (`supabase`, or why saving is off).
+  - `/config`: the Supabase URL and **publishable** key, which the game needs for sign-in. Both are public by design.
+  - `/health` and `/supabase-check`: kept from the first `abaddon-api` Worker, same responses.
+- The server is one Durable Object running the same code as the Node server (`server/hub.ts` on top of
+  `src/conflict/rules.ts`), so the rules have one implementation. It runs only while someone is connected.
+- **Walls, sight and facing (server side).** The server loads the same building footprints as the game
+  (`data/nyc-midtown.json`, `src/conflict/walls.ts`). It refuses a move that ends inside a building, cuts through one,
+  or leaves the district. It refuses a hit with a building between the two fighters, or one thrown with the attacker's
+  back to the target (the spinning attack hits all round). The tolerances were checked against 2,240 recorded bot
+  moves from the solo game: none was refused.
+- **Accounts.** Players can create an account with email and password (Supabase Auth) or keep playing as a guest. The
+  game sends the Supabase access token with `hello`. The server checks it itself against the project's published
+  signing keys (`server/auth.ts`: signature, issuer, audience, expiry, role). A bad token is refused with close code
+  4401; it never falls back to someone else's player. Signing in for the first time keeps the guest's player, and the
+  same account on another device is the same player. Players stay anonymous to each other (callsign only).
+- **Saving.** The Durable Object loads the city from Supabase when it starts and saves it at most every 10 s while it
+  changes, and again when the last player leaves (table `citywar_state`, one row). Account players' money and
+  stats are saved at most every 30 s, only when they changed (table `player_progress`). If the city row is lost,
+  account players still get their money and stats back when they return. If loading fails (wrong key, project
+  paused) it keeps running but does not save, so it can never write an empty city over the saved one; `/status`
+  then shows why under `saving`.
+- **Traffic.** Each player gets nearby players every tick and everyone once a second; static fields (name, side,
+  stats) are sent once a second only. Players silent for 30 s are disconnected (the game pings every 14 s). Offline
+  players are removed after 24 h (guests) or 2 h (accounts, whose progress is saved), unless they are in prison or
+  in an incident.
+- `supabase/migrations/20261211120000_citywar.sql`: tables `profiles`, `player_progress` and `citywar_state`, all
+  with Row Level Security. Signed-in players can read only their own profile and progress and rename only their own
+  profile; they cannot write progress or the city. The public key can read nothing. Only the Worker writes, with the
+  secret key.
+- `wrangler.jsonc`: the Worker's config (`keep_vars` keeps variables set in the dashboard). `npm run build:cloudflare`
+  builds the game so it connects to `/ws` on its own host.
+
+**Settings**
+
+| Name | Where | What |
+| --- | --- | --- |
+| `SUPABASE_URL` | Worker variable | `https://<ref>.supabase.co` |
+| `SUPABASE_PUBLISHABLE_KEY` | Worker variable | the publishable key (`sb_publishable_…`), public |
+| `SUPABASE_SERVICE_KEY` | Worker **secret** | a secret key (`sb_secret_…`): only in Cloudflare, never in the game, chat or repository |
+| Site URL, Redirect URLs | Supabase → Authentication → URL Configuration | the game's address, for the confirmation email link |
+
+**Setting it up from scratch**
+
+1. Supabase: create a project. SQL Editor → run `supabase/migrations/20261211120000_citywar.sql` (or
+   `supabase db push`). Authentication → Sign In / Providers → Email on.
+2. Cloudflare: `npm run build:cloudflare`, then `npx wrangler deploy` (or connect the repository in Workers & Pages
+   with build command `npm run build:cloudflare` and deploy command `npx wrangler deploy`).
+3. Set the three settings above (`npx wrangler secret put SUPABASE_SERVICE_KEY` for the secret).
+4. `https://<worker>.workers.dev/status` should show `"saving":"supabase"`.
+
+Free-plan limits (Cloudflare's docs; Supabase's pricing page):
+
+- **Cloudflare requests: 100,000 a day**, reset at 00:00 UTC; past it, new connections fail until the reset. Each
+  connection is one request and every 20 messages from players count as one; messages to players are free. The
+  game sends its position 5 times a second while moving and once every 10 s standing still, so one moving player
+  uses about 900 requests an hour: 30 players moving all the time ≈ 3.7 hours of play a day, more in practice since
+  players stop, sit in prison or watch. Workers → the Worker → Metrics shows the count.
+- **Cloudflare duration: 13,000 GB-s a day.** The server uses 128 MB while anyone is connected: up to 28 hours a
+  day, so this never runs out with one city.
+- **Supabase: 500 MB database, 5 GB egress a month, 50,000 monthly active users**; the city is one row of a few
+  hundred KB at most. A free project **pauses after a week with no activity**: open the Supabase dashboard and
+  restore it (the Worker keeps running meanwhile but does not save; `/status` says so).
+- **Supabase's built-in email sends only to the organization's team members**, a few emails an hour (2 on this
+  project), so other players cannot confirm new accounts with it. Either set up custom SMTP (Authentication → Emails
+  → SMTP settings; several providers have free tiers) or turn off "Confirm email" (Authentication → Sign In /
+  Providers → Email). Supabase warns that the second lets anyone sign up with an address they do not own. Guests
+  can play without either.
+- The Workers Paid plan ($5/month) lifts the request limit if testing grows.
+
+Tested locally: `npm run test:cloudflare` runs the network test against the Worker in wrangler's local runtime with
+a stand-in for Supabase's REST API and signing keys (`tests/mock-supabase.mjs`): 50 checks, including a restart that
+reloads the city, accounts, and progress coming back after the city row is lost. The migration was dry-run on the
+real project inside a rolled-back transaction before it was applied.
+
+#### Render + Cloudflare Pages (older free setup): game files and server on separate hosts
 
 The game is a ~35 MB download per player (browsers cache it after the first visit); the server only sends City War
 state. Free server plans have small traffic allowances (Render's Hobby workspace: 5 GB a month, shared by free
@@ -137,8 +219,10 @@ stripped. Crew chat reaches only your side.
 | Command | What it covers |
 | --- | --- |
 | `npm run test:citywar` | Rules scenarios (81 checks): factions and balance, movement validation, a full robbery (incident, 911, police, heroes, capture, outcome), arrests, prison, bribe success and failure, dig and tunnel, distraction, takeover, concurrent incidents, side-switch exploits, persistence through `save()`. |
-| `npm run test:server` | Real WebSocket clients against the server, fast-forwarded ×10 (43 or 44 checks depending on the random bribe outcome, about 1 minute): validation and anti-exploit, two Destroyers captured by two Heroes, Hero victory, disconnect and reconnect, server restart keeping prisoners and the city, locked back door, bribe (success or failure, both handled), serving a sentence, a Destroyer victory and a Hero victory running at the same time. |
-| `npm run typecheck:server` | Typecheck of the server and the rules tests. |
+| `npm run test:security` | Server-side checks (57): walls (inside a building, cutting through one, out of the district, a building corner), hits through a building, facing and the spinning attack, sign-in tokens (valid, other key, expired, wrong issuer, anonymous, bad user id, forged user, `alg: none`, key caching), guest-to-account, saved progress, nearby-only updates, idle disconnect, stale-player cleanup. |
+| `npm run test:server` | Real WebSocket clients against the server, fast-forwarded ×10 (47 or 48 checks depending on the random bribe outcome, about 2 minutes). The scripted players walk along the streets, since the server refuses moves through buildings. Covers validation and anti-exploit, two Destroyers captured by two Heroes, Hero victory, disconnect and reconnect, server restart keeping prisoners and the city, locked back door, bribe (success or failure, both handled), serving a sentence, a Destroyer victory and a Hero victory running at the same time, and accounts (guest to account, a second device, forged and expired tokens refused). |
+| `npm run test:cloudflare` | The same network test against the Cloudflare Worker in wrangler's local runtime, saving to a Supabase stand-in (`tests/mock-supabase.mjs`; needs `npm run build:cloudflare` first). It adds saved progress: only account players are saved, and after the city row is deleted and the Worker restarted, an account gets its money and stats back. |
+| `npm run typecheck:server` | Typecheck of the server and the rules tests. `npm run typecheck:worker` for the Worker. |
 
 Browser checks (headless Chromium, screenshots) were run in both modes.
 
@@ -151,12 +235,15 @@ Browser checks (headless Chromium, screenshots) were run in both modes.
 
 ## Limitations
 
-- Hits are reported by the attacker's client. The server checks range, rate and a damage cap, but it does not
-  simulate the swing itself.
+- Hits are reported by the attacker's client. The server checks range, rate, a damage cap, line of sight through
+  buildings and which way the attacker faces, but it does not simulate the swing itself.
+- The server's walls are the building footprints. Parked cars, trees and street furniture are not walls on the
+  server.
 - Incidents happen at storefronts. There are no building interiors.
 - Players fight hand to hand. Only police officers carry pistols.
 - Prisoners keep their own clothes. There is no prison uniform yet.
 - Bots exist only in solo play. On the server only real players fight. Police and prison guards are simulated by the
   server in both modes.
-- The claude.ai artifact can only run solo City War. Online play needs the Node server hosted somewhere reachable.
+- The claude.ai artifact can only run solo City War. Online play is the Cloudflare Worker (or the Node server hosted
+  somewhere reachable).
 - Only Manhattan (the Midtown district) exists. Other cities and countries are not built.

@@ -71,6 +71,7 @@ import { DIST, buildDistrict, claimBuildings, loadDistrict, updDistrict } from '
 import { buildGlobe, gCam, gScene, setGlobeClock, updGlobe } from './globe/globe';
 import { indexNodes, initStaging } from './navigation/nav';
 import { netTick } from './net/multiplayer';
+import { initAccount } from './net/account';
 import { CARS, drawTraffic, initTraffic, updTraffic } from './traffic/traffic';
 import { openCommand, pickFaction } from './ui/command';
 import { newRound, updHud } from './ui/hud';
@@ -108,6 +109,8 @@ async function boot() {
   resize();
   applyQuality();
   loadProfile();
+  // online sign-in panel in the menu (only when this page plays on a server that offers it)
+  initAccount();
   setProg(0.02, 'Lighting: dusk HDRI from Poly Haven');
   await initLook();
   setProg(0.025, 'Midtown at street level: NYC Open Data footprints, sidewalks, curbs, trees, hydrants');

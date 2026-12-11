@@ -2,7 +2,8 @@
 // and their objectives, health, incapacitation, arrests, prison sentences, bribes, escapes, rewards and city control.
 // Clients only send intents (commands); the authority checks each against its own state and positions and answers
 // with the new state. The same code runs in the page for solo play (with bots) and in server/citywar-server.ts for
-// shared multiplayer, so the rules cannot drift apart. It has no imports, no DOM and no three.js.
+// shared multiplayer, so the rules cannot drift apart. It has no DOM and no three.js; its only import is a type.
+import type { Walls } from './walls.ts';
 
 export type Side = 'h' | 'v';
 export type PState = 'ACTIVE' | 'DOWNED' | 'ARRESTED' | 'IMPRISONED';
@@ -24,6 +25,9 @@ export const CFG = {
   hitRange: 4.6,
   hitGap: 0.22,
   maxSpeed: 15,
+  wallSlack: 0.3, // server: how deep (m) a reported position may be inside a footprint (rounding)
+  wallCut: 0.8, // server: how deep the straight line between two reports may cut a building corner
+  facingCos: 0.17, // server: melee target within about 80 degrees of the attacker's facing
   workRange: 6,
   pickRange: 2.4,
   extractRange: 10,
@@ -203,6 +207,7 @@ export type Player = {
   lastN: number;
   tele: number; // bumped when the authority moves the player (respawn, release, escape)
   stats: Stats;
+  ry?: number; // facing (yaw) the client last reported; forward is (sin ry, cos ry)
 };
 export type Officer = {
   id: string;
@@ -266,9 +271,9 @@ export type WorldState = {
 };
 export type Cmd =
   | { t: 'join'; name: string; side: Side; bot?: boolean; n?: number }
-  | { t: 'pos'; x: number; z: number; n?: number }
+  | { t: 'pos'; x: number; z: number; ry?: number; n?: number }
   | { t: 'start'; site: string; n?: number }
-  | { t: 'hit'; to: string; dmg: number; n?: number }
+  | { t: 'hit'; to: string; dmg: number; k?: string; ry?: number; n?: number }
   | { t: 'arrest'; to: string; n?: number }
   | { t: 'bribe'; n?: number }
   | { t: 'dig'; n?: number }
@@ -281,6 +286,9 @@ const dist = (ax: number, az: number, bx: number, bz: number) => Math.hypot(ax -
 
 export class Authority {
   s: WorldState;
+  /** Building footprints (src/conflict/walls.ts). Set on the server: movement and hits through walls are refused,
+   *  positions must stay in the district, and melee hits must be in front of the attacker. Solo play leaves it null. */
+  walls: Walls | null = null;
   rng: () => number;
   bases: Record<Side, { x: number; z: number }>;
   constructor(bases: Record<Side, { x: number; z: number }>, saved?: WorldState | null, now = Date.now() / 1000, rng = Math.random) {
@@ -339,11 +347,11 @@ export class Authority {
     }
     switch (c.t) {
       case 'pos':
-        return this.pos(p, c.x, c.z);
+        return this.pos(p, c.x, c.z, c.ry);
       case 'start':
         return this.start(p, c.site);
       case 'hit':
-        return this.hit(p, c.to, c.dmg);
+        return this.hit(p, c.to, c.dmg, c.k, c.ry);
       case 'arrest':
         return this.arrest(p, c.to);
       case 'bribe':
@@ -429,7 +437,7 @@ export class Authority {
     p.pt = this.s.now;
     p.tele++;
   }
-  pos(p: Player, x: number, z: number): Result {
+  pos(p: Player, x: number, z: number, ry?: number): Result {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return { ok: false, why: 'bad position' };
     const s = this.s;
     if (p.st === 'IMPRISONED') {
@@ -446,10 +454,16 @@ export class Authority {
     }
     if (p.st !== 'ACTIVE') return { ok: false, why: 'not active' };
     const dt = Math.max(0.05, s.now - p.pt);
-    if (dist(x, z, p.x, p.z) > CFG.maxSpeed * dt + 3) {
-      // too fast: refuse and tell the client where the authority has them
-      return { ok: false, why: 'rejected', a: { x: p.x, z: p.z, tele: p.tele } };
+    const back = { ok: false, why: 'rejected', a: { x: p.x, z: p.z, tele: p.tele } };
+    // too fast: refuse and tell the client where the authority has them
+    if (dist(x, z, p.x, p.z) > CFG.maxSpeed * dt + 3) return back;
+    const w = this.walls;
+    if (w) {
+      // inside a building, through a wall, or out of the district: refused the same way
+      if (!w.inDistrict(x, z, 70)) return { ...back, why: 'out of bounds' };
+      if (w.depth(x, z) > CFG.wallSlack || !w.clear(p.x, p.z, x, z, CFG.wallCut)) return { ...back, why: 'blocked' };
     }
+    if (Number.isFinite(ry)) p.ry = ry;
     p.x = x;
     p.z = z;
     p.pt = s.now;
@@ -506,7 +520,22 @@ export class Authority {
     return { ok: true, a: { inc: inc.id, joined: true } };
   }
   /** A hit claimed by an attacker. The authority checks the attacker, the target, the range and the rate. */
-  hit(a: Player, to: string, dmg: number): Result {
+  /** On the server: is the target visible (no building between) and, for a melee hit, in front of the attacker? */
+  sightOk(a: Player, x: number, z: number, k?: string, ry?: number): string {
+    const w = this.walls;
+    if (!w) return '';
+    if (!w.clear(a.x, a.z, x, z, CFG.wallSlack)) return 'no line of sight';
+    if (k === 's') return ''; // the spin attack hits all around
+    const yaw = Number.isFinite(ry) ? ry : a.ry;
+    if (!Number.isFinite(yaw)) return 'facing unknown';
+    const dx = x - a.x,
+      dz = z - a.z,
+      d = Math.hypot(dx, dz);
+    // within 1 m anything counts (the two positions are a few hundred ms apart)
+    if (d > 1 && (Math.sin(yaw) * dx + Math.cos(yaw) * dz) / d < CFG.facingCos) return 'not facing the target';
+    return '';
+  }
+  hit(a: Player, to: string, dmg: number, k?: string, ry?: number): Result {
     const s = this.s;
     if (a.st !== 'ACTIVE') return { ok: false, why: 'not active' };
     if (!(dmg > 0)) return { ok: false, why: 'bad damage' };
@@ -516,6 +545,8 @@ export class Authority {
     if (o) {
       if (a.side !== 'v' || o.st === 'down' || o.st === 'gone' || s.now < ((o as any).eta || 0)) return { ok: false, why: 'invalid target' };
       if (dist(a.x, a.z, o.x, o.z) > CFG.hitRange) return { ok: false, why: 'out of range' };
+      const why = this.sightOk(a, o.x, o.z, k, ry);
+      if (why) return { ok: false, why };
       a.lastHit = s.now;
       o.hp -= dmg;
       if (o.hp <= 0) this.officerDown(o, a);
@@ -524,6 +555,8 @@ export class Authority {
     const t = s.players[to];
     if (!t || t.side === a.side || t.st !== 'ACTIVE') return { ok: false, why: 'invalid target' };
     if (dist(a.x, a.z, t.x, t.z) > CFG.hitRange) return { ok: false, why: 'out of range' };
+    const why = this.sightOk(a, t.x, t.z, k, ry);
+    if (why) return { ok: false, why };
     a.lastHit = s.now;
     this.damage(t, dmg, a.id);
     return { ok: true, a: { hp: t.hp } };

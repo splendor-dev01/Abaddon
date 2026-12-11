@@ -6,7 +6,7 @@
 // damage caps, state, duplicates) and sends every client its view of the world 10 times a second.
 //
 // Run:  node --experimental-strip-types server/citywar-server.ts
-// Env:  PORT (default 8787), CITYWAR_DATA (state file, default server/data/citywar-state.json),
+// Env:  PORT (default 8787), SUPABASE_URL (optional: accept signed-in players of that project), CITYWAR_DATA (state file, default server/data/citywar-state.json),
 //       CITYWAR_SENTENCE (seconds, default 240),
 //       CITYWAR_TIME_SCALE (testing only: game seconds per real second, default 1; the network test runs at 10)
 //       CITYWAR_STATIC (folder of the built game, default dist/ when it exists): the server then also serves the
@@ -19,8 +19,11 @@ import { dirname, resolve, extname, sep } from 'node:path';
 import { createGzip } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
-import { Authority, CFG } from '../src/conflict/rules.ts';
-import type { Cmd, Side } from '../src/conflict/rules.ts';
+import { CFG } from '../src/conflict/rules.ts';
+import { Hub, basesFromGrid, MAX_MESSAGE } from './hub.ts';
+import type { Saved } from './hub.ts';
+import { makeVerifier } from './auth.ts';
+import { makeWalls } from '../src/conflict/walls.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 8787);
@@ -28,55 +31,36 @@ const DATA = resolve(process.env.CITYWAR_DATA || resolve(HERE, 'data/citywar-sta
 if (process.env.CITYWAR_SENTENCE) CFG.sentence = Math.max(30, Number(process.env.CITYWAR_SENTENCE) || CFG.sentence);
 
 // faction bases: the same points the game uses (src/data/nyc.ts), from the district's street grid
-const grid = JSON.parse(readFileSync(resolve(HERE, '../public/data/nyc-midtown.json'), 'utf8')).grid;
-const fromUV = (u: number, v: number) => ({ x: u * grid.a[0] + v * grid.b[0], z: -(u * grid.a[1] + v * grid.b[1]) });
-const BASES: Record<Side, { x: number; z: number }> = { h: fromUV(-3170, 640), v: fromUV(-1985, 640) };
+const MD = JSON.parse(readFileSync(resolve(HERE, '../public/data/nyc-midtown.json'), 'utf8'));
+const BASES = basesFromGrid(MD.grid);
 
 /* ---------------------------------------------------------------- persistence */
-type Saved = { state: any; tokens: Record<string, string>; nextP: number };
 let saved: Saved | null = null;
 try {
   if (existsSync(DATA)) saved = JSON.parse(readFileSync(DATA, 'utf8'));
 } catch (e) {
   console.error('[citywar] could not read', DATA, e);
 }
-// the game clock: real time, optionally fast-forwarded for automated tests. It never goes back after a restart.
-const SCALE = Math.max(1, Number(process.env.CITYWAR_TIME_SCALE) || 1);
-const wall0 = Date.now() / 1000;
-const t0 = Math.max(wall0, (saved && saved.state && saved.state.now) || 0);
-const now = () => t0 + (Date.now() / 1000 - wall0) * SCALE;
-const A = new Authority(BASES, saved && saved.state, now());
-// nobody is connected yet
-for (const p of Object.values(A.s.players)) p.online = false;
-const tokens: Record<string, string> = (saved && saved.tokens) || {};
-let nextP = (saved && saved.nextP) || 1;
+// the rules, tokens, handshake, limits and state messages live in the hub (shared with cloudflare/worker.ts)
+// SUPABASE_URL (optional): accept players signed in with that Supabase project (their tokens are checked with its
+// public keys); without it everyone plays as a guest
+const hub = new Hub(BASES, saved, {
+  scale: Number(process.env.CITYWAR_TIME_SCALE) || 1,
+  walls: makeWalls(MD),
+  verify: process.env.SUPABASE_URL ? makeVerifier(process.env.SUPABASE_URL) : undefined,
+});
 function save() {
   try {
     mkdirSync(dirname(DATA), { recursive: true });
     const tmp = DATA + '.tmp';
-    writeFileSync(tmp, JSON.stringify({ state: A.save(), tokens, nextP }));
+    writeFileSync(tmp, JSON.stringify(hub.snapshot()));
     renameSync(tmp, DATA); // atomic: a crash never leaves half a file
   } catch (e) {
     console.error('[citywar] save failed', e);
   }
 }
+const status = () => hub.status();
 
-/* ---------------------------------------------------------------- connections */
-type Client = { ws: WebSocket; id: string; chatAt: number; known: Set<string> };
-const clients = new Set<Client>();
-const COMMANDS = new Set(['pos', 'start', 'hit', 'arrest', 'bribe', 'dig', 'distract', 'join', 'leave']);
-
-function status() {
-  const c = A.s.city;
-  return JSON.stringify({
-    game: 'ABADDON City War',
-    city: c.name,
-    control: c.control,
-    status: c.status,
-    online: [...clients].length,
-    incidents: Object.values(A.s.incidents).filter((i: any) => !['COMPLETED', 'FAILED', 'CANCELLED'].includes(i.st)).length,
-  });
-}
 /* ---------------------------------------------------------------- the built game, same origin */
 const STATIC = resolve(process.env.CITYWAR_STATIC || resolve(HERE, '../dist'));
 const SERVE = existsSync(resolve(STATIC, 'index.html'));
@@ -139,7 +123,7 @@ function serveFile(req: any, res: any, path: string) {
     return true;
   }
   res.writeHead(200, head);
-  if (req.method === 'HEAD') return res.end(), true;
+  if (req.method === 'HEAD') return (res.end(), true);
   const src = createReadStream(file);
   if (gz) src.pipe(createGzip({ level: 6 })).pipe(res);
   else src.pipe(res);
@@ -149,10 +133,14 @@ const http = createServer((req, res) => {
   const path = (req.url || '/').split('?')[0];
   if (path === '/status' || (!SERVE && path === '/')) {
     // a small status page for operators and health checks
-    res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'no-store' });
+    res.writeHead(200, {
+      'content-type': 'application/json',
+      'access-control-allow-origin': '*',
+      'cache-control': 'no-store',
+    });
     return res.end(status());
   }
-  if (path === '/favicon.ico') return res.writeHead(204), res.end();
+  if (path === '/favicon.ico') return (res.writeHead(204), res.end());
   if (SERVE && (req.method === 'GET' || req.method === 'HEAD')) {
     if (serveFile(req, res, path)) return;
   }
@@ -163,106 +151,22 @@ const http = createServer((req, res) => {
 // JSON ten times a second per player, ~1.5 KB compressed. Uncompressed, 30 players would send ~10 GB an hour.
 const wss = new WebSocketServer({
   server: http,
-  maxPayload: 4096,
+  maxPayload: MAX_MESSAGE,
   perMessageDeflate: { threshold: 256, zlibDeflateOptions: { level: 1 }, concurrencyLimit: 4 },
 });
 
 wss.on('connection', (ws) => {
-  let cl: Client | null = null;
-  let msgs = 0,
-    win = Date.now() / 1000;
-  ws.on('message', (raw) => {
-    // flood guard: about 60 messages a second is far above what the game sends (10 position reports + actions)
-    const t = Date.now() / 1000; // real time, also under CITYWAR_TIME_SCALE
-    if (t - win > 1) {
-      win = t;
-      msgs = 0;
-    }
-    if (++msgs > 60) return;
-    let d: any;
-    try {
-      d = JSON.parse(String(raw));
-    } catch (e) {
-      return;
-    }
-    if (!d || typeof d !== 'object') return;
-    if (d.t === 'hello') {
-      if (cl) return;
-      const token = String(d.token || '');
-      if (!/^[0-9a-f]{16,64}$/i.test(token)) return ws.close(1008, 'bad token');
-      let id = tokens[token];
-      if (!id) id = tokens[token] = 'p' + nextP++;
-      // one connection per player: a new tab takes over from the old one
-      for (const o of clients) if (o.id === id) o.ws.close(4000, 'replaced');
-      const side: Side = d.side === 'v' ? 'v' : 'h';
-      let r = A.cmd(id, { t: 'join', name: String(d.name || 'Player'), side });
-      if (!r.ok && !A.s.players[id]) r = A.cmd(id, { t: 'join', name: String(d.name || 'Player'), side: side === 'h' ? 'v' : 'h' });
-      const p = A.s.players[id];
-      if (!p) return ws.close(1013, r.why || 'cannot join');
-      p.lastN = -1; // the client starts counting its commands again
-      cl = { ws, id, chatAt: 0, known: new Set<string>() };
-      clients.add(cl);
-      ws.send(JSON.stringify({ t: 'welcome', id, side: p.side, why: r.ok ? '' : r.why }));
-      ws.send(JSON.stringify({ t: 'state', v: A.view(id) }));
-      console.log(`[citywar] ${p.name} (${id}) joined as ${p.side}, ${p.st}`);
-      return;
-    }
-    if (!cl) return;
-    if (d.t === 'cmd' && d.c && typeof d.c === 'object' && COMMANDS.has(d.c.t)) {
-      const c = d.c as Cmd;
-      // clients cannot register bots or act for anyone else
-      if (c.t === 'join') delete (c as any).bot;
-      const r = A.cmd(cl.id, c);
-      if (typeof c.n === 'number') ws.send(JSON.stringify({ t: 'res', n: c.n, r }));
-      return;
-    }
-    if (d.t === 'chat') {
-      if (t - cl.chatAt < 1.5) return;
-      cl.chatAt = t;
-      const p = A.s.players[cl.id];
-      const text = String(d.text || '')
-        .replace(/[\u0000-\u001f<>]/g, '')
-        .trim()
-        .slice(0, 140);
-      if (!text || !p) return;
-      const ch = d.ch === 'crew' ? 'crew' : 'world';
-      const m = JSON.stringify({ t: 'chat', ch, from: p.name, side: p.side, text });
-      for (const o of clients) if (ch === 'world' || A.s.players[o.id]?.side === p.side) o.ws.send(m);
-    }
+  const conn = hub.connect({
+    send: (d) => ws.send(d),
+    close: (code, why) => ws.close(code, why),
+    isOpen: () => ws.readyState === WebSocket.OPEN,
   });
-  ws.on('close', () => {
-    if (!cl) return;
-    clients.delete(cl);
-    // still connected in another tab?
-    if ([...clients].some((o) => o.id === cl!.id)) return;
-    A.cmd(cl.id, { t: 'leave' });
-    console.log(`[citywar] ${cl.id} left`);
-  });
+  ws.on('message', (raw) => conn.message(String(raw)));
+  ws.on('close', () => conn.close());
 });
 
 /* ---------------------------------------------------------------- loop */
-// Ten states a second; a player's slow-changing details (name, side, stats...) go out in full once a second and to
-// a client that has not had them yet; the states in between carry only what moves. The client merges them
-// (src/conflict/link.ts). This keeps a 30-player server inside a free plan's CPU and bandwidth.
-const STATIC_KEYS = ['name', 'side', 'bot', 'max', 'stats'];
-let tickN = 0;
-setInterval(() => {
-  A.tick(now());
-  const full = tickN++ % 10 === 0;
-  for (const c of clients) {
-    if (c.ws.readyState !== WebSocket.OPEN) continue;
-    const v: any = A.view(c.id);
-    if (!full) {
-      for (const [id, p] of Object.entries<any>(v.players)) {
-        if (id === c.id || !c.known.has(id)) continue;
-        for (const k of STATIC_KEYS) delete p[k];
-      }
-      v.lite = 1;
-    }
-    for (const id in v.players) c.known.add(id);
-    c.ws.send(JSON.stringify({ t: 'state', v }));
-  }
-}, 100);
+setInterval(() => hub.tick(), 100);
 setInterval(() => {
   // the world changes every tick (timers, officers): save every 2 s and on shutdown
   save();

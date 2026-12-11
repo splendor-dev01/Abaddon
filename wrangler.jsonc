@@ -1,0 +1,16 @@
+// Cloudflare: the game (dist/) and the City War server in one Worker, abaddon-api. See docs/CITY_WAR.md, "Cloudflare + Supabase".
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "abaddon-api",
+  "main": "cloudflare/worker.ts",
+  "compatibility_date": "2026-12-01",
+  // build the game first: `npm run build:cloudflare` (the game then connects to /ws on its own host)
+  "assets": { "directory": "./dist", "binding": "ASSETS" },
+  "durable_objects": { "bindings": [{ "name": "CITY", "class_name": "CityWar" }] },
+  // the free plan needs SQLite-backed Durable Objects; the world itself is saved to Supabase, not here
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CityWar"] }],
+  "observability": { "enabled": true },
+  // SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY are set on the Worker in the Cloudflare dashboard (both public);
+  // SUPABASE_SERVICE_KEY is a secret. keep_vars stops a deploy from removing the dashboard variables.
+  "keep_vars": true
+}

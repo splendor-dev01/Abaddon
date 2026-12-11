@@ -3,19 +3,24 @@
 // incidents, police, hits, arrests, prison, bribe, escape failure, serving a sentence, a Destroyer victory, two
 // concurrent incidents, a disconnect/reconnect and a server restart that keep the world.
 // Run: npm run test:server   (the server runs fast-forwarded, CITYWAR_TIME_SCALE=10, so the test takes a few minutes)
+//      npm run test:cloudflare   the same test against the Cloudflare Worker (cloudflare/worker.ts) in wrangler's local
+//      runtime, saving to a stand-in for Supabase's REST API (tests/mock-supabase.mjs). Needs `npm run build:cloudflare`.
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import WebSocket from 'ws';
+import { readFileSync } from 'node:fs';
+import { makeWalls } from '../src/conflict/walls.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = 8800 + Math.floor(Math.random() * 100);
 const DIR = mkdtempSync(join(tmpdir(), 'cwtest-'));
 const DATA = join(DIR, 'state.json');
-const URL = `ws://localhost:${PORT}`;
+const CF = process.env.CITYWAR_TEST_TARGET === 'cloudflare';
+const URL = `ws://localhost:${PORT}` + (CF ? '/ws' : '');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let passed = 0,
   failed = 0;
@@ -30,13 +35,102 @@ function ok(c, msg) {
 }
 const section = (s) => console.log('\n' + s);
 
+/* ---------------------------------------------------------------- streets */
+// The server refuses movement through buildings, so scripted players walk the streets like real ones: a path on a
+// 1 m grid over the same footprints (src/conflict/walls.ts), keeping 0.6 m from walls, shortened to straight runs.
+const WALLS = makeWalls(JSON.parse(readFileSync(join(ROOT, 'public/data/nyc-midtown.json'), 'utf8')));
+const freeAt = (x, z) => WALLS.depth(x, z) === 0 && [[0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6]].every(([a, b]) => WALLS.depth(x + a, z + b) === 0);
+function route(x0, z0, x1, z1) {
+  if (WALLS.clear(x0, z0, x1, z1, 0)) return [[x1, z1]];
+  const minx = Math.min(x0, x1) - 120,
+    minz = Math.min(z0, z1) - 120;
+  const W = Math.ceil(Math.max(x0, x1) + 120 - minx),
+    Hh = Math.ceil(Math.max(z0, z1) + 120 - minz);
+  const idx = (i, j) => j * W + i;
+  const cell = (x, z) => [Math.round(x - minx), Math.round(z - minz)];
+  const free = new Int8Array(W * Hh).fill(-1);
+  const isFree = (i, j) => {
+    if (i < 0 || j < 0 || i >= W || j >= Hh) return false;
+    const k = idx(i, j);
+    if (free[k] < 0) free[k] = freeAt(minx + i, minz + j) ? 1 : 0;
+    return free[k] === 1;
+  };
+  const [si, sj] = cell(x0, z0);
+  let [ti, tj] = cell(x1, z1);
+  // breadth-first search (8 neighbours) from the start; the goal may be next to a wall: nearest free cell counts
+  const prev = new Int32Array(W * Hh).fill(-2);
+  const q = [idx(si, sj)];
+  prev[q[0]] = -1;
+  let best = q[0],
+    bestD = Infinity;
+  for (let h = 0; h < q.length; h++) {
+    const k = q[h],
+      i = k % W,
+      j = (k / W) | 0;
+    const d = Math.hypot(i - ti, j - tj);
+    if (d < bestD) (bestD = d), (best = k);
+    if (d < 1) break;
+    for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const n = idx(i + a, j + b);
+      if (prev[n] !== -2 || !isFree(i + a, j + b)) continue;
+      prev[n] = k;
+      q.push(n);
+    }
+  }
+  const pts = [];
+  for (let k = best; k !== -1; k = prev[k]) pts.push([minx + (k % W), minz + ((k / W) | 0)]);
+  pts.reverse();
+  if (bestD < 2) pts.push([x1, z1]);
+  // string-pulling: keep only the corners
+  const out = [];
+  let cx = x0,
+    cz = z0,
+    i = 0;
+  while (i < pts.length) {
+    let j = pts.length - 1;
+    while (j > i && !WALLS.clear(cx, cz, pts[j][0], pts[j][1], 0)) j--;
+    out.push(pts[j]);
+    [cx, cz] = pts[j];
+    i = j + 1;
+  }
+  return out;
+}
+/** Facing (yaw) from a to b: forward is (sin, cos), as in the game. */
+const yawTo = (ax, az, bx, bz) => Math.atan2(bx - ax, bz - az);
+
 /* ---------------------------------------------------------------- server */
 let srv = null;
-function startServer() {
+let mock = null;
+// Supabase stand-in (both modes): signing keys for test accounts; in Cloudflare mode also the saved city and progress
+const MP = PORT + 100;
+const MOCK = 'http://127.0.0.1:' + MP;
+const JWKS_FILE = join(DIR, 'jwks.json');
+const KEYS = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+writeFileSync(JWKS_FILE, JSON.stringify({ keys: [{ ...(await crypto.subtle.exportKey('jwk', KEYS.publicKey)), kid: 'test1', alg: 'ES256' }] }));
+const b64u = (x) => Buffer.from(x).toString('base64url');
+/** A Supabase-style access token for a test account, signed with the stand-in's key. */
+async function accessToken(sub, extra = {}) {
+  const h = b64u(JSON.stringify({ alg: 'ES256', typ: 'JWT', kid: 'test1' }));
+  const t = Math.floor(Date.now() / 1000);
+  const p = b64u(JSON.stringify({ iss: MOCK + '/auth/v1', aud: 'authenticated', role: 'authenticated', sub, exp: t + 3600, iat: t, ...extra }));
+  const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, KEYS.privateKey, new TextEncoder().encode(h + '.' + p));
+  return h + '.' + p + '.' + b64u(new Uint8Array(sig));
+}
+async function startMock() {
+  if (mock) return;
+  mock = spawn(process.execPath, [join(ROOT, 'tests/mock-supabase.mjs'), String(MP), join(DIR, 'mock-db.json')], {
+    stdio: 'inherit',
+    env: { ...process.env, JWKS_FILE },
+  });
+  await sleep(300);
+}
+async function startServer() {
+  await startMock();
+  if (CF) return startWorker();
   return new Promise((res, rej) => {
     srv = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', 'server/citywar-server.ts'], {
       cwd: ROOT,
-      env: { ...process.env, PORT: String(PORT), CITYWAR_DATA: DATA, CITYWAR_TIME_SCALE: '10' },
+      env: { ...process.env, PORT: String(PORT), CITYWAR_DATA: DATA, CITYWAR_TIME_SCALE: '10', SUPABASE_URL: MOCK },
       stdio: ['ignore', 'pipe', 'inherit'],
     });
     srv.stdout.on('data', (d) => {
@@ -45,10 +139,33 @@ function startServer() {
     srv.on('exit', (c) => c && rej(new Error('server exited ' + c)));
   });
 }
+async function startWorker() {
+  const vars = ['SUPABASE_URL:' + MOCK, 'SUPABASE_SERVICE_KEY:sb_secret_test', 'CITYWAR_TIME_SCALE:10'];
+  srv = spawn(join(ROOT, 'node_modules/.bin/wrangler'), ['dev', '--port', String(PORT), '--ip', '127.0.0.1', ...vars.flatMap((v) => ['--var', v])], {
+    cwd: ROOT,
+    detached: true,
+    env: { ...process.env, WRANGLER_SEND_METRICS: 'false' },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  for (let i = 0; i < 120; i++) {
+    await sleep(500);
+    try {
+      const s = await (await fetch(`http://localhost:${PORT}/status`)).json();
+      if (s.saving !== 'supabase') throw new Error('the worker is not saving: ' + s.saving);
+      return;
+    } catch (e) {
+      if (/not saving/.test(e.message)) throw e;
+    }
+  }
+  throw new Error('wrangler dev did not start');
+}
 function stopServer() {
-  return new Promise((res) => {
+  return new Promise(async (res) => {
     srv.once('exit', () => res());
-    srv.kill('SIGTERM');
+    if (CF) {
+      await sleep(1500); // the worker saves when the last player leaves
+      process.kill(-srv.pid, 'SIGTERM');
+    } else srv.kill('SIGTERM');
   });
 }
 
@@ -67,15 +184,36 @@ class Client {
   connect() {
     return new Promise((res, rej) => {
       this.ws = new WebSocket(URL);
-      this.ws.on('open', () => this.ws.send(JSON.stringify({ t: 'hello', token: this.token, name: this.name, side: this.side })));
+      this.ws.on('open', () =>
+        this.ws.send(JSON.stringify({ t: 'hello', token: this.token, name: this.name, side: this.side, ...(this.jwt ? { jwt: this.jwt } : {}) })),
+      );
       this.ws.on('error', rej);
+      // like the game (src/conflict/link.ts): a ping when quiet, or the server closes the connection after 30 s
+      clearInterval(this.pinger);
+      this.pinger = setInterval(() => this.ws.readyState === 1 && this.ws.send('{"t":"ping"}'), 10000);
+      this.ws.on('close', (code) => {
+        clearInterval(this.pinger);
+        this.closedWith = code;
+        if (this.ready && code === 4001) console.log('        ' + this.name + ' was closed as idle');
+        if (!this.ready) rej(new Error('closed ' + code));
+      });
       this.ws.on('message', (m) => {
         const d = JSON.parse(String(m));
         if (d.t === 'welcome') {
           this.me = d.id;
+          this.account = d.account;
           this.n = 0;
         } else if (d.t === 'state') {
-          this.v = d.v;
+          // merged the way the game does (src/conflict/link.ts): in-between states carry only nearby players and
+          // only what moves; everyone else keeps their last state
+          const v = d.v;
+          if (v.lite && this.v) {
+            const prev = this.v.players || {};
+            const all = Object.assign({}, prev);
+            for (const id in v.players) all[id] = Object.assign({}, prev[id], v.players[id]);
+            v.players = all;
+          }
+          this.v = v;
           if (this.me && d.v.players[this.me] && !this.ready) {
             this.ready = true;
             res();
@@ -108,8 +246,30 @@ class Client {
   }
   /** Walk to a point at a legal speed (3 m per message, never more than the server allows between its ticks). */
   async walk(x, z, prison = false, step = prison ? 1.4 : 3) {
-    let cx = prison ? this.p.px : this.p.x,
-      cz = prison ? this.p.pz : this.p.z;
+    // in the city: along the streets, one straight run at a time (the prison yard has no buildings in it)
+    if (!prison) {
+      // if a step is refused (our view of our own position lags the server's a little), plan again from where the
+      // server says we are
+      let fx = this.p.x,
+        fz = this.p.z,
+        r = { ok: true };
+      for (let plan = 0; plan < 6; plan++) {
+        r = { ok: true };
+        for (const [wx, wz] of route(fx, fz, x, z)) {
+          r = await this.walkStraight(wx, wz, false, step, fx, fz);
+          if (!r.ok) break;
+          [fx, fz] = [wx, wz];
+        }
+        if (r.ok || r.why !== 'blocked' || !r.a) return r;
+        [fx, fz] = [r.a.x, r.a.z];
+      }
+      return r;
+    }
+    return this.walkStraight(x, z, prison, step);
+  }
+  async walkStraight(x, z, prison = false, step = prison ? 1.4 : 3, fx = undefined, fz = undefined) {
+    let cx = fx ?? (prison ? this.p.px : this.p.x),
+      cz = fz ?? (prison ? this.p.pz : this.p.z);
     for (let i = 0; i < 3000; i++) {
       const st = this.p.st;
       if (prison ? st !== 'IMPRISONED' : st !== 'ACTIVE') return { ok: false, why: 'state ' + st };
@@ -118,11 +278,14 @@ class Client {
       const k = Math.min(1, step / d);
       const nx = cx + (x - cx) * k,
         nz = cz + (z - cz) * k;
-      const r = await this.send({ t: 'pos', x: nx, z: nz });
+      const r = await this.send({ t: 'pos', x: nx, z: nz, ry: yawTo(cx, cz, x, z) });
       if (r.ok) {
         cx = nx;
         cz = nz;
-      } else if (r.why !== 'rejected') return r;
+      } else if (r.why !== 'rejected') {
+        if (process.env.WALK_DEBUG) console.log('        refused', r.why, [cx, cz, nx, nz, x, z].map((q) => +q.toFixed(2)).join(' '));
+        return r;
+      }
       else if (r.a) {
         cx = r.a.x;
         cz = r.a.z;
@@ -149,7 +312,7 @@ async function capture(h, v) {
     const t = h.v.players[v.me];
     if (t.st !== 'ACTIVE') break;
     await h.walk(t.x + 1, t.z, false);
-    const r = await h.send({ t: 'hit', to: v.me, dmg: 30 });
+    const r = await h.send({ t: 'hit', to: v.me, dmg: 30, k: 'p1', ry: yawTo(h.p.x, h.p.z, t.x, t.z) });
     if (!r.ok && i % 20 === 0) console.log('        hit:', r.why);
     await sleep(40);
   }
@@ -209,9 +372,10 @@ async function main() {
   ok(V1.chats.some((c) => c.text === 'Heroes on patrol script') && !V1.chats.some((c) => c.text === 'crew only'), 'world chat reaches everyone, crew chat only the side, markup stripped');
 
   section('incident 1: bodega robbery, Heroes respond and capture both Destroyers');
-  await Promise.all([V1.walk(SITE.bodega44.x, SITE.bodega44.z), V2.walk(SITE.bodega44.x + 3, SITE.bodega44.z)]);
+  const walked = await Promise.all([V1.walk(SITE.bodega44.x, SITE.bodega44.z), V2.walk(SITE.bodega44.x + 3, SITE.bodega44.z)]);
+  if (!walked.every((w) => w.ok)) console.log('        walk:', JSON.stringify(walked));
   r = await V1.send({ t: 'start', site: 'bodega44' });
-  ok(r.ok, 'Destroyer starts a robbery at the bodega');
+  ok(r.ok, 'Destroyer starts a robbery at the bodega' + (r.ok ? '' : ' (' + r.why + ')'));
   r = await V2.send({ t: 'start', site: 'bodega44' });
   ok(r.ok, 'a second Destroyer joins the operation');
   await sleep(300);
@@ -233,8 +397,11 @@ async function main() {
   const sent1 = V1.p.sentenceEnd,
     id1 = V1.me;
   await V1.close();
-  await sleep(400);
-  ok(H1.v.players[id1].online === false && H1.v.players[id1].st === 'IMPRISONED', 'a disconnected prisoner stays in prison on the server');
+  // Players far from the viewer (a prisoner seen from the city) only arrive with the full state, once a second.
+  ok(
+    (await until(() => H1.v.players[id1].online === false, 3000, 'offline')) && H1.v.players[id1].st === 'IMPRISONED',
+    'a disconnected prisoner stays in prison on the server',
+  );
   await V1.connect();
   ok(V1.me === id1 && V1.p.st === 'IMPRISONED' && V1.p.sentenceEnd === sent1, 'reconnecting returns the same player with the same sentence');
   r = await V1.send({ t: 'join', name: 'Vex', side: 'h' });
@@ -300,7 +467,46 @@ async function main() {
   ok(c.control !== control1, `city control moved with the outcomes (${control1} -> ${c.control}, ${c.status})`);
   ok(V1.p.stats.won >= 1 && V1.p.cash > 0, 'the Destroyer who got away is rewarded by the server');
 
-  await Promise.all([V1, V2, H1, H2].map((c) => c.close()));
+  section('accounts (Supabase sign-in) and saved progress');
+  const U1 = '0b6a1c2e-1111-4a5b-9c8d-0123456789ab';
+  const vexId = V1.me,
+    vexCash = V1.p.cash,
+    vexWon = V1.p.stats.won;
+  await V1.close();
+  V1.jwt = await accessToken(U1);
+  await V1.connect();
+  ok(V1.account === true && V1.me === vexId, "signing in in the same browser turns the guest's player into the account's player");
+  const phone = new Client('Vex', 'v');
+  phone.jwt = await accessToken(U1);
+  await V1.close();
+  await phone.connect();
+  ok(phone.me === vexId && phone.p.cash === vexCash, 'the same account on another device is the same player, with the same credits');
+  const forger = new Client('Mallory', 'h');
+  forger.jwt = (await accessToken(U1)).replace(/\.[^.]+$/, '.' + b64u('not a signature'));
+  await forger.connect().catch(() => {});
+  ok(forger.closedWith === 4401 && !forger.me, 'a token with a bad signature is refused (4401)');
+  const expired = new Client('Late', 'h');
+  expired.jwt = await accessToken(U1, { exp: Math.floor(Date.now() / 1000) - 600 });
+  await expired.connect().catch(() => {});
+  ok(expired.closedWith === 4401, 'an expired token is refused (4401)');
+  if (CF) {
+    // everyone leaves: the worker saves the city and the account's progress to Supabase
+    await Promise.all([phone, V2, H1, H2].map((c) => c.close()));
+    await sleep(2500);
+    const rows = await (await fetch(MOCK + '/_rows/player_progress')).json();
+    const row = rows.find((r) => r.user_id === U1);
+    ok(row && row.cash === vexCash && row.stats.won === vexWon, `the account's progress is saved to Supabase (cash ${row && row.cash}, won ${row && row.stats.won})`);
+    ok(rows.length === 1, 'only accounts are saved as progress (guests are not)');
+    // a brand-new city (the saved city is gone): the account starts from its saved progress
+    await stopServer();
+    await fetch(MOCK + '/_rows/citywar_state', { method: 'DELETE' });
+    await startServer();
+    const again = new Client('Vex', 'v');
+    again.jwt = await accessToken(U1);
+    await again.connect();
+    ok(again.p.cash === vexCash && again.p.stats.won === vexWon, 'in a new city the account gets its credits and stats back from Supabase');
+    await again.close();
+  } else await Promise.all([phone, V2, H1, H2].map((c) => c.close()));
   await stopServer();
 }
 main()
@@ -309,7 +515,8 @@ main()
     console.log('  FAIL ' + (e && e.stack));
   })
   .finally(() => {
-    if (srv && srv.exitCode === null) srv.kill('SIGKILL');
+    if (srv && srv.exitCode === null) CF ? process.kill(-srv.pid, 'SIGKILL') : srv.kill('SIGKILL');
+    if (mock) mock.kill();
     rmSync(DIR, { recursive: true, force: true });
     console.log(`\n${passed} passed, ${failed} failed`);
     process.exit(failed ? 1 : 0);
