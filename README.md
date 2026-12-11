@@ -14,6 +14,11 @@ npm run build      # typecheck + production build into dist/
 npm run preview    # serve dist/
 ```
 
+**W 125th St vertical slice:** `http://localhost:5173/street.html` is one street in Harlem, built from NYC data,
+with the two streetwear player characters (Tab switches) seen through the game's follow camera. It is the first
+validated piece of the new visual standard; see `docs/visual/` for the audit, style guide, character spec, asset
+inventory and plan.
+
 ## Layout
 
 | Path | What it holds |
