@@ -27,8 +27,8 @@ export function bakeLightPool(lights: Lights) {
     const gr = g.createRadialGradient(x, y, 0, x, y, r);
     const col = (a: number) => `rgba(${Math.round(l.c[0] * 255)},${Math.round(l.c[1] * 255)},${Math.round(l.c[2] * 255)},${a})`;
     const k = Math.min(1, l.i);
-    gr.addColorStop(0, col(0.55 * k));
-    gr.addColorStop(0.35, col(0.3 * k));
+    gr.addColorStop(0, col(0.75 * k));
+    gr.addColorStop(0.35, col(0.38 * k));
     gr.addColorStop(0.7, col(0.08 * k));
     gr.addColorStop(1, col(0));
     g.fillStyle = gr;

@@ -10,5 +10,5 @@ export default defineConfig({
     // the game (index.html) and the W 125th St vertical slice (street.html)
     rollupOptions: { input: { main: 'index.html', street: 'street.html' } },
   },
-  server: { host: true },
+  server: { host: true, allowedHosts: true },
 });

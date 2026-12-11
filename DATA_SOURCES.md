@@ -75,3 +75,11 @@ game hides under it.
 
 The armour, the five playable skin sets and the alternative palette-coloured civilian garments are made by the build
 script itself (original work).
+
+## Street slice additions (branch arena/c1cff8b4-abaddon)
+
+| Asset | Source | License | Note |
+|---|---|---|---|
+| Bridge backdrop (`src/street/bridge.ts`) | original procedural geometry | original work | **Art-directed stand-in** as composed in `reference/concepts/target-harlem-dusk.png`. Real W 125th St has no bridge at its end; this silhouette is scene composition only and must never be presented as real geography |
+| Station panel "125 Street Station South" + A/C/B/D bullets (`src/street/props.ts`) | original canvas artwork | original work | plain coloured circles with letters; no MTA logo artwork used |
+| ABADDON banner/emblem, storefront sign atlas | original canvas artwork | original work | generic business names only, no real brands |

@@ -22,11 +22,11 @@
 </head>
 <body>
 <canvas id="view" tabindex="0" aria-label="W 125th St in Harlem. Move with W A S D, look with the mouse."></canvas>
-<div class="panel" id="where">
+<div class="panel" id="where" hidden>
   <b>W 125th St · Harlem, Manhattan</b>
-  <span>Vertical slice: Morningside Ave to Frederick Douglass Blvd and the next block east. Playing as <span id="who">…</span>.</span>
+  <span>Vertical slice: Morningside Ave to Frederick Douglass Blvd and the next block east.</span>
 </div>
-<div class="panel" id="help">
+<div class="panel" id="help" hidden>
   <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk · <kbd>Shift</kbd> run · <kbd>Space</kbd> hop · mouse or arrows: look · wheel: zoom ·
   <kbd>Tab</kbd> switch character · <kbd>R</kbd> rain · <kbd>H</kbd> hide this · <a id="back" href="./index.html">back to the game</a>
 </div>
@@ -34,50 +34,134 @@
 <script type="module" src="/src/street/main.ts"></script>
 <!-- ABADDON HUD — matched to reference "Dusk in Harlem" layout -->
 <div id="abaddon-hud" class="abaddon-hud" aria-label="ABADDON HUD">
-  <!-- Top-left: Player + Main Quest -->
+  <!-- Top-left: Player (level ring + XP) + Main Quest -->
   <div class="hud-tl">
-    <div class="player-badge"><img src="assets/abaddon/vanguard_male_portrait.jpg" alt="AbaddonPlayer"/><div><b>AbaddonPlayer</b></div></div>
-    <div class="quest-box"><b>⭐ Main Quest</b><div>Explore Harlem</div><div class="sub">Talk to the locals (0/3)</div></div>
+    <div class="player-badge">
+      <div class="avatar-ring">
+        <img src="assets/abaddon/vanguard_male_portrait.jpg" alt="AbaddonPlayer"/>
+        <span class="lv-chip">Lv. 12</span>
+      </div>
+      <div class="player-meta">
+        <b>AbaddonPlayer</b>
+        <div class="xp-bar"><i style="width:62%"></i></div>
+      </div>
+    </div>
+    <div class="quest-box">
+      <div class="quest-title"><span class="dia">◆</span> Main Quest <button class="x" onclick="this.closest('.quest-box').style.display='none'" aria-label="Close quest">×</button></div>
+      <div class="quest-name">Explore Harlem</div>
+      <div class="quest-sub"><span class="radio"></span> Talk to the locals (0/3)</div>
+    </div>
+    <div class="where-line">W 125th St · Harlem · <span id="who">Male</span></div>
   </div>
 
-  <!-- Top-right: Minimap label + street -->
-  <div class="hud-tr"><div class="map-label">W 125 St</div><div class="map-sub">Subwaybound · Morningside Ave</div></div>
+  <!-- Top-right: round minimap with compass -->
+  <div class="hud-tr">
+    <canvas id="hud-map" width="196" height="196" aria-label="Minimap"></canvas>
+  </div>
 
-  <!-- Bottom-left: Chat -->
+  <!-- Bottom-left: chat with tabs -->
   <div class="hud-bl">
+    <div class="chat-tabs">
+      <button class="tab on">World</button><button class="tab">Crew</button><button class="tab">System</button>
+      <button class="x" style="margin-left:auto" onclick="document.querySelector('.hud-bl').style.display='none'" aria-label="Close chat">×</button>
+    </div>
     <div class="chat-line"><b>[World] NovaRex:</b> NYC hits different 🔥</div>
     <div class="chat-line"><b>[World] Dreamer:</b> Where's the best spot to chill?</div>
     <div class="chat-line"><b>[World] KingJay:</b> Join the crew — ABADDON!</div>
-    <input class="chat-input" type="text" placeholder="Type a message..." aria-label="Chat input"/>
+    <div class="chat-row">
+      <input class="chat-input" type="text" placeholder="Type a message..." aria-label="Chat input"/>
+      <button class="send" aria-label="Send">➤</button>
+    </div>
   </div>
 
-  <!-- Bottom-right: Icon grid -->
+  <!-- Bottom-right: action row -->
   <div class="hud-br">
-    <button onclick="console.log('Inventory')" aria-label="Inventory"><span>🎒</span><b>Inventory</b></button>
-    <button onclick="console.log('Skills')" aria-label="Skills"><span>⚡</span><b>Skills</b></button>
-    <button onclick="console.log('Map')" aria-label="Map"><span>🗺</span><b>Map</b></button>
-    <button onclick="console.log('Store')" aria-label="Store"><span>🛒</span><b>Store</b></button>
-    <button onclick="console.log('Settings')" aria-label="Settings"><span>⚙</span><b>Settings</b></button>
+    <button aria-label="Inventory"><span>🎒</span><b>Inventory</b></button>
+    <button aria-label="Skills"><span>⭐</span><b>Skills</b></button>
+    <button aria-label="Map"><span>📍</span><b>Map</b></button>
+    <button aria-label="Store"><span>🛍️</span><b>Store</b></button>
+    <button aria-label="Settings"><span>⚙️</span><b>Settings</b></button>
   </div>
 </div>
 
 <style>
-.abaddon-hud { position:fixed; inset:0; pointer-events:none; z-index:9999; font-family:system-ui,sans-serif; }
-.abaddon-hud .hud-tl { position:absolute; top:14px; left:14px; background:rgba(10,10,14,0.85); border:1px solid rgba(255,255,255,0.1); border-radius:10px; padding:10px 14px; color:#f0f0f0; pointer-events:auto; max-width:320px; }
-.abaddon-hud .player-badge { display:flex; align-items:center; gap:8px; }
-.abaddon-hud .player-badge img { width:36px; height:36px; border-radius:50%; border:2px solid #ffd25e; object-fit:cover; }
-.abaddon-hud .quest-box { margin-top:6px; color:#ffd25e; font-size:0.92rem; }
-.abaddon-hud .quest-box .sub { color:#aaa; font-size:0.82rem; }
-.abaddon-hud .hud-tr { position:absolute; top:14px; right:14px; background:rgba(10,10,14,0.7); border:1px solid rgba(255,255,255,0.08); border-radius:8px; padding:6px 12px; color:#fff; text-align:right; pointer-events:auto; }
-.abaddon-hud .map-label { font-weight:700; font-size:1.05rem; }
-.abaddon-hud .map-sub { font-size:0.8rem; color:#ccc; }
-.abaddon-hud .hud-bl { position:absolute; bottom:70px; left:14px; background:rgba(10,10,14,0.82); border:1px solid rgba(255,255,255,0.08); border-radius:10px; padding:10px; color:#eee; width:320px; pointer-events:auto; }
-.abaddon-hud .chat-line { font-size:0.85rem; margin-bottom:3px; }
-.abaddon-hud .chat-input { width:100%; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.15); border-radius:6px; padding:4px 8px; color:#fff; margin-top:6px; }
-.abaddon-hud .hud-br { position:absolute; bottom:14px; right:14px; display:flex; gap:8px; pointer-events:auto; }
-.abaddon-hud .hud-br button { background:rgba(10,10,14,0.8); border:1px solid rgba(255,255,255,0.15); color:#fff; border-radius:8px; padding:8px 10px; font-size:0.78rem; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:2px; min-width:64px; }
+.abaddon-hud { position:fixed; inset:0; pointer-events:none; z-index:9999; font-family:system-ui,-apple-system,'Segoe UI',sans-serif; }
+.abaddon-hud .hud-tl { position:absolute; top:14px; left:14px; display:flex; flex-direction:column; gap:8px; max-width:330px; }
+.abaddon-hud .player-badge { display:flex; align-items:center; gap:10px; background:rgba(10,10,14,0.78); border:1px solid rgba(255,255,255,0.1); border-radius:12px; padding:10px 14px 10px 10px; }
+.abaddon-hud .avatar-ring { position:relative; width:58px; height:58px; border-radius:50%; padding:2px; background:conic-gradient(#ffd25e 62%, rgba(255,255,255,0.18) 0); }
+.abaddon-hud .avatar-ring img { width:100%; height:100%; border-radius:50%; object-fit:cover; border:2px solid #0a0a0e; display:block; }
+.abaddon-hud .lv-chip { position:absolute; bottom:-7px; left:50%; transform:translateX(-50%); background:#15151c; border:1px solid rgba(255,210,94,0.7); color:#ffd25e; font-size:10px; font-weight:700; padding:1px 7px; border-radius:8px; white-space:nowrap; }
+.abaddon-hud .player-meta b { color:#fff; font-size:14px; display:block; margin-bottom:5px; }
+.abaddon-hud .xp-bar { width:170px; height:7px; border-radius:5px; background:rgba(255,255,255,0.12); overflow:hidden; }
+.abaddon-hud .xp-bar i { display:block; height:100%; border-radius:5px; background:linear-gradient(90deg,#3f7fe0,#6fb1ff); }
+.abaddon-hud .quest-box { background:rgba(10,10,14,0.78); border:1px solid rgba(255,255,255,0.1); border-radius:12px; padding:10px 12px; color:#e8e8ee; font-size:13px; }
+.abaddon-hud .quest-title { color:#ffd25e; font-weight:700; display:flex; align-items:center; gap:6px; }
+.abaddon-hud .quest-title .dia { color:#ffd25e; }
+.abaddon-hud .quest-title .x { margin-left:auto; }
+.abaddon-hud .quest-name { margin:3px 0 3px 2px; font-weight:600; }
+.abaddon-hud .quest-sub { color:#b9bfd0; display:flex; align-items:center; gap:7px; }
+.abaddon-hud .radio { width:11px; height:11px; border-radius:50%; border:1.5px solid #9aa2b5; display:inline-block; }
+.abaddon-hud .where-line { color:#aab2c5; font-size:11.5px; padding-left:6px; text-shadow:0 1px 3px rgba(0,0,0,0.8); }
+.abaddon-hud .x { background:none; border:none; color:#8b92a6; font-size:16px; cursor:pointer; line-height:1; padding:0 2px; }
+.abaddon-hud .x:hover { color:#fff; }
+.abaddon-hud .hud-tr { position:absolute; top:14px; right:14px; }
+.abaddon-hud #hud-map { width:164px; height:164px; border-radius:50%; border:2px solid rgba(255,255,255,0.16); box-shadow:0 4px 18px rgba(0,0,0,0.45); background:#10121a; }
+.abaddon-hud .hud-bl { position:absolute; bottom:16px; left:14px; background:rgba(10,10,14,0.72); border:1px solid rgba(255,255,255,0.09); border-radius:12px; padding:8px 10px 10px; color:#e6e9f2; width:330px; }
+.abaddon-hud .chat-tabs { display:flex; align-items:center; gap:4px; margin-bottom:7px; }
+.abaddon-hud .chat-tabs .tab { background:none; border:none; color:#9aa2b5; font-size:13px; font-weight:600; padding:3px 9px; border-radius:7px; cursor:pointer; }
+.abaddon-hud .chat-tabs .tab.on { color:#ffd25e; background:rgba(255,210,94,0.12); }
+.abaddon-hud .chat-line { font-size:12.5px; margin:2px 0; color:#dfe3ee; }
+.abaddon-hud .chat-line b { color:#8fc3ff; font-weight:600; }
+.abaddon-hud .chat-row { display:flex; gap:6px; margin-top:7px; }
+.abaddon-hud .chat-input { flex:1; background:rgba(255,255,255,0.07); border:1px solid rgba(255,255,255,0.14); border-radius:8px; padding:6px 10px; color:#fff; font-size:12.5px; }
+.abaddon-hud .send { background:rgba(116,56,224,0.28); border:1px solid rgba(164,107,255,0.5); color:#cdb2ff; border-radius:8px; width:34px; cursor:pointer; }
+.abaddon-hud .hud-br { position:absolute; bottom:16px; right:14px; display:flex; gap:8px; }
+.abaddon-hud .hud-br button { background:rgba(10,10,14,0.78); border:1px solid rgba(255,255,255,0.13); color:#fff; border-radius:11px; padding:9px 11px; font-size:11.5px; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:3px; min-width:66px; }
 .abaddon-hud .hud-br button:hover { border-color:#ffd25e; }
+.abaddon-hud .hud-br button span { font-size:18px; line-height:1; }
 </style>
+
+<script>
+// Round minimap: Manhattan-grid streets rotated to the game's avenue axis, player arrow, compass.
+(function () {
+  const cv = document.getElementById('hud-map');
+  if (!cv) return;
+  const g = cv.getContext('2d');
+  const W = cv.width, H = cv.height, cx = W / 2, cy = H / 2, R = W / 2;
+  function draw(yaw) {
+    g.clearRect(0, 0, W, H);
+    g.save();
+    g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.clip();
+    g.fillStyle = '#141824'; g.fillRect(0, 0, W, H);
+    g.translate(cx, cy); g.rotate(yaw); g.translate(-cx, -cy);
+    const step = 34;
+    g.lineWidth = 7; g.strokeStyle = '#262c3c';
+    for (let i = -3; i <= 3; i++) {
+      g.beginPath(); g.moveTo(cx + i * step, 0); g.lineTo(cx + i * step, H); g.stroke();
+      g.beginPath(); g.moveTo(0, cy + i * step); g.lineTo(W, cy + i * step); g.stroke();
+    }
+    g.lineWidth = 9; g.strokeStyle = '#31405e';
+    g.beginPath(); g.moveTo(0, cy); g.lineTo(W, cy); g.stroke(); // the avenue
+    g.restore();
+    // player arrow
+    g.save(); g.translate(cx, cy);
+    g.fillStyle = '#a46bff';
+    g.beginPath(); g.moveTo(0, -11); g.lineTo(8, 9); g.lineTo(0, 4); g.lineTo(-8, 9); g.closePath(); g.fill();
+    g.restore();
+    // compass + ring marks
+    g.fillStyle = '#e8ecf5'; g.font = '700 15px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('N', cx, cy - R + 12);
+    g.fillStyle = '#8a92a8'; g.font = '700 11px system-ui';
+    g.fillText('E', cx + R - 11, cy); g.fillText('S', cx, cy + R - 11); g.fillText('W', cx - R + 11, cy);
+    // small POI dots (subway, shop)
+    g.fillStyle = '#4fd6a0'; g.beginPath(); g.arc(cx + 38, cy - 26, 4, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#ffd25e'; g.beginPath(); g.arc(cx - 42, cy + 18, 4, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#7fa8ff'; g.beginPath(); g.arc(cx + 12, cy + 46, 4, 0, Math.PI * 2); g.fill();
+  }
+  draw(0.35);
+  window.__hudMap = { draw };
+})();
+</script>
 
 </body>
 </html>

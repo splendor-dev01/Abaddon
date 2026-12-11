@@ -8,6 +8,7 @@ import { camTarget, followCamera } from '../camera/follow';
 import { Human, loadHumans, setHumanEnv, CIV_BASES, STREET_BASES } from '../characters/humans';
 import { streetLook } from '../characters/skins';
 import { BuildingIndex, loadStreetData } from './data';
+import { buildBridge } from './bridge';
 import { GroundIndex, buildGround } from './ground';
 import { Lights, buildBuildings } from './facades';
 import { Collider, buildProps } from './props';
@@ -44,6 +45,8 @@ async function boot() {
   scene.add(buildGround(data));
   scene.add(buildBuildings(data, bld, lights));
   scene.add(buildProps(data, gi, lights, colliders));
+  // art-directed backdrop (documented stand-in, see docs/visual/05): closes the east vista in fog
+  scene.add(buildBridge(392, -6));
   bakeLightPool(lights);
   const world = new World(bld, gi, colliders);
 
@@ -51,21 +54,21 @@ async function boot() {
   status('Lighting…');
   const env = await loadEnvironment(renderer, manifest);
   scene.environment = env;
-  (scene as any).environmentIntensity = 0.07;
+  (scene as any).environmentIntensity = 0.068;
   const sky = skyDome(manifest);
-  sky.userData.u.uK.value = 0.24;
+  sky.userData.u.uK.value = 0.26;
   scene.add(sky);
   scene.background = null;
   scene.fog = new T.FogExp2(0x404a5c, 0.0042);
-  (scene.fog as T.FogExp2).color.setRGB(0.07, 0.085, 0.11);
-  hemi.color.setRGB(0.42, 0.5, 0.66);
-  hemi.groundColor.setRGB(0.12, 0.1, 0.09);
-  hemi.intensity = 0.03 * Math.PI;
-  sun.color.setRGB(1.0, 0.72, 0.5);
-  sun.intensity = 0.06 * Math.PI;
+  (scene.fog as T.FogExp2).color.setRGB(0.055, 0.065, 0.085);
+  hemi.color.setRGB(0.46, 0.52, 0.68);
+  hemi.groundColor.setRGB(0.14, 0.115, 0.095);
+  hemi.intensity = 0.017 * Math.PI;
+  sun.color.setRGB(1.0, 0.64, 0.4);
+  sun.intensity = 0.065 * Math.PI;
   sun.shadow.radius = 4;
   renderer.toneMapping = T.AgXToneMapping;
-  renderer.toneMappingExposure = Number(params.get('exp') || 1.4);
+  renderer.toneMappingExposure = Number(params.get('exp') || 1.28);
   camera.layers.enable(LAYER_GROUND);
   camera.layers.enable(LAYER_NOREFL);
   const rig = new LightRig(scene, lights, 6);

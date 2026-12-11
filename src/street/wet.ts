@@ -12,7 +12,7 @@ export const WET = {
   uTime: { value: 0 },
   tPool: { value: null as T.Texture | null },
   uPoolBox: { value: new T.Vector4(0, 0, 1, 1) }, // x0, z0, 1/w, 1/h
-  uPoolK: { value: 1 },
+  uPoolK: { value: 1.8 },
 };
 
 export type WetOpts = { height?: T.Texture; heightSize?: number; puddle?: number; film?: number; joints?: number; darken?: number };
@@ -25,7 +25,7 @@ export function wetGround(m: T.MeshStandardMaterial, o: WetOpts = {}) {
     uPuddle: { value: o.puddle ?? 0.5 },
     uFilm: { value: o.film ?? 0.35 },
     uJoints: { value: o.joints ?? 0 },
-    uDarken: { value: o.darken ?? 0.55 },
+    uDarken: { value: o.darken ?? 0.62 },
   };
   const hasH = !!o.height;
   m.onBeforeCompile = (sh) => {
