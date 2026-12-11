@@ -137,6 +137,110 @@ export function buildProps(data: StreetData, gi: GroundIndex, lights: Lights, co
 }
 const lampLast = { n: -1e9, s: -1e9 };
 
+/**
+ * Street furniture for a game district (src/world/district.ts): the same pieces as the slice, placed along the real
+ * curb lines in any orientation instead of along one east-west street. Trees and hydrants are at their surveyed
+ * positions; lamps stand every ~30 m, 0.6 m in from the curb, arm over the road; a litter basket every ~70 m.
+ */
+export function buildCurbProps(data: StreetData, gi: GroundIndex, lights: Lights) {
+  const group = new T.Group();
+  group.name = 'props';
+  const steel = new MeshBuilder(),
+    paint = new MeshBuilder(),
+    bark = new MeshBuilder(),
+    leaves = new MeshBuilder(),
+    glow = new MeshBuilder(),
+    soil = new MeshBuilder(),
+    wire = new MeshBuilder();
+  const occ: Collider[] = [];
+  const free = (x: number, z: number, r: number) => occ.every((o) => (o.x - x) ** 2 + (o.z - z) ** 2 > (o.r + r) ** 2);
+  for (const [x, z, dbh, species] of data.trees) {
+    if (!gi.isRaised(x, z)) continue;
+    tree(bark, leaves, soil, x, z, Math.max(3, dbh), species, true);
+    occ.push({ x, z, r: 2.0 });
+  }
+  for (const [x, z] of data.hydrants) {
+    hydrant(paint, x, gi.height(x, z), z, (Math.abs(x * 7 + z * 13) | 0) % 3);
+    occ.push({ x, z, r: 0.4 });
+  }
+  let nb = 0;
+  for (const c of data.curbs) {
+    let carry = 12;
+    for (let i = 2; i < c.length; i += 2) {
+      const ax = c[i - 2],
+        az = c[i - 1],
+        bx = c[i],
+        bz = c[i + 1];
+      const L = Math.hypot(bx - ax, bz - az);
+      if (L < 1e-3) continue;
+      const tx = (bx - ax) / L,
+        tz = (bz - az) / L;
+      for (let d = carry; d < L; d += 30) {
+        const px = ax + tx * d,
+          pz = az + tz * d;
+        // which side of the curb line is the sidewalk
+        let nx = -tz,
+          nz = tx;
+        if (!gi.isRaised(px + nx * 0.6, pz + nz * 0.6)) {
+          nx = -nx;
+          nz = -nz;
+        }
+        const lx = px + nx * 0.6,
+          lz = pz + nz * 0.6;
+        if (!gi.isRaised(lx, lz) || !gi.isRoad(px - nx * 1.5, pz - nz * 1.5) || !free(lx, lz, 1.5)) continue;
+        lampDir(steel, glow, lx, CURB, lz, -nx, -nz, lights);
+        occ.push({ x: lx, z: lz, r: 0.3 });
+        if (nb++ % 2 === 1) {
+          const bx2 = lx + tx * 3.5 + nx * 0.3,
+            bz2 = lz + tz * 3.5 + nz * 0.3;
+          if (gi.isRaised(bx2, bz2) && free(bx2, bz2, 0.4)) {
+            basket(paint, wire, bx2, CURB, bz2);
+            occ.push({ x: bx2, z: bz2, r: 0.35 });
+          }
+        }
+      }
+      carry = Math.max(0, carry - L);
+      carry = ((carry % 30) + 30) % 30;
+    }
+  }
+  const mats: [MeshBuilder, T.Material, string][] = [
+    [steel, plain(0.45, 0.75), 'steel'],
+    [paint, plain(0.5, 0.3), 'paint'],
+    [bark, new T.MeshStandardMaterial({ map: barkTexture(), roughness: 0.95, vertexColors: true }), 'bark'],
+    [leaves, leafMaterial(), 'leaves'],
+    [glow, glowMaterial(), 'glow'],
+    [soil, new T.MeshStandardMaterial({ color: 0x241c16, roughness: 1, vertexColors: true }), 'soil'],
+    [wire, wireMaterial(), 'wire'],
+  ];
+  for (const [b, m, name] of mats) {
+    if (!b.count) continue;
+    const mesh = new T.Mesh(b.build(), m);
+    mesh.name = 'props:' + name;
+    mesh.castShadow = name !== 'glow' && name !== 'soil';
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+  return group;
+}
+
+/** Lamp with its arm along any horizontal direction (dx, dz). */
+function lampDir(steel: MeshBuilder, glow: MeshBuilder, x: number, y: number, z: number, dx: number, dz: number, lights: Lights) {
+  const H = 8.6;
+  cyl(steel, x, y, z, 0.13, 0.075, H, 8, GREY, false);
+  cyl(steel, x, y, z, 0.2, 0.17, 0.5, 8, GREY);
+  const ax = x + dx * 2.4,
+    az = z + dz * 2.4;
+  steel.bar([x, y + H - 0.1, z], [x + dx * 0.6, y + H + 0.35, z + dz * 0.6], 0.09, GREY);
+  steel.bar([x + dx * 0.6, y + H + 0.35, z + dz * 0.6], [ax, y + H + 0.45, az], 0.08, GREY);
+  const hx = ax + dx * 0.3,
+    hz = az + dz * 0.3;
+  steel.box([hx, y + H + 0.25, hz], [dz, 0, -dx], [dx, 0, dz], 0.42, 0.22, 0.85, GREY);
+  const px = dz * 0.17,
+    pz = -dx * 0.17;
+  glow.quad([ax - px, y + H + 0.245, az - pz], [ax + px, y + H + 0.245, az + pz], [ax + px + dx * 0.6, y + H + 0.245, az + pz + dz * 0.6], [ax - px + dx * 0.6, y + H + 0.245, az - pz + dz * 0.6], [0, -1, 0], [0, 0, 1, 0, 1, 1, 0, 1], scale3(lin(0xffd9a8), 14));
+  lights.push({ x: hx, y: y + H, z: hz, c: lin(0xffd2a0).map((v) => Math.min(1, v * 1.1)) as V3, i: 1, r: 11, kind: 'lamp' });
+}
+
 function findCrossings(gi: GroundIndex) {
   const xs: number[] = [];
   let inX = false,

@@ -4,6 +4,7 @@
 import * as T from 'three';
 import { camera } from '../core/renderer';
 import { TAU, clamp } from '../core/util';
+import { groundAt } from '../world/district';
 export const ease = (t) => t * t * (3 - 2 * t);
 const ATTACK_CLIP = { p1: 'punch', p2: 'punch_l', b1: 'punch', k: 'kick', b2: 'kick', s: 'jump' };
 const _x = new T.Vector3(),
@@ -55,7 +56,10 @@ export function pose(f, dt) {
     const u = clamp(f.deadT / 0.55, 0, 1);
     r.root.rotation.x = -ease(u) * (Math.PI / 2);
   }
-  r.root.position.set(f.x, f.y + (f.dead > 0 ? 0.12 : 0), f.z);
+  // kerb height in the street-level district, eased so stepping up a curb is not a 16 cm pop
+  const g = groundAt(f.x, f.z);
+  f.gy = f.gy === undefined ? g : f.gy + (g - f.gy) * Math.min(1, dt * 14);
+  r.root.position.set(f.x, f.y + f.gy + (f.dead > 0 ? 0.12 : 0), f.z);
   h.setShadow(Math.hypot(f.x - camera.position.x, f.z - camera.position.z) < 45);
   r.root.rotation.y = f.yaw;
   r.root.updateMatrixWorld();

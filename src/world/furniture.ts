@@ -8,6 +8,7 @@ import { ENV, LAMP_OFF, LAMP_ON, QUAL, envHooks } from '../environment/env';
 import { forNear, inBuilding, nearestEdge, pip } from './collision';
 import { PARKS } from './land';
 import { NODES, ROADS, nearestRoad } from './streets';
+import { groundAt, inDistrict } from './district';
 /* ---------- street furniture (instanced) ---------- */
 export function instanced(geoBuilder, mat, count) {
   const g = geoBuilder();
@@ -107,7 +108,8 @@ export function buildFurniture() {
       for (let s = 0; s < l; s += 1) {
         const x = ax + dx * s,
           z = az + dz * s;
-        if (!inDist(x, z, -10)) continue;
+        // the street-level district places its own census trees, lamps and hydrants along the real curbs
+        if (!inDist(x, z, -10) || inDistrict(x, z)) continue;
         acc += 1;
         accL += 1;
         accH += 1;
@@ -245,7 +247,7 @@ export function buildFurniture() {
   FURN.sig = instanced(sigPoleGeo, new T.MeshStandardMaterial({ vertexColors: true }), poles.length);
   FURN.sigL = instanced(sigLightGeo, new T.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), poles.length);
   poles.forEach((p, i) => {
-    _o.position.set(p[0], 0, p[1]);
+    _o.position.set(p[0], groundAt(p[0], p[1]), p[1]);
     _o.rotation.set(0, p[2], 0);
     _o.scale.setScalar(1);
     _o.updateMatrix();

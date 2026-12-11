@@ -8,12 +8,17 @@
 // building types, not a survey of each building: the footprints, heights and years are real; the facade details
 // are generated.
 import * as T from 'three';
-import { Building, BuildingIndex, Poly, StreetData, inPoly, ringArea, rng } from './data';
+import { Building, BuildingIndex, Poly, StreetData, inPoly, ringArea, ringBounds, rng } from './data';
 import { MeshBuilder, V3, lin, mix3, scale3 } from './mesh';
 import { interiorGlass, pbr, plain } from './materials';
 import { SIGNS, openSign, signAtlas, signUV } from './signs';
 
 export const HERO = { x0: -185, x1: 335, z0: -48, z1: 48 };
+/** Facade geometry (windows, sills, cornices) stops at this height; above it the shader facade continues. The slice
+ * leaves it unlimited (Harlem is low-rise); the game sets it for Midtown towers to keep the triangle count bounded. */
+export const DETAIL = { top: Infinity };
+/** Split the meshes into square cells of this size (m) so whole blocks are frustum-culled; 0 = one mesh per material. */
+export const CHUNK = { size: 0 };
 const BRICKS_OLD = ['brick_wall_006', 'red_brick_03', 'brick_wall_10', 'factory_brick'];
 const BRICK_NEW = 'brick_wall_003';
 const WIN_EX = { aWin: 4, aWuv: 2, aWsz: 2, aRight: 3 };
@@ -40,7 +45,8 @@ export function buildBuildings(data: StreetData, idx: BuildingIndex, lights: Lig
   const group = new T.Group();
   group.name = 'buildings';
   const B: Record<string, MeshBuilder> = {};
-  const mb = (k: string, ex?: Record<string, number>) => B[k] || (B[k] = new MeshBuilder(ex));
+  let cell = '';
+  const mb = (k: string, ex?: Record<string, number>) => B[cell + k] || (B[cell + k] = new MeshBuilder(ex));
   const sidewalks = data.sidewalk,
     roads = data.roadbed;
   const isStreet = (x: number, z: number) => sidewalks.some((p) => inPoly(x, z, p)) || roads.some((p) => inPoly(x, z, p));
@@ -48,6 +54,10 @@ export function buildBuildings(data: StreetData, idx: BuildingIndex, lights: Lig
   for (const b of data.buildings) {
     const st = style(b);
     const ring = b.r[0];
+    if (CHUNK.size) {
+      const bb = ringBounds(ring);
+      cell = Math.floor((bb.x0 + bb.x1) / 2 / CHUNK.size) + ',' + Math.floor((bb.z0 + bb.z1) / 2 / CHUNK.size) + '|';
+    }
     const n = ring.length / 2;
     const area = Math.abs(ringArea(ring));
     let s0 = 0;
@@ -112,10 +122,11 @@ export function buildBuildings(data: StreetData, idx: BuildingIndex, lights: Lig
   neon.color.setScalar(3.0);
   mats.neon = neon;
   mats.ac = plain(0.55, 0.2);
-  for (const k in B) {
+  for (const key in B) {
+    const k = key.slice(key.indexOf('|') + 1);
     const m = mats[k];
     if (!m) throw new Error('no material ' + k);
-    const mesh = new T.Mesh(B[k].build(), m);
+    const mesh = new T.Mesh(B[key].build(), m);
     mesh.name = 'bld:' + k;
     mesh.castShadow = !k.startsWith('flat') && k !== 'neon' && k !== 'glass';
     mesh.receiveShadow = k !== 'neon';
@@ -237,6 +248,14 @@ function heroFacade(B: (k: string, ex?: any) => MeshBuilder, e: Edge, st: Style,
   }
   // belt course over the shops
   fbox(B('stone'), e, L / 2, L, gf - 0.05, 0.38, -0.02, 0.09, st.stone);
+  const fullTop = gf + st.floors * st.fh;
+  const capF = Math.max(1, Math.floor((DETAIL.top - gf) / st.fh));
+  const capped = st.floors > capF;
+  if (capped) {
+    // tower: detailed lower floors, then the shader facade to the roof
+    st = { ...st, floors: capF };
+    flatWall(B, e, st, gf + capF * st.fh, Math.max(fullTop, st.top), true);
+  }
   const yTop = gf + st.floors * st.fh;
   if (st.modern) return modernFacade(B, e, st, gf, yTop);
   // ---- upper floors: punched windows in bays
@@ -275,8 +294,9 @@ function heroFacade(B: (k: string, ex?: any) => MeshBuilder, e: Edge, st: Style,
       }
     });
   }
-  // ---- cornice
-  if (st.old) cornice(B, e, st, yTop, xs);
+  // ---- cornice (a belt course instead where the tower continues above the detailed floors)
+  if (capped) fbox(B('stone'), e, L / 2, L + 0.06, yTop - 0.05, 0.3, -0.04, 0.1, st.stone);
+  else if (st.old) cornice(B, e, st, yTop, xs);
   else fbox(B('stone'), e, L / 2, L + 0.06, yTop - 0.05, 0.22, -0.04, 0.08, st.stone);
   if (fire) fireEscape(B('iron'), e, st, xs, bw, feBays, gf, yTop);
 }

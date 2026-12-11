@@ -7,9 +7,10 @@ import { Lights } from './facades';
 import { WET } from './wet';
 
 export const POOL_BOX = { x0: -200, x1: 350, z0: -60, z1: 60 };
-const PPM = 4; // texels per metre
+export const POOL = { ppm: 4 }; // texels per metre (the game uses fewer over its larger districts)
 
 export function bakeLightPool(lights: Lights) {
+  const PPM = POOL.ppm;
   const W = (POOL_BOX.x1 - POOL_BOX.x0) * PPM,
     H = (POOL_BOX.z1 - POOL_BOX.z0) * PPM;
   const c = document.createElement('canvas');

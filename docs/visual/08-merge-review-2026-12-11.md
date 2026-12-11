@@ -154,3 +154,63 @@ draw calls helps the CPU on any machine; the triangle count matters on weak GPUs
 (decimated in Blender) for people beyond about 25 m.
 
 ![Opening view with the bigger crowd](img/slice-crowd-2026-12-11.jpg)
+
+## 8.10 The slice's look brought into the game (Times Square district)
+
+The owner asked for the whole game city to look like `street.html`. What exists now, in the game (`index.html`):
+
+**Whole city: lighting and materials only.**
+- The slice's dusk HDRI (CC0, Poly Haven) lights the city and fills its reflections, and adds cloud structure to the sky.
+  The game's time-of-day colours are kept.
+- Post chain: bloom, a colour grade and ACES tone mapping. It is off at the low quality setting.
+- Every Lambert material in the city became a PBR material (`MeshStandardMaterial`).
+- Outside Times Square the buildings are still the game's simplified boxes with window textures.
+
+**Times Square district at street level: W 42nd to W 48th St, 6th to 8th Ave (885 × 774 m).**
+`src/world/district.ts` runs the slice's own generators on `public/data/district_times_square.json` (real NYC Open
+Data layers, see DATA_SOURCES). It builds:
+- 546 real building footprints with the slice's facades: storefronts with interiors and signs, windows with reveals,
+  cornices, fire escapes and AC units. Facade detail stops at a height set by the quality setting when the game
+  loads: 14 m on low, 26 m on medium, 40 m on high. Above that, towers get the slice's shader facade.
+- The real sidewalk, roadbed and median polygons, with 16 cm curbs and the slice's PBR asphalt, pavers and granite.
+- 349 census street trees, 189 hydrants, and lamps every 30 m along the real curbs, with litter baskets.
+- Light pools from shop windows and lamps baked into the ground, and the six nearest lights following the player.
+- People stand on the kerb height.
+
+**Kept from the game:**
+- the game's lane markings, crosswalks and signals, lifted onto the sidewalk where needed;
+- billboards, combat, bots, traffic, the crowd and multiplayer.
+
+**Left out of the district:**
+- the game's own buildings, road ribbons, trees, lamps and hydrants there;
+- elsewhere they are unchanged.
+
+`?district=0` turns the district off for comparison.
+
+**Differences from `street.html`:**
+- No planar reflection pass, because it would draw the whole city twice. The wet ground reflects a dim share of the
+  haze colour, which follows the time of day, plus the light pools.
+- No ambient occlusion pass.
+- The district has none of the slice's parked cars or P1 furniture (manholes, cellar doors, pay stations, the shed, the
+  bus sign).
+- The W 125th St lane markings are not used.
+
+**Cost.** Measured in Chromium (SwiftShader, 1280×720, medium quality, shadows on), over two frames:
+
+| View | City only (`?district=0`) | With the district |
+|---|---|---|
+| Street level, cross street near W 45th St | 984 calls, 8.6 M triangles | 1,786 calls, 13.8 M triangles |
+| Plaza, Times Square | 1,262 calls, 10.2 M triangles | 1,558 calls, 12.7 M triangles |
+| 60 m up, looking north | 1,445 calls, 9.3 M triangles | 2,554 calls, 16.2 M triangles |
+
+The building meshes are split into 150 m cells, so the camera and the shadow map skip blocks they cannot see. This
+cut the district's cost from about +6 M to about +2 M triangles per frame. Loading takes about 2 s longer.
+
+Still to do:
+- the rest of Midtown at this level of detail (more `district_*.json` windows);
+- a lower-detail version for blocks far from the player;
+- the slice's parked cars and P1 furniture in the district;
+- the realistic crowd and player characters (task 20).
+
+![In the game: a cross street near W 45th St, Times Square district, dusk](img/game-times-square-street-2026-12-11.jpg)
+![In the game: the Times Square plaza, with the game's billboards and Fault Line core kept](img/game-times-square-plaza-2026-12-11.jpg)

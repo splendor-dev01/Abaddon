@@ -61,6 +61,7 @@ import { PEDS, initPeds, updPeds } from './crowds/peds';
 import { BW, TS } from './data/nyc';
 import { ENV, QUAL, sky, stars, updEnv, updRain } from './environment/env';
 import { initLook, renderCity } from './environment/look';
+import { DIST, buildDistrict, coveredByDistrict, loadDistrict, updDistrict } from './world/district';
 import { buildGlobe, gCam, gScene, setGlobeClock, updGlobe } from './globe/globe';
 import { indexNodes, initStaging } from './navigation/nav';
 import { netTick } from './net/multiplayer';
@@ -102,6 +103,10 @@ async function boot() {
   loadProfile();
   setProg(0.02, 'Lighting: dusk HDRI from Poly Haven');
   await initLook();
+  setProg(0.025, 'Times Square at street level: NYC Open Data footprints, sidewalks, curbs, trees, hydrants');
+  await loadDistrict();
+  // the street-level district replaces the simplified buildings it covers
+  if (DIST.on) for (const t of TILE_ARR) t.list = t.list.filter((b) => !coveredByDistrict(b.cx, b.cz));
   setProg(0.03, 'Reading NYC Open Data footprints for ' + BLD.length.toLocaleString() + ' Midtown buildings');
   await nextFrame();
   initFacades();
@@ -156,6 +161,15 @@ async function boot() {
     0.86,
     'Detailing Times Square and Midtown streets',
   );
+  if (DIST.on) {
+    setProg(0.865, 'Times Square at street level: facades, storefronts, sidewalks and street furniture');
+    await nextFrame();
+    try {
+      await buildDistrict(scene);
+    } catch (e) {
+      console.error('Street-level district failed to build', e);
+    }
+  }
   setProg(0.87, 'Loading people: MakeHuman bodies with motion-captured movement');
   await loadHumans((k) => setProg(0.87 + 0.01 * k, 'Loading people: MakeHuman bodies with motion-captured movement'));
   setProg(0.88, 'Traffic, crowds and both teams');
@@ -275,6 +289,7 @@ function update(dt) {
   updCamera(dt);
   const fx = S.mode === 'flyover' ? { x: camera.position.x, z: camera.position.z } : player;
   updEnv(dt, player);
+  updDistrict(fx.x, fx.z, S.time, ENV.rain, (scene.fog as T.Fog).color);
   streamTiles(dt, (fx.x + camera.position.x) / 2, (fx.z + camera.position.z) / 2, S.mode === 'flyover' ? 14 : 7);
   sky.position.copy(camera.position);
   stars.position.copy(camera.position);
@@ -309,6 +324,7 @@ function update(dt) {
   updLocation(dt);
 }
 window.__fl = {
+  DIST,
   update,
   S,
   FIGHTERS,

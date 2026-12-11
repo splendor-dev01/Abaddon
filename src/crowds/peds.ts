@@ -2,6 +2,7 @@
 import * as T from 'three';
 import { CIV_BASES, Human } from '../characters/humans';
 import { TONES, civilianLook } from '../characters/skins';
+import { groundAt } from '../world/district';
 import { G, gb, gbAdd, gbGeo } from '../core/geom';
 import { camera, scene } from '../core/renderer';
 import { TAU, isTouch, pick, rnd } from '../core/util';
@@ -154,7 +155,7 @@ function updPeople(dt) {
     const run = p.panic > 0;
     h.blend(run ? { run: 1 } : { walk: 1 }, { walk: v / (cs.walk || 1.6), run: v / (cs.run || 3.5) });
     h.mixer.update(dt);
-    h.root.position.set(p.x, 0, p.z);
+    h.root.position.set(p.x, groundAt(p.x, p.z), p.z);
     h.root.rotation.y = p.yaw;
     h.setShadow(Math.hypot(p.x - camera.position.x, p.z - camera.position.z) < 35);
     pedTorso.setMatrixAt(s.ped, HIDDEN);

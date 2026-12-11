@@ -5,7 +5,44 @@ import { scene } from '../core/renderer';
 import { col } from '../core/util';
 import { inPark } from './land';
 import { addDetail } from './surfaces';
+import { inDistrict } from './district';
 import { EDGES, NODES, ROADS, dashes, rectXZ, ribbon } from './streets';
+/** The polyline's runs outside the street-level district (sampled every metre), which draws its own roadbed. */
+function outsideDistrict(pts: number[]): number[][] {
+  const runs: number[][] = [];
+  let cur: number[] = [];
+  const flush = () => {
+    if (cur.length >= 4) runs.push(cur);
+    cur = [];
+  };
+  for (let k = 0; k < pts.length / 2 - 1; k++) {
+    const ax = pts[k * 2],
+      az = pts[k * 2 + 1],
+      bx = pts[k * 2 + 2],
+      bz = pts[k * 2 + 3];
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az)));
+    for (let i = k === 0 ? 0 : 1; i <= n; i++) {
+      const x = ax + ((bx - ax) * i) / n,
+        z = az + ((bz - az) * i) / n;
+      if (inDistrict(x, z)) flush();
+      // keep a run's first and last sample in each segment, so long ribbons and dashes stay long
+      else if (cur.length < 2 || i === n || inDistrict(ax + ((bx - ax) * (i + 1)) / n, az + ((bz - az) * (i + 1)) / n))
+        cur.push(x, z);
+    }
+  }
+  flush();
+  return runs;
+}
+const clipRuns = (pts: number[]) => (inDistrictAny(pts) ? outsideDistrict(pts) : [pts]);
+function inDistrictAny(pts: number[]) {
+  for (let i = 0; i < pts.length; i += 2) if (inDistrict(pts[i], pts[i + 1])) return true;
+  // long segments can cross the window without a vertex in it
+  for (let i = 0; i < pts.length - 2; i += 2)
+    for (let t = 0.1; t < 1; t += 0.1)
+      if (inDistrict(pts[i] + (pts[i + 2] - pts[i]) * t, pts[i + 1] + (pts[i + 3] - pts[i + 1]) * t)) return true;
+  return false;
+}
+
 export function buildRoads() {
   const A = gb(),
     M = gb();
@@ -16,19 +53,20 @@ export function buildRoads() {
   for (const r of order) {
     if (r.cls === 5 && !inPark(r.pts[0], r.pts[1]) && !r.inD) continue;
     const c = asph[r.cls - 1] || asph[2];
-    ribbon(A, r.pts, r.w / 2, r.cls === 5 ? 0.045 : 0.05 + 0.004 * (3 - Math.min(3, r.cls)), c);
+    for (const pts of clipRuns(r.pts)) ribbon(A, pts, r.w / 2, r.cls === 5 ? 0.045 : 0.05 + 0.004 * (3 - Math.min(3, r.cls)), c);
   }
   for (const r of ROADS) {
     if (!r.inD) continue;
-    if (r.cls === 2 || r.cls === 1) {
+    // lane markings and crosswalks stay in the district too: they sit above its roadbed
+    for (const pts of [r.pts]) if (r.cls === 2 || r.cls === 1) {
       const two = r.cls === 1 || r.name === 'Park Ave' || r.name === '12th Ave' || r.name === 'York Ave';
       if (two) {
-        dashes(M, r.pts, 0.25, 60, 0, 0.14, 0.075, yellow);
-        dashes(M, r.pts, -0.25, 60, 0, 0.14, 0.075, yellow);
-        dashes(M, r.pts, r.w / 4, 3, 6, 0.14, 0.075, white);
-        dashes(M, r.pts, -r.w / 4, 3, 6, 0.14, 0.075, white);
+        dashes(M, pts, 0.25, 60, 0, 0.14, 0.075, yellow);
+        dashes(M, pts, -0.25, 60, 0, 0.14, 0.075, yellow);
+        dashes(M, pts, r.w / 4, 3, 6, 0.14, 0.075, white);
+        dashes(M, pts, -r.w / 4, 3, 6, 0.14, 0.075, white);
       } else {
-        for (const o of [-r.w / 6, r.w / 6]) dashes(M, r.pts, o, 3, 6, 0.14, 0.075, white);
+        for (const o of [-r.w / 6, r.w / 6]) dashes(M, pts, o, 3, 6, 0.14, 0.075, white);
       }
     }
   }
