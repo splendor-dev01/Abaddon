@@ -285,7 +285,7 @@ export function updEnv(dt, focus) {
   hemi.intensity = ((0.22 + 0.78 * day) * (ENV.rain ? 0.75 : 1) + 0.08) * LEGACY_LIGHT;
   hemi.color.set('#cfe0ff').lerp(_c2.set('#4a5a80'), night);
   hemi.groundColor.set('#8d7c6c').lerp(_c2.set('#1c1a22'), night);
-  renderer.toneMappingExposure = 1.05 + 0.35 * night;
+  renderer.toneMappingExposure = 1.4 + 0.35 * night;
   stars.material.opacity = night * (ENV.rain ? 0 : 0.9);
   for (const c of clouds) {
     c.material.color.copy(_ch).lerp(_c2.set('#ffffff'), day * 0.6);

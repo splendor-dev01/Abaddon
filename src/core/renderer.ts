@@ -20,8 +20,8 @@ export function createRenderer() {
 }
 export const renderer = createRenderer();
 renderer.outputColorSpace = T.SRGBColorSpace;
-renderer.toneMapping = T.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMapping = T.AgXToneMapping; // filmic look locked by docs/visual/03-visual-style-guide.md
+renderer.toneMappingExposure = 1.4;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = T.PCFShadowMap; // PCFSoftShadowMap was removed in r180; three already fell back to this
 export const scene = new T.Scene();

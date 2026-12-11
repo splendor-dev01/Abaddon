@@ -35,6 +35,7 @@ export function openCommand() {
   S.view = 'globe';
   $('command').hidden = false;
   $('hud').hidden = true;
+  $('abaddon-hud').hidden = true;
   $('menu').hidden = true;
   renderCommand();
   if (document.pointerLockElement) document.exitPointerLock();
@@ -75,6 +76,7 @@ $('cPlay').addEventListener('click', () => {
     S.mode = 'play';
     S.view = 'city';
     $('hud').hidden = false;
+    $('abaddon-hud').hidden = false;
     cv.focus();
   } else startFlyover();
 });

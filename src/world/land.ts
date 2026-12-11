@@ -77,7 +77,7 @@ export function buildLand() {
     scene.add(m);
     // seawall
     const b = gb();
-    const sw = col('#6c675d');
+    const sw = col('#5d584f');
     for (const p of L.polys) {
       const o = p[0],
         n = o.length / 2;
@@ -106,7 +106,7 @@ export function buildLand() {
     const m = new T.Mesh(
       new T.ShapeGeometry(s),
       new T.MeshLambertMaterial({
-        color: col('#557f3f'),
+        color: col('#476b35'),
         polygonOffset: true,
         polygonOffsetFactor: -1,
         polygonOffsetUnits: -1,
