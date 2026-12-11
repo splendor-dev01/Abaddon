@@ -1,0 +1,53 @@
+{
+ "license": "CC0 1.0 (https://polyhaven.com/license)",
+ "source": "https://polyhaven.com",
+ "fabrics": {
+  "cotton_jersey": {
+   "use": "tees and tops",
+   "size_m": [
+    0.264,
+    0.264
+   ],
+   "authors": [
+    "colormass",
+    "Rico Cilliers"
+   ],
+   "page": "https://polyhaven.com/a/cotton_jersey"
+  },
+  "jogging_melange": {
+   "use": "joggers and cargo pants",
+   "size_m": [
+    0.273,
+    0.273
+   ],
+   "authors": [
+    "colormass",
+    "Rico Cilliers"
+   ],
+   "page": "https://polyhaven.com/a/jogging_melange"
+  },
+  "bi_stretch": {
+   "use": "jackets, backpacks",
+   "size_m": [
+    0.265,
+    0.264
+   ],
+   "authors": [
+    "colormass",
+    "Rico Cilliers"
+   ],
+   "page": "https://polyhaven.com/a/bi_stretch"
+  },
+  "fabric_leather_02": {
+   "use": "sneakers, gloves, belts",
+   "size_m": [
+    0.5,
+    0.5
+   ],
+   "authors": [
+    "Rob Tuytel"
+   ],
+   "page": "https://polyhaven.com/a/fabric_leather_02"
+  }
+ }
+}

@@ -28,6 +28,16 @@ export const VILL_P = [
   { n: 'Wraith', su: '#15171d', ac: '#8a1c2b', gl: '#e9e3f0' },
   { n: 'Inferno', su: '#3a0a0e', ac: '#c2541c', gl: '#ffb03b' },
 ];
+/** Streetwear hairstyles: real MakeHuman hair (strand cards with photographed texture) per body, then the sculpted
+ * original. Index = skin field `hr`. */
+export const HAIR_STYLES = [
+  ['Short', 'Afro', 'Crop', 'Sculpted'], // male: short02, afro01, short04
+  ['Braids', 'Ponytail', 'Long', 'Sculpted'], // female: braid01, ponytail01, long01
+];
+const HAIR_PIECES = [
+  ['mh_hair_short02', 'mh_hair_afro01', 'mh_hair_short04', 'street_hair'],
+  ['mh_hair_braid01', 'mh_hair_ponytail01', 'mh_hair_long01', 'street_hair'],
+];
 /** Index of the Streetwear set (realistic people, as in street.html): the default look of every fighter. */
 export const STREET_SET = SETS.findIndex((s) => s.id === 'street');
 export function defaultSkin(side) {
@@ -43,6 +53,7 @@ export function defaultSkin(side) {
     em: side === 'h' ? 0 : 2,
     sk: STREET_SET,
     gd: 0,
+    hr: 0,
   };
 }
 export const HEX = /^#[0-9a-f]{6}$/i;
@@ -58,6 +69,8 @@ export function cleanSkin(s, side) {
   // records saved before skin sets existed keep their old look's faction default
   o.sk = typeof s.sk === 'number' ? clamp(s.sk | 0, 0, SETS.length - 1) : d.sk;
   o.gd = clamp(s.gd | 0, 0, 1);
+  o.hr = clamp(s.hr | 0, 0, HAIR_STYLES[0].length - 1);
+  if (s.v === 2) o.v = 2;
   return o;
 }
 
@@ -115,6 +128,8 @@ export function fighterLook(sk, side): Look {
  */
 function streetFighterLook(sk, side): Look {
   const L = streetLook(sk.gd === 1);
+  const hair = HAIR_PIECES[sk.gd === 1 ? 1 : 0][sk.hr | 0] || 'street_hair';
+  L.pieces = L.pieces.map((p) => (p === 'street_hair' ? hair : p));
   const hero = side === 'h';
   // faction colour: the preset's strongest colour (hero suits are blue, villain accents crimson)
   const team = hero ? sk.su : sk.ac;

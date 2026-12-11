@@ -43,6 +43,7 @@ export function botSkin(side) {
     // bots are real people in streetwear, like the default player (the armour sets stay in the wardrobe)
     sk: STREET_SET,
     gd: Math.random() < 0.5 ? 0 : 1,
+    hr: Math.floor(Math.random() * 3), // one of the real hairstyles
   };
 }
 export function mkFighter(o) {

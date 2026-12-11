@@ -16,6 +16,11 @@ import { EDGES, NODES, edgePoint } from '../world/streets';
    the camera are drawn as full skinned people (MakeHuman bodies, everyday clothes, motion-captured walk/run)
    from a small pool, so the street up close is populated by ordinary-looking humans. */
 export const PEDS = [];
+/**
+ * The block figures are the prototype's far crowd. With the realistic bodies loaded every visible pedestrian is now a
+ * skinned person, so the block figures are hidden; `?boxpeds=1` brings them back for comparison (nothing removed).
+ */
+const BOX_PEDS = new URLSearchParams(location.search).get('boxpeds') === '1';
 export let pedTorso, pedHead, pedLegL, pedLegR;
 export function initPeds() {
   const n = QUAL[ENV.quality].peds;
@@ -26,6 +31,8 @@ export function initPeds() {
     return 1 + 5 * Math.exp(-dd / 500) + (dd < 260 ? 28 : 0);
   });
   const tot = w.reduce((a, b) => a + b, 0);
+  WALK = walk;
+  WALK_MID = walk.map((e) => edgePoint(e, e.len / 2, { x: 0, z: 0, tx: 0, tz: 0 }));
   const bT = gb();
   gbAdd(bT, G.box, 0, 1.18, 0, '#ffffff', { sx: 0.42, sy: 0.58, sz: 0.24 });
   gbAdd(bT, G.box, -0.27, 1.15, 0, '#ffffff', { sx: 0.1, sy: 0.52, sz: 0.12 });
@@ -42,6 +49,7 @@ export function initPeds() {
   pedLegR = new T.InstancedMesh(gbGeo(bL), M(), n);
   for (const m of [pedTorso, pedHead, pedLegL, pedLegR]) {
     m.frustumCulled = false;
+    m.visible = BOX_PEDS;
     m.castShadow = !isTouch;
     scene.add(m);
   }
@@ -89,10 +97,16 @@ export function initPeds() {
 }
 /* ---- near pedestrians as skinned people */
 const PEOPLE: { h: Human; base: string; ped: number }[] = [];
-const PEOPLE_RANGE = 70;
+let PEOPLE_RANGE = 70;
+/** Beyond this the reduced meshes are used (meshoptimizer, see prepareLods in humans.ts). */
+const LOD_NEAR = 28;
+const _fr = new T.Frustum(),
+  _pv = new T.Matrix4(),
+  _sp = new T.Sphere(new T.Vector3(), 2.2);
 let peopleT = 0;
 const HIDDEN = new T.Matrix4().makeScale(0, 0, 0);
 function initPeople(k) {
+  PEOPLE_RANGE = QUAL[ENV.quality].peopleR || 70;
   for (let i = 0; i < k; i++) {
     const base = CIV_BASES[i % CIV_BASES.length];
     const h = new Human(civilianLook(base));
@@ -109,7 +123,11 @@ function assignPeople() {
   const near = {};
   PEDS.forEach((p, i) => {
     const d = Math.hypot(p.x - cx, p.z - cz);
-    if (d < PEOPLE_RANGE) (near[p.base] = near[p.base] || []).push([d, i]);
+    if (d >= PEOPLE_RANGE) return;
+    // people in view are picked before those behind the camera
+    _sp.center.set(p.x, 1, p.z);
+    const s = _fr.intersectsSphere(_sp) ? d : d * 3 + 40;
+    (near[p.base] = near[p.base] || []).push([s, i]);
   });
   for (const b of CIV_BASES) {
     const slots = PEOPLE.filter((s) => s.base === b);
@@ -146,10 +164,22 @@ function updPeople(dt) {
     peopleT = 0.4;
     assignPeople();
   }
+  _pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  _fr.setFromProjectionMatrix(_pv);
   for (const s of PEOPLE) {
     if (s.ped < 0) continue;
     const p = PEDS[s.ped],
       h = s.h;
+    // the slot's pedestrian stays hidden as a block figure even when off screen
+    pedTorso.setMatrixAt(s.ped, HIDDEN);
+    pedHead.setMatrixAt(s.ped, HIDDEN);
+    pedLegL.setMatrixAt(s.ped, HIDDEN);
+    pedLegR.setMatrixAt(s.ped, HIDDEN);
+    _sp.center.set(p.x, 1, p.z);
+    const d = Math.hypot(p.x - camera.position.x, p.z - camera.position.z);
+    const vis = _fr.intersectsSphere(_sp);
+    h.root.visible = vis;
+    if (!vis) continue; // off screen: no animation or skinning work
     const v = p.panic > 0 ? 4.6 : p.v;
     const cs = h.meta.clipSpeed || {};
     const run = p.panic > 0;
@@ -157,17 +187,65 @@ function updPeople(dt) {
     h.mixer.update(dt);
     h.root.position.set(p.x, groundAt(p.x, p.z), p.z);
     h.root.rotation.y = p.yaw;
-    h.setShadow(Math.hypot(p.x - camera.position.x, p.z - camera.position.z) < 35);
-    pedTorso.setMatrixAt(s.ped, HIDDEN);
-    pedHead.setMatrixAt(s.ped, HIDDEN);
-    pedLegL.setMatrixAt(s.ped, HIDDEN);
-    pedLegR.setMatrixAt(s.ped, HIDDEN);
+    h.setShadow(d < 35);
+    h.setLod(d > LOD_NEAR);
   }
 }
+/* ---- keep the crowd where the player is
+   Pedestrians that end up far from the camera are moved to a sidewalk 60-170 m away (preferably behind or beside the
+   camera, where the move cannot be seen), so the streets around the player stay busy wherever they go. */
+let WALK = [],
+  WALK_MID = [],
+  recycleI = 0;
+const RECYCLE_FAR = 380;
+let lastCx = 1e9,
+  lastCz = 1e9;
+function recycle() {
+  if (!WALK.length) return;
+  const cx = camera.position.x,
+    cz = camera.position.z;
+  // first frame or a jump (spawn, respawn, teleport): spread the whole crowd around the new spot at once
+  const all = Math.hypot(cx - lastCx, cz - lastCz) > 250;
+  lastCx = cx;
+  lastCz = cz;
+  const dMin = all ? 8 : 60,
+    dMax = all ? 320 : 170;
+  camera.getWorldDirection(_dir);
+  const fl = Math.hypot(_dir.x, _dir.z) || 1,
+    fx = _dir.x / fl,
+    fz = _dir.z / fl;
+  for (let k = 0; k < (all ? PEDS.length : 40); k++) {
+    recycleI = (recycleI + 1) % PEDS.length;
+    const p = PEDS[recycleI];
+    if (Math.hypot(p.x - cx, p.z - cz) < (all ? 200 : RECYCLE_FAR)) continue;
+    for (let tries = 0; tries < (all ? 30 : 12); tries++) {
+      const j = (Math.random() * WALK.length) | 0,
+        m = WALK_MID[j];
+      const dx = m.x - cx,
+        dz = m.z - cz,
+        d = Math.hypot(dx, dz);
+      if (d < dMin || d > dMax) continue;
+      if (!all && tries < 8 && (dx * fx + dz * fz) / d > 0.5 && d < 140) continue; // in plain view
+      const e = WALK[j];
+      p.e = e.id;
+      p.s = rnd(0, e.len);
+      p.dir = Math.random() < 0.5 ? 1 : -1;
+      p.panic = 0;
+      break;
+    }
+  }
+}
+let recycleT = 0;
+const _dir = new T.Vector3();
 export let lastFight = { x: 0, z: 0, t: -99 };
 export function updPeds(dt, now) {
   if (!pedTorso) return;
   const n = pedTorso.count;
+  recycleT -= dt;
+  if (recycleT <= 0 || Math.hypot(camera.position.x - lastCx, camera.position.z - lastCz) > 250) {
+    recycleT = 0.5;
+    recycle();
+  }
   for (let i = 0; i < n; i++) {
     const p = PEDS[i];
     let e = EDGES[p.e];

@@ -12,6 +12,7 @@ import {
   VILL_P,
   cleanSkin,
   STREET_SET,
+  HAIR_STYLES,
   defaultSkin,
 } from '../characters/skins';
 import { resetBots, spawnPt } from '../combat/ai';
@@ -93,6 +94,7 @@ export function refreshMenu(rebuild) {
   });
   segBuild('segSet', SET_NAMES, 'sk');
   segBuild('segBody', BODIES, 'gd');
+  segBuild('segHair', HAIR_STYLES[S.skin.gd === 1 ? 1 : 0], 'hr');
   segBuild('segHead', HEADS, 'hg');
   segBuild('segCape', CAPES, 'cp');
   segBuild('segBuild', BUILDS, 'bd');
@@ -100,6 +102,7 @@ export function refreshMenu(rebuild) {
   // the Streetwear set has its own hair and photographed skin: these controls only change the armour sets
   const street = S.skin.sk === STREET_SET;
   $('setNote').hidden = !street;
+  $('segHair').hidden = $('hairH').hidden = !street;
   for (const id of ['tones', 'segHead', 'segCape'])
     for (const b of $(id).querySelectorAll('button')) (b as HTMLButtonElement).disabled = street;
   if (rebuild && player) {

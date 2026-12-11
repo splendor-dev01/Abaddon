@@ -256,3 +256,53 @@ use the same two characters as the street slice (`street_male` / `street_female`
 
 ![Wardrobe with the Streetwear set](img/game-wardrobe-streetwear-2026-12-11.jpg)
 ![A Save the World bot in streetwear, Midtown](img/game-bot-streetwear-2026-12-11.jpg)
+
+## 8.12 More human fighters and a crowd of real people
+
+The owner said the skins and people still looked "the old way" and asked for more human 3D characters, better than
+the street slice's.
+
+**What changed:**
+- **Real hair on the fighters.** `street_male` / `street_female` were rebuilt with MakeHuman CC0 hair cards. A new
+  **Hair** row in the wardrobe offers:
+  - male: Short, Afro, Crop;
+  - female: Braids, Ponytail, Long;
+  - Sculpted (the earlier hair) for both.
+
+  Bots pick one of the first three at random.
+- **Cloth that reads as cloth.**
+  - Every clothing colour role gets real-scale woven detail: CC0 Poly Haven jersey, melange, stretch and leather
+    normal and roughness maps, applied triplanar in the bind pose so the weave moves with the body.
+  - The MakeHuman suits and shoes get the jersey and leather normals.
+  - The clothes also have a soft cloth sheen.
+- **Skin.**
+  - The body material is now physically based with a warm sheen.
+  - Procedural pore detail varies the roughness.
+  - MakeHuman hair has a strand sheen.
+- **The crowd is real people.**
+  - Every visible pedestrian is now a skinned MakeHuman civilian in everyday clothes with mocap walk and run, instead
+    of block figures past 70 m.
+  - Pool size by quality: low 24, medium 44, high 64. Range: low 80 m, medium 110 m, high 140 m. People in view are
+    picked first.
+  - Pedestrians far from the player are moved to sidewalks around them, so the streets stay busy wherever they go.
+  - The block figures are kept behind `?boxpeds=1`.
+- **Distance LOD.**
+  - Beyond 28 m every character uses reduced meshes made at load time by meshoptimizer (MIT): body 26,756 → 4,280
+    triangles, clothes to about 16 %, hair to about 40 %, brows and lashes dropped.
+  - Off-screen people are not animated.
+  - Only people within 35 m cast shadows.
+
+**Checks:**
+- Regression tour 12/12, no errors.
+- Low-quality street: 4.33 M triangles, against 4.2 M before.
+- 111 pedestrians within 140 m of the spawn on high.
+
+**Limits:**
+- Still two streetwear outfits; fighters differ by hair, body and team colour only.
+- The faces are MakeHuman's generic heads with no facial animation.
+- In SwiftShader the game runs at about 1 fps, so the frame rate on real GPUs has not been measured here.
+
+![Crowd of skinned people, Midtown](img/game-crowd-people-2026-12-11.jpg)
+![Bots with MakeHuman hair among the crowd](img/game-bots-hair-crowd-2026-12-11.jpg)
+![Wardrobe hair choices](img/game-wardrobe-hair-2026-12-11.jpg)
+![Face close-up](img/game-face-streetwear-2026-12-11.jpg)

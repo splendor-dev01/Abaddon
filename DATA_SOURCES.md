@@ -96,6 +96,24 @@ They use the skins `young_african_male` and `young_african_female`. The latter w
 re-encoded to a 1024 px JPEG in `assets-src/makehuman/system/skins/young_african_female/`. The design follows the
 owner's concept sheet `reference/concepts/abaddon-characters-turnaround.webp` (an AI render, used as reference only).
 
+Their hair is MakeHuman CC0 hair, from the same 1.1 system assets as the civilians. The male has `short02`, `afro01` and
+`short04`; the female has `braid01`, `ponytail01` and `long01`. The wardrobe picks one; the sculpted original-geometry
+hair stays as the fourth choice.
+
+**Fabric detail** (`public/assets/characters/fabric/`) comes from `scripts/data/fetch_fabrics.py`. It takes the
+normal and ARM (AO/roughness/metal) maps at 512 px from the Poly Haven API. The sizes are those Poly Haven gives,
+and the shader tiles the maps at real scale. All are CC0 1.0 (polyhaven.com/license); `fabric.json` lists them.
+
+| Texture | Used on | Real size | Authors (Poly Haven) |
+| --- | --- | --- | --- |
+| `cotton_jersey` | tees, tops, MakeHuman suits | 0.264 m | colormass, Rico Cilliers |
+| `jogging_melange` | joggers, cargo pants | 0.273 m | colormass, Rico Cilliers |
+| `bi_stretch` | jackets, backpacks, gloves | 0.265 m | colormass, Rico Cilliers |
+| `fabric_leather_02` | sneakers, gloves, belts | 0.5 m | Rob Tuytel |
+
+The skin pores are procedural shader noise, not data. The reduced meshes for distant people are made in the
+browser with meshoptimizer 1.3.0 (MIT, Arseny Kapoulkine, npm `meshoptimizer`).
+
 ## Characters (human bodies and animation)
 
 Built by `tools/characters/build_humans.py` (headless Blender, pip package `bpy` 5.3.1) into

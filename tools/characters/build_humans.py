@@ -61,8 +61,9 @@ FEMALE_FACE = dict(brows='eyebrow006', lashes='eyelashes02')
 ASSETS = {
     'player_male':   dict(skin='young_caucasian_male', hair=['short02'], **MALE_FACE),
     'player_female': dict(skin='young_caucasian_female', hair=['ponytail01'], **FEMALE_FACE),
-    'street_male':   dict(skin='young_african_male', **MALE_FACE),     # hair, clothes: outfits.build_street_outfits
-    'street_female': dict(skin='young_african_female', **FEMALE_FACE),
+    # clothes: outfits.build_street_outfits; hair: the sculpted street_hair, or real (textured strand-card) MakeHuman hair
+    'street_male':   dict(skin='young_african_male', hair=['short02', 'afro01', 'short04'], **MALE_FACE),
+    'street_female': dict(skin='young_african_female', hair=['braid01', 'ponytail01', 'long01'], **FEMALE_FACE),
     'civ_male_a':    dict(skin='young_african_male', hair=['afro01', 'short04'], suits=['male_casualsuit01', 'male_casualsuit03', 'male_worksuit01'],
                           shoes=['shoes01', 'shoes02'], **MALE_FACE),
     'civ_male_b':    dict(skin='old_caucasian_male', hair=['short04', 'short02'], suits=['male_elegantsuit01', 'male_casualsuit02', 'male_casualsuit04'],

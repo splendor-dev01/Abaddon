@@ -8,6 +8,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { renderer } from '../core/renderer';
 import { col } from '../core/util';
+import { MeshoptSimplifier } from 'meshoptimizer';
 
 export const ROLE = {
   SKIN: 0,
@@ -47,6 +48,59 @@ export const CAPE_PIECES = [null, 'cape_short', 'cape_long'];
 const CHAR_EXT = import.meta.env.VITE_CHAR_EXT || '.glb';
 
 type Base = { scene: T.Object3D; clips: T.AnimationClip[]; meta: any };
+
+// ---------------------------------------------------------------- fabric detail (CC0 Poly Haven, see fabric.json)
+// Clothes keep their own colours; these give them a woven surface (normal) and uneven sheen (roughness).
+// Index: 0 cotton jersey (tees), 1 jogging melange (joggers, ribbing), 2 bi-stretch (jackets), 3 leather.
+const FABRICS = ['cotton_jersey', 'jogging_melange', 'bi_stretch', 'fabric_leather_02'];
+const FABRIC_M = [0.264, 0.273, 0.265, 0.5]; // real-world tile size, metres
+// fabric per role for the palette-coloured pieces (-1: none). Metallic roles never get one (see setLook).
+const ROLE_FABRIC = [-1, 2, -1, 2, 2, -1, 0, 1, 3, -1, 1];
+/** Per fabric: R,G = normal (OpenGL), B = roughness. Used by the palette material. */
+const FAB_TEX: T.Texture[] = [];
+/** Per fabric: the plain normal map, for the textured MakeHuman garments. */
+const FAB_NORMAL: T.Texture[] = [];
+const fabWhite = new T.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1);
+fabWhite.needsUpdate = true;
+async function loadFabrics() {
+  if (FAB_TEX.length) return;
+  const img = (u: string) =>
+    new Promise<HTMLImageElement>((res, rej) => {
+      const i = new Image();
+      i.onload = () => res(i);
+      i.onerror = rej;
+      i.src = u;
+    });
+  const dir = import.meta.env.BASE_URL + 'assets/characters/fabric/';
+  try {
+    for (let k = 0; k < FABRICS.length; k++) {
+      const [n, arm] = await Promise.all([img(dir + FABRICS[k] + '_n.jpg'), img(dir + FABRICS[k] + '_arm.jpg')]);
+      const c = document.createElement('canvas');
+      c.width = n.width;
+      c.height = n.height;
+      const g = c.getContext('2d', { willReadFrequently: true })!;
+      g.drawImage(arm, 0, 0, c.width, c.height);
+      const a = g.getImageData(0, 0, c.width, c.height);
+      g.drawImage(n, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height);
+      for (let i = 0; i < d.data.length; i += 4) d.data[i + 2] = a.data[i + 1];
+      g.putImageData(d, 0, 0);
+      const t = new T.CanvasTexture(c);
+      t.colorSpace = T.NoColorSpace;
+      t.wrapS = t.wrapT = T.RepeatWrapping;
+      t.anisotropy = 4;
+      FAB_TEX[k] = t;
+      const nt = new T.Texture(n);
+      nt.colorSpace = T.NoColorSpace;
+      nt.wrapS = nt.wrapT = T.RepeatWrapping;
+      nt.needsUpdate = true;
+      FAB_NORMAL[k] = nt;
+    }
+  } catch (e) {
+    console.warn('Fabric detail textures unavailable; clothes stay smooth', e);
+    FAB_TEX.length = FAB_NORMAL.length = 0;
+  }
+}
 const BASES: Record<string, Base> = {};
 let envTex: T.Texture = null;
 
@@ -65,6 +119,8 @@ export async function loadHumans(onProgress?: (k: number) => void, only?: string
       onProgress && onProgress(++done / names.length);
     }),
   );
+  await loadFabrics();
+  await prepareLods();
   // a small neutral studio environment so metal armour has something to reflect (characters only)
   if (!envTex) {
     const pm = new T.PMREMGenerator(renderer);
@@ -91,23 +147,95 @@ export function mhPieces(base: string, prefix: string): string[] {
   return B.meta._names.filter((n: string) => n.startsWith(prefix));
 }
 
+// ---------------------------------------------------------------- distance LOD
+// Reduced versions of every character mesh for people farther than a few tens of metres: the same vertices (so the
+// skinning, UVs and roles still apply) with a simplified triangle list (meshoptimizer, MIT). Eyebrows and eyelashes
+// are dropped at that distance.
+const LOD = new Map<T.BufferGeometry, T.BufferGeometry>();
+let lodReady = false;
+const lodDone = new Set<string>();
+function lodRatio(name: string) {
+  if (name === 'mh_brows' || name === 'mh_lashes') return 0;
+  if (name.startsWith('mh_hair') || name.endsWith('_hair')) return 0.4;
+  return 0.16;
+}
+function makeLod(g: T.BufferGeometry, ratio: number) {
+  const lg = new T.BufferGeometry();
+  for (const [k, a] of Object.entries(g.attributes)) lg.setAttribute(k, a);
+  lg.boundingSphere = g.boundingSphere;
+  if (ratio <= 0 || !g.index) {
+    lg.setIndex(new T.BufferAttribute(new Uint32Array(0), 1));
+    return lg;
+  }
+  const idx = new Uint32Array(g.index.array);
+  const pa = g.attributes.position as T.BufferAttribute;
+  const pos = new Float32Array(pa.count * 3);
+  for (let i = 0; i < pa.count; i++) {
+    pos[i * 3] = pa.getX(i);
+    pos[i * 3 + 1] = pa.getY(i);
+    pos[i * 3 + 2] = pa.getZ(i);
+  }
+  const target = Math.max(3, Math.floor((idx.length * ratio) / 3) * 3);
+  const [out] = MeshoptSimplifier.simplify(idx, pos, 3, target, 0.02, ['ErrorAbsolute']);
+  lg.setIndex(new T.BufferAttribute(out, 1));
+  return lg;
+}
+/** Build the reduced meshes of every loaded body (once, after loadHumans). */
+export async function prepareLods() {
+  try {
+    await MeshoptSimplifier.ready;
+    for (const [n, B] of Object.entries(BASES)) {
+      if (lodDone.has(n)) continue;
+      lodDone.add(n);
+      B.scene.traverse((o: any) => {
+        if (o.isMesh && !LOD.has(o.geometry)) LOD.set(o.geometry, makeLod(o.geometry, lodRatio(o.name)));
+      });
+    }
+    lodReady = true;
+  } catch (e) {
+    console.warn('Character LOD unavailable; every person is drawn in full', e);
+  }
+}
+
 // ---------------------------------------------------------------- palette material
 function paletteMaterial(body: boolean, map: T.Texture = null) {
-  const m = new T.MeshStandardMaterial({
-    map,
-    color: 0xffffff,
-    roughness: 0.6,
-    metalness: 0,
-    envMap: envTex,
-    envMapIntensity: 0.55 * envScale,
-  });
-  const u = {
+  // skin gets a soft, warm sheen at grazing angles: light scattered under the skin, which keeps faces from looking
+  // like painted plastic. Clothes and armour use the standard model.
+  const m = body
+    ? new T.MeshPhysicalMaterial({
+        map,
+        color: 0xffffff,
+        roughness: 0.6,
+        metalness: 0,
+        envMap: envTex,
+        envMapIntensity: 0.55 * envScale,
+        sheen: 1,
+        sheenRoughness: 0.45,
+        sheenColor: new T.Color(0.32, 0.1, 0.06),
+        specularIntensity: 0.6,
+      })
+    : new T.MeshStandardMaterial({
+        map,
+        color: 0xffffff,
+        roughness: 0.6,
+        metalness: 0,
+        envMap: envTex,
+        envMapIntensity: 0.55 * envScale,
+      });
+  const fab = FAB_TEX.length === 4;
+  const u: any = {
     uPal: { value: Array.from({ length: NROLE }, () => new T.Color(0.5, 0.5, 0.5)) },
     uRM: { value: Array.from({ length: NROLE }, () => new T.Vector2(0.6, 0)) },
     uEmis: { value: new Array(NROLE).fill(0) },
     uRegRole: { value: new Array(REGION.length).fill(0) },
     uHide: { value: 0 },
     uSkinTint: { value: new T.Vector3(1, 1, 1) },
+    uFab: { value: new Array(NROLE).fill(-1) },
+    uFabS: { value: FABRIC_M.map((v) => 1 / v) },
+    tFab0: { value: FAB_TEX[0] || fabWhite },
+    tFab1: { value: FAB_TEX[1] || fabWhite },
+    tFab2: { value: FAB_TEX[2] || fabWhite },
+    tFab3: { value: FAB_TEX[3] || fabWhite },
   };
   m.userData.u = u;
   m.onBeforeCompile = (sh) => {
@@ -119,8 +247,9 @@ function paletteMaterial(body: boolean, map: T.Texture = null) {
         ${
           body
             ? `attribute float _region; attribute float _cover; uniform float uRegRole[${REGION.length}]; uniform int uHide;
-        uniform vec3 uPal[${NROLE}]; uniform vec2 uRM[${NROLE}]; varying vec3 vBodyCol; varying vec2 vBodyRM; varying float vSkinW;`
-            : 'attribute float _role;'
+        uniform vec3 uPal[${NROLE}]; uniform vec2 uRM[${NROLE}]; varying vec3 vBodyCol; varying vec2 vBodyRM; varying float vSkinW;
+        varying vec2 vSkinUv;`
+            : 'attribute float _role; varying vec3 vRest; varying vec3 vRestN;'
         }
         flat varying float vRole;`,
       )
@@ -133,8 +262,11 @@ function paletteMaterial(body: boolean, map: T.Texture = null) {
         vRole = (int(_cover + 0.5) & uHide) != 0 ? -1.0 : bodyRole;
         // colour is interpolated (not flat) so region borders blend instead of showing a sawtooth of triangles
         vBodyCol = uPal[int(max(bodyRole, 0.0) + 0.5)]; vBodyRM = uRM[int(max(bodyRole, 0.0) + 0.5)];
-        vSkinW = bodyRole < 0.5 ? 1.0 : 0.0; // bare skin shows the skin texture`
-            : 'vRole = _role;'
+        vSkinW = bodyRole < 0.5 ? 1.0 : 0.0; // bare skin shows the skin texture
+        vSkinUv = uv;`
+            : `vRole = _role;
+        // bind-pose position and normal: fabric detail is projected from them, so it moves with the body
+        vRest = position; vRestN = normal;`
         }`,
       );
     sh.fragmentShader = sh.fragmentShader
@@ -143,7 +275,34 @@ function paletteMaterial(body: boolean, map: T.Texture = null) {
         `#include <common>
         uniform vec3 uPal[${NROLE}]; uniform vec2 uRM[${NROLE}]; uniform float uEmis[${NROLE}];
         flat varying float vRole;
-        ${body ? 'varying vec3 vBodyCol; varying vec2 vBodyRM; varying float vSkinW; uniform vec3 uSkinTint;' : ''}`,
+        ${
+          body
+            ? 'varying vec3 vBodyCol; varying vec2 vBodyRM; varying float vSkinW; uniform vec3 uSkinTint; varying vec2 vSkinUv;'
+            : `varying vec3 vRest; varying vec3 vRestN; uniform float uFab[${NROLE}]; uniform float uFabS[4];
+        uniform sampler2D tFab0, tFab1, tFab2, tFab3;
+        vec3 fabSample(int f, vec2 uv) {
+          if (f == 0) return texture2D(tFab0, uv).rgb;
+          if (f == 1) return texture2D(tFab1, uv).rgb;
+          if (f == 2) return texture2D(tFab2, uv).rgb;
+          return texture2D(tFab3, uv).rgb;
+        }`
+        }
+        // tangent frame from screen-space derivatives (no tangent attribute needed)
+        mat3 abCotangent(vec3 N, vec3 p, vec2 uv) {
+          vec3 dp1 = dFdx(p), dp2 = dFdy(p);
+          vec2 duv1 = dFdx(uv), duv2 = dFdy(uv);
+          vec3 dp2perp = cross(dp2, N), dp1perp = cross(N, dp1);
+          vec3 Tg = dp2perp * duv1.x + dp1perp * duv2.x;
+          vec3 Bg = dp2perp * duv1.y + dp1perp * duv2.y;
+          float inv = inversesqrt(max(max(dot(Tg, Tg), dot(Bg, Bg)), 1e-12));
+          return mat3(Tg * inv, Bg * inv, N);
+        }
+        float abHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float abNoise(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(abHash(i), abHash(i + vec2(1, 0)), f.x), mix(abHash(i + vec2(0, 1)), abHash(i + vec2(1, 1)), f.x), f.y);
+        }`,
       )
       .replace(
         '#include <color_fragment>',
@@ -154,18 +313,51 @@ function paletteMaterial(body: boolean, map: T.Texture = null) {
       )
       .replace(
         '#include <roughnessmap_fragment>',
-        `#include <roughnessmap_fragment>\n roughnessFactor = ${body ? 'vBodyRM.x' : 'uRM[rIdx].x'};`,
+        `#include <roughnessmap_fragment>
+ roughnessFactor = ${body ? 'vBodyRM.x' : 'uRM[rIdx].x'};`,
       )
       .replace(
         '#include <metalnessmap_fragment>',
-        `#include <metalnessmap_fragment>\n metalnessFactor = ${body ? 'vBodyRM.y' : 'uRM[rIdx].y'};`,
+        `#include <metalnessmap_fragment>
+ metalnessFactor = ${body ? 'vBodyRM.y' : 'uRM[rIdx].y'};`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        ${
+          body
+            ? `if (vSkinW > 0.5) {
+          // skin: fine pores and creases, and an uneven oiliness (forehead and nose shine, cheeks less)
+          vec2 su = vSkinUv * 900.0;
+          float h0 = abNoise(su), hx = abNoise(su + vec2(0.35, 0.0)), hy = abNoise(su + vec2(0.0, 0.35));
+          vec3 pn = normalize(vec3((h0 - hx) * 0.35, (h0 - hy) * 0.35, 1.0));
+          normal = normalize(abCotangent(normal, -vViewPosition, vSkinUv) * pn);
+          roughnessFactor = clamp(roughnessFactor * (0.82 + 0.3 * abNoise(vSkinUv * 40.0)), 0.3, 1.0);
+        }`
+            : `${fab ? '' : '//'}int fIdx = int(uFab[rIdx] + 0.5);
+        ${fab ? '' : '//'}if (uFab[rIdx] > -0.5) {
+        ${fab ? '' : '//'}  float sc = uFabS[fIdx];
+        ${fab ? '' : '//'}  vec3 w = pow(abs(normalize(vRestN)), vec3(4.0)); w /= (w.x + w.y + w.z);
+        ${fab ? '' : '//'}  vec2 ux = vRest.zy * sc, uy = vRest.xz * sc, uz = vRest.xy * sc;
+        ${fab ? '' : '//'}  vec3 sx = fabSample(fIdx, ux), sy = fabSample(fIdx, uy), sz = fabSample(fIdx, uz);
+        ${fab ? '' : '//'}  vec3 p = -vViewPosition;
+        ${fab ? '' : '//'}  vec3 nx = abCotangent(normal, p, ux) * normalize(vec3((sx.xy * 2.0 - 1.0) * 0.9, 1.0));
+        ${fab ? '' : '//'}  vec3 ny = abCotangent(normal, p, uy) * normalize(vec3((sy.xy * 2.0 - 1.0) * 0.9, 1.0));
+        ${fab ? '' : '//'}  vec3 nz = abCotangent(normal, p, uz) * normalize(vec3((sz.xy * 2.0 - 1.0) * 0.9, 1.0));
+        ${fab ? '' : '//'}  normal = normalize(nx * w.x + ny * w.y + nz * w.z);
+        ${fab ? '' : '//'}  float rr = sx.z * w.x + sy.z * w.y + sz.z * w.z;
+        ${fab ? '' : '//'}  roughnessFactor = clamp(roughnessFactor * (0.7 + 0.6 * rr), 0.2, 1.0);
+        ${fab ? '' : '//'}  diffuseColor.rgb *= 0.9 + 0.2 * rr; // weave shading
+        ${fab ? '' : '//'}}`
+        }`,
       )
       .replace(
         '#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>\n ${body ? '' : 'totalEmissiveRadiance += uPal[rIdx] * uEmis[rIdx];'}`,
+        `#include <emissivemap_fragment>
+ ${body ? '' : 'totalEmissiveRadiance += uPal[rIdx] * uEmis[rIdx];'}`,
       );
   };
-  m.customProgramCacheKey = () => (body ? 'abaddon-body' : 'abaddon-piece');
+  m.customProgramCacheKey = () => (body ? 'abaddon-body2' : 'abaddon-piece2' + (fab ? 'f' : ''));
   return m;
 }
 
@@ -232,6 +424,17 @@ export class Human {
         if (isMH(o.name)) {
           const src = o.material as T.MeshStandardMaterial;
           const m = new T.MeshStandardMaterial({ map: src.map, roughness: 0.85, metalness: 0, envMap: envTex, envMapIntensity: 0.35 * envScale });
+          // textured MakeHuman garments: woven detail from the fabric normal maps (their UVs span the garment)
+          if ((o.name.startsWith('mh_suit') || o.name.startsWith('mh_shoes')) && FAB_NORMAL.length) {
+            m.normalMap = FAB_NORMAL[o.name.startsWith('mh_shoes') ? 3 : 0];
+            m.normalScale.set(0.7, 0.7);
+            // a separate texture object per repeat would be needed for other repeats; one shared setting is enough
+            m.normalMap.repeat.set(8, 8);
+          }
+          if (o.name.startsWith('mh_hair')) {
+            m.roughness = 0.5; // hair has a sheen along the strands
+            m.envMapIntensity = 0.5 * envScale;
+          }
           if (ALPHA_MH(o.name)) {
             // strands are alpha-cut cards: no sorting needed, both faces drawn
             m.alphaTest = 0.4;
@@ -293,7 +496,20 @@ export class Human {
         pu.uRM.value[i].set(v[0], v[1]);
         bu.uRM.value[i].set(v[0], v[1]);
       }
+    // fabric detail on fabric roles; metallic roles (armour plates, buckles) stay smooth
+    for (let i = 0; i < NROLE; i++) pu.uFab.value[i] = pu.uRM.value[i].y < 0.3 ? ROLE_FABRIC[i] : -1;
     if (look.scale) this.model.scale.set(...look.scale);
+  }
+  lod = false;
+  /** Distance LOD: the reduced meshes (prepareLods) for people far from the camera. */
+  setLod(on: boolean) {
+    if (on === this.lod || !lodReady) return;
+    this.lod = on;
+    this.model.traverse((o: any) => {
+      if (!o.isMesh) return;
+      if (!o.userData.g0) o.userData.g0 = o.geometry;
+      o.geometry = on ? LOD.get(o.userData.g0) || o.userData.g0 : o.userData.g0;
+    });
   }
   shadow = true;
   /** Distance LOD: far characters skip the shadow pass (their shadow is a few pixels). */
