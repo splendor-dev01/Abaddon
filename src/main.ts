@@ -58,6 +58,7 @@ import { S, player, setPlayer } from './core/state';
 import { $, HERO, VILL, clamp, fail, lerp, nextFrame } from './core/util';
 import { resize } from './core/viewport';
 import { PEDS, initPeds, updPeds } from './crowds/peds';
+import { CW, initCityWar, updCityWar } from './conflict/citywar';
 import { BW, TS } from './data/nyc';
 import { ENV, QUAL, sky, stars, updEnv, updRain } from './environment/env';
 import { initLook, renderCity } from './environment/look';
@@ -190,6 +191,7 @@ async function boot() {
   player.active = false;
   player.max = 140;
   resetBots('h', 8, 8);
+  initCityWar();
   buildGlobe();
   setProg(1, 'Ready');
   camera.position.set(TS.x - BW.x * 200, 140, TS.z - BW.z * 200);
@@ -254,6 +256,7 @@ function update(dt) {
     updFighter(f, frozen && f === player ? 0 : sdt);
   }
   separate();
+  updCityWar(sdt);
   updTraffic(sdt);
   updPeds(sdt, S.time);
   updParticles(sdt);
@@ -278,7 +281,7 @@ function update(dt) {
       const w = clamp(f.hp / f.max, 0, 1);
       f.bar.userData.fill.scale.x = Math.max(0.001, w);
       f.bar.userData.fill.position.x = -(1 - w) * 0.5;
-      f.bar.userData.fill.material.color.set(f.side === 'h' ? HERO : VILL);
+      f.bar.userData.fill.material.color.set(f.side === 'h' ? HERO : f.side === 'v' ? VILL : f.side === 'p' ? '#cfe0ff' : '#9aa3ad');
     }
     if (f.tag) {
       f.tag.visible = f.active && f.dead <= 0 && f.type === 'remote';
@@ -287,10 +290,12 @@ function update(dt) {
   }
   if (S.mode === 'play') netTick(dt);
   updCamera(dt);
-  const fx = S.mode === 'flyover' ? { x: camera.position.x, z: camera.position.z } : player;
+  // in prison the city keeps streaming around the spot where the player was taken
+  const fx = S.mode === 'flyover' ? { x: camera.position.x, z: camera.position.z } : player.inPrison ? CW.cityPos : player;
   updEnv(dt, player);
   updDistrict(fx.x, fx.z, S.time, ENV.rain, (scene.fog as T.Fog).color);
-  streamTiles(dt, (fx.x + camera.position.x) / 2, (fx.z + camera.position.z) / 2, S.mode === 'flyover' ? 14 : 7);
+  const inPr = player && player.inPrison && S.mode !== 'flyover';
+  streamTiles(dt, inPr ? fx.x : (fx.x + camera.position.x) / 2, inPr ? fx.z : (fx.z + camera.position.z) / 2, S.mode === 'flyover' ? 14 : 7);
   sky.position.copy(camera.position);
   stars.position.copy(camera.position);
   {
@@ -333,6 +338,7 @@ window.__fl = {
   },
   enterCity,
   refreshMenu,
+  CW,
   camera,
   scene,
   renderer,

@@ -100,7 +100,7 @@ export const PRISON = {
   backdoor: { x: -16.5, z: 0 },
   exit: { x: -26, z: 0 }, // end of the back corridor
   tunnel: { x: 12.5, z: -28 },
-  tunnelExit: { x: 12.5, z: -32 },
+  tunnelExit: { x: 12.5, z: -28 }, // crawling into the opened drain
   distract: { x: -8, z: -14 }, // a weight bench: starting a fight there pulls the guards over
   tools: [
     { x: 13.5, z: 3.5 },
@@ -436,11 +436,9 @@ export class Authority {
       // inside the prison, local coordinates; the walls are the bounds
       const dt = Math.max(0.05, s.now - p.pt);
       const back = { ok: false, why: 'rejected', a: { x: p.px, z: p.pz } };
-      if (x < -27 || x > 16 || z < -33 || z > 10.5 || dist(x, z, p.px, p.pz) > CFG.maxSpeed * dt + 2) return back;
+      if (x < -27 || x > 15.6 || z < -29.6 || z > 10.5 || dist(x, z, p.px, p.pz) > CFG.maxSpeed * dt + 2) return back;
       // the back corridor (west of the office door) is only open after a successful bribe
       if (x < -15.5 && (s.now >= p.backdoorUntil || Math.abs(z) > 1.8)) return { ...back, why: 'The back door is locked.' };
-      // the drain only leads out while the tunnel is open
-      if (z < -30.5 && (!(s.prison.tunnelOpenUntil > s.now) || Math.abs(x - PRISON.tunnel.x) > 1.8)) return back;
       p.px = x;
       p.pz = z;
       p.pt = s.now;

@@ -17,6 +17,11 @@ import { EDGES, NODES, edgePoint } from '../world/streets';
    from a small pool, so the street up close is populated by ordinary-looking humans. */
 export const PEDS = [];
 /**
+ * Danger the crowd reacts to (City War incidents and gunfire): people inside the radius react, each in their own way:
+ * most run from it, some duck into the nearest building until it is over, some stop at a distance and watch.
+ */
+export const DANGER: { x: number; z: number; r: number; until: number }[] = [];
+/**
  * The block figures are the prototype's far crowd. With the realistic bodies loaded every visible pedestrian is now a
  * skinned person, so the block figures are hidden; `?boxpeds=1` brings them back for comparison (nothing removed).
  */
@@ -84,6 +89,12 @@ export function initPeds() {
       v: 1.1 + Math.random() * 0.6,
       ph: Math.random() * TAU,
       panic: 0,
+      // 0 run, 1 hide in a building, 2 stop and watch from a distance
+      react: Math.random() < 0.6 ? 0 : Math.random() < 0.55 ? 1 : 2,
+      fx: 0,
+      fz: 0,
+      hid: 0,
+      cv: 0,
       x: 0,
       z: 0,
       yaw: 0,
@@ -180,10 +191,14 @@ function updPeople(dt) {
     const vis = _fr.intersectsSphere(_sp);
     h.root.visible = vis;
     if (!vis) continue; // off screen: no animation or skinning work
-    const v = p.panic > 0 ? 4.6 : p.v;
+    const v = p.cv;
     const cs = h.meta.clipSpeed || {};
-    const run = p.panic > 0;
-    h.blend(run ? { run: 1 } : { walk: 1 }, { walk: v / (cs.walk || 1.6), run: v / (cs.run || 3.5) });
+    const run = v > 3;
+    if (p.hid) {
+      h.root.visible = false;
+      continue;
+    }
+    h.blend(v < 0.1 ? { idle: 1 } : run ? { run: 1 } : { walk: 1 }, { walk: v / (cs.walk || 1.6), run: v / (cs.run || 3.5) });
     h.mixer.update(dt);
     h.root.position.set(p.x, groundAt(p.x, p.z), p.z);
     h.root.rotation.y = p.yaw;
@@ -249,16 +264,43 @@ export function updPeds(dt, now) {
   for (let i = 0; i < n; i++) {
     const p = PEDS[i];
     let e = EDGES[p.e];
-    if (now - lastFight.t < 2 && Math.hypot(p.x - lastFight.x, p.z - lastFight.z) < 22) p.panic = 3;
+    if (now - lastFight.t < 2 && Math.hypot(p.x - lastFight.x, p.z - lastFight.z) < 22) {
+      if (p.panic <= 0) p.panic = 3;
+      p.fx = lastFight.x;
+      p.fz = lastFight.z;
+    }
+    for (const d of DANGER)
+      if (d.until > now && Math.abs(p.x - d.x) < d.r && Math.abs(p.z - d.z) < d.r && Math.hypot(p.x - d.x, p.z - d.z) < d.r) {
+        if (p.panic <= 0) p.panic = 3;
+        else p.panic = Math.max(p.panic, 1.5);
+        p.fx = d.x;
+        p.fz = d.z;
+      }
+    const threatD = Math.hypot(p.x - p.fx, p.z - p.fz);
     if (p.panic > 0) {
       p.panic -= dt;
       if (p.panic > 2.9) {
         const fx = Math.sin(p.yaw),
           fz = Math.cos(p.yaw);
-        if ((lastFight.x - p.x) * fx + (lastFight.z - p.z) * fz > 0) p.dir *= -1;
+        if ((p.fx - p.x) * fx + (p.fz - p.z) * fz > 0) p.dir *= -1;
+      }
+      // hiding: step off toward the buildings and stay inside while it lasts
+      if (p.react === 1) {
+        p.off = Math.min(6.5, p.off + dt * 2);
+        if (p.off >= 6.4) p.hid = 1;
+      }
+    } else if (p.hid) {
+      // it is over: come back out after a moment
+      p.hid += dt;
+      if (p.hid > 4 + (i % 7)) {
+        p.hid = 0;
+        p.off = 2.1 + (i % 5) * 0.35;
       }
     }
-    const v = p.panic > 0 ? 4.6 : p.v;
+    const watching = p.panic > 0 && p.react === 2 && threatD > 32;
+    const v = p.hid ? 0 : watching ? 0 : p.panic > 0 ? (p.react === 1 ? 2.6 : 4.6) : p.v;
+    p.cv = v;
+    if (watching) p.yaw = Math.atan2(p.fx - p.x, p.fz - p.z);
     p.s += v * dt;
     if (p.s >= e.len) {
       const nodeI = p.dir > 0 ? e.b : e.a,
@@ -281,7 +323,7 @@ export function updPeds(dt, now) {
     const o = (e.w / 2 + p.off) * p.side;
     p.x = _ep.x + -_ep.tz * o;
     p.z = _ep.z + _ep.tx * o;
-    p.yaw = Math.atan2(tx, tz);
+    if (!watching) p.yaw = Math.atan2(tx, tz);
     p.ph += dt * v * 3.2;
     const bob = Math.abs(Math.sin(p.ph)) * 0.05 + groundAt(p.x, p.z),
       sw = Math.sin(p.ph) * 0.55 * (v / 1.4);

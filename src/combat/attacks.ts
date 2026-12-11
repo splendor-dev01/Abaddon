@@ -31,8 +31,19 @@ export function startAttack(f, k, visualOnly?) {
   }
   f.seq++;
 }
+/** City War hooks (set by src/conflict/citywar.ts): hits between registered fighters go to the authority. */
+export const CW_HOOK = {
+  on: () => false,
+  hit: null as null | ((att, tg, dmg: number) => boolean),
+  slide: null as null | ((f, dx: number, dz: number) => boolean),
+};
 export function hostile(a, b) {
-  return b !== a && b.active && b.dead <= 0 && b.side !== a.side && b.type !== 'civ';
+  if (b === a || !b.active || b.dead > 0 || b.type === 'civ') return false;
+  // police fight only the Destroyers; prison guards fight no one
+  if (a.side === 'g' || b.side === 'g') return false;
+  if (b.side === 'p') return a.side === 'v';
+  if (a.side === 'p') return b.side === 'v';
+  return b.side !== a.side;
 }
 export function resolveAttack(f) {
   const a = f.atk,
@@ -75,7 +86,9 @@ export function hit(att, tg, dmg, kx, kz, kn, strong) {
     return;
   }
   const mine = att.type === 'player' || tg.type === 'player';
-  if (tg.type === 'remote') {
+  const cw = !!(CW_HOOK.hit && CW_HOOK.on() && att.cw && tg.cw);
+  if (cw && !CW_HOOK.hit(att, tg, dmg)) return;
+  if (tg.type === 'remote' && !cw) {
     netHit(tg, dmg, kx, kz);
     tg.hurt = 0.25;
     tg.kbx = kx * kn;
@@ -107,7 +120,8 @@ export function hit(att, tg, dmg, kx, kz, kn, strong) {
   }
   if (tg.hp <= 0) {
     tg.hp = 0;
-    kill(att, tg);
+    // in City War the authority decides who is down (and announces it)
+    if (!cw) kill(att, tg);
   }
 }
 export function kill(att, tg) {
@@ -126,6 +140,7 @@ export function kill(att, tg) {
 }
 
 export function slide(f, dx, dz) {
+  if (CW_HOOK.slide && CW_HOOK.slide(f, dx, dz)) return;
   const ox = f.x,
     oz = f.z;
   f.x += dx;

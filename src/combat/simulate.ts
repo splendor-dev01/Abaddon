@@ -6,7 +6,7 @@ import { FIGHTERS } from './fighters';
 import { playerInput } from './player';
 /* per-fighter update */
 export function updFighter(f, dt) {
-  if (f.type === 'remote') {
+  if (f.type === 'remote' || f.type === 'npc') {
     f.x += (f.tx - f.x) * Math.min(1, dt * 10);
     f.z += (f.tz - f.z) * Math.min(1, dt * 10);
     f.y += (f.ty - f.y) * Math.min(1, dt * 10);

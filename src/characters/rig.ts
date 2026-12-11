@@ -94,7 +94,7 @@ export function makeRig(sk, side = 'h') {
     new T.MeshBasicMaterial({ map: emblemTex(sk.em, sk.gl), transparent: true, toneMapped: false, depthWrite: false }),
   );
   const eb = human.bones.Emblem;
-  if (eb) {
+  if (eb && side !== 'p' && side !== 'g') {
     // the Emblem bone points out of the chest (its +Y); turn the plane to face along it, upright
     em.rotation.set(-Math.PI / 2, 0, Math.PI);
     em.position.set(0, 0.012, 0);

@@ -56,7 +56,7 @@ export function updHud(dt) {
   }
   $('nH').textContent = nH;
   $('nV').textContent = nV;
-  if (S.mode === 'play' && S.roundEnd <= 0) {
+  if (S.mode === 'play' && S.roundEnd <= 0 && !S.cw) {
     S.ctl = clamp(S.ctl + (nH - nV) * dt * 2.4, -100, 100);
     if (S.ctl >= 100) endRound('h');
     else if (S.ctl <= -100) endRound('v');
@@ -64,13 +64,14 @@ export function updHud(dt) {
   shownX += (((S.ctl + 100) / 200) * 1000 - shownX) * Math.min(1, dt * 5);
   drawFault(shownX);
   const mine = S.side;
-  $('objective').textContent =
+  // City War writes its own objective and status lines (src/conflict/cwui.ts)
+  if (!S.cw) $('objective').textContent =
     S.roundEnd > 0
       ? ''
       : mine === 'h'
         ? 'Hold Times Square. Push the line toward Team Save the World.'
         : 'Take Times Square. Push the line toward Team Destroy the World.';
-  $('roundInfo').textContent = 'Round ' + S.round + ' · Save ' + S.tallyH + ' – ' + S.tallyV + ' Destroy';
+  if (!S.cw) $('roundInfo').textContent = 'Round ' + S.round + ' · Save ' + S.tallyH + ' – ' + S.tallyV + ' Destroy';
   if (player) {
     $('hpBar').style.width = (player.hp / player.max) * 100 + '%';
     $('hpBar').style.background =

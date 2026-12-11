@@ -18,6 +18,8 @@ export const S = {
   shake: 0,
   time: 0,
   name: '',
+  /** City War is running (the authority owns health, downs and control). */
+  cw: false,
   skin: defaultSkin('h'),
   camOverride: null as null | { p: any; t: any },
 };

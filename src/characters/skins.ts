@@ -87,6 +87,7 @@ const mix = (a: string, b: string, t: number) => {
 
 /** Combatant look: skin set + headgear + cape over a full-body suit, in the faction's palette. */
 export function fighterLook(sk, side): Look {
+  if (side === 'p' || side === 'g') return uniformLook(sk, side);
   const set = SETS[sk.sk] || SETS[0];
   if (set.id === 'street') return streetFighterLook(sk, side);
   const base = sk.gd === 1 ? 'player_female' : 'player_male';
@@ -145,6 +146,25 @@ function streetFighterLook(sk, side): Look {
     [1, 1, 1],
     [1.07, 1.02, 1.08],
   ][sk.bd] as [number, number, number];
+  return L;
+}
+
+/** City War NPCs in uniform: police (navy, light-blue shirt, gold trim) and prison guards (charcoal and khaki). */
+function uniformLook(sk, side): Look {
+  const L = streetLook(sk.gd === 1);
+  const hair = HAIR_PIECES[sk.gd === 1 ? 1 : 0][sk.hr | 0] || 'street_hair';
+  L.pieces = L.pieces.map((p) => (p === 'street_hair' ? hair : p));
+  const cop = side === 'p';
+  L.colors = {
+    ...L.colors,
+    SUIT: cop ? '#1a2440' : '#2c3036',
+    ACCENT: cop ? '#c9a54a' : '#7d858f',
+    GLOW: cop ? '#c9a54a' : '#7d858f',
+    TRIM: cop ? '#1a2440' : '#2c3036',
+    CLOTH: cop ? '#a9bedc' : '#b8b09c',
+    CLOTH2: cop ? '#141b2e' : '#2c3036',
+    LEATHER: '#0d0d0f',
+  };
   return L;
 }
 

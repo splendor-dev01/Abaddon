@@ -5,6 +5,11 @@ import { STAGE, navTo } from '../navigation/nav';
 import { NODES } from '../world/streets';
 import { hostile, startAttack } from './attacks';
 import { FIGHTERS, NAMES_A, NAMES_B, botSkin, mkFighter, removeFighter } from './fighters';
+/** City War hooks (set by src/conflict/citywar.ts): objectives for bots, and prison life. */
+export const BOT_HOOK = {
+  goal: null as null | ((f) => null | { x: number; z: number; engage: number; stand?: boolean }),
+  prison: null as null | ((f, dt: number) => void),
+};
 export function spawnPt(side, near) {
   const l = STAGE[side];
   const n = NODES[pick(l)];
@@ -46,11 +51,14 @@ export function turn(f, ty, dt, rate?) {
 }
 
 export function botAI(f, dt) {
+  if (f.inPrison && BOT_HOOK.prison) return BOT_HOOK.prison(f, dt);
+  if (f.arrestCd > 0) f.arrestCd -= dt;
+  const cwg = BOT_HOOK.goal ? BOT_HOOK.goal(f) : null;
   f.think -= dt;
   if (f.think <= 0) {
     f.think = 0.25 + Math.random() * 0.25;
     let best = null,
-      bd = 34;
+      bd = cwg ? cwg.engage : 34;
     for (const g of FIGHTERS) {
       if (!hostile(f, g)) continue;
       const d = Math.hypot(g.x - f.x, g.z - f.z);
@@ -104,6 +112,16 @@ export function botAI(f, dt) {
     } else {
       f.vx *= Math.pow(0.01, dt);
       f.vz *= Math.pow(0.01, dt);
+    }
+  } else if (cwg) {
+    // City War objective: go there (and stay, when the job is to stand at a storefront)
+    const d = Math.hypot(cwg.x - f.x, cwg.z - f.z);
+    if (d < (cwg.stand ? 1.2 : 0.8)) {
+      f.vx *= Math.pow(0.02, dt);
+      f.vz *= Math.pow(0.02, dt);
+    } else {
+      const w = navTo(f, cwg.x, cwg.z, dt);
+      steerTo(f, w[0], w[1], d > 12 ? 6.2 : 4.2, dt);
     }
   } else {
     if (!f.goal || Math.hypot(f.goal.x - f.x, f.goal.z - f.z) < 4) {

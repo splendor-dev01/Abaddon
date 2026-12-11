@@ -7,6 +7,11 @@ import { forNear } from '../world/collision';
 import { RG, ROADS, rgrid } from '../world/streets';
 import { ctlColor, mctx } from './hud';
 /* minimap (real streets and footprints around you) */
+/** Extra map layers (City War): drawn in world space, then in screen space for markers off the edge. */
+export const MINI_HOOK = {
+  world: null as null | ((ctx: CanvasRenderingContext2D) => void),
+  screen: null as null | ((ctx: CanvasRenderingContext2D, px: number, pz: number, rot: number, sc: number, cx: number) => void),
+};
 export function drawMini() {
   const W = 280,
     cx = 140,
@@ -69,12 +74,15 @@ export function drawMini() {
   mctx.fill();
   for (const f of FIGHTERS) {
     if (!f.active || f.dead > 0 || f === player) continue;
-    mctx.fillStyle = f.side === 'h' ? HERO : VILL;
+    if (f.side === 'g' || f.inPrison) continue;
+    mctx.fillStyle = f.side === 'h' ? HERO : f.side === 'p' ? '#cfe0ff' : VILL;
     mctx.beginPath();
     mctx.arc(f.x, f.z, f.type === 'remote' ? 6 : 4, 0, TAU);
     mctx.fill();
   }
+  if (MINI_HOOK.world) MINI_HOOK.world(mctx);
   mctx.restore();
+  if (MINI_HOOK.screen) MINI_HOOK.screen(mctx, px, pz, rot, sc, cx);
   mctx.save();
   mctx.translate(cx, cx);
   mctx.rotate(rot + Math.atan2(Math.cos(player.yaw), Math.sin(player.yaw)) + Math.PI / 2);
