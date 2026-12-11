@@ -19,7 +19,7 @@ current modules.
 | Entries | `index.html` (game), `street.html` (W 125th St vertical slice) |
 | Render features | AgX tone mapping, PCF shadows, PMREM env from RGBE HDRI, planar reflection + blur mips, baked light pools, FogExp2 |
 | Languages | TypeScript (≈9,900 LOC in `src/`), Python (data + character pipelines), GLSL via onBeforeCompile chunks |
-| Data | `public/data/nyc-midtown.json` (rebuilt from NYC Open Data + TIGER 2024), `public/data/w125.json` (scanned street slice) |
+| Data | `public/data/nyc-midtown.json` (rebuilt from NYC Open Data + TIGER 2024), `public/data/w125.json` (street slice built from NYC Open Data planimetrics, footprints, trees and hydrants + TIGER; not a scan) |
 | Characters | 10 GLBs (2 player bodies, 6 civilians, 2 street pair) ≈37 MB, MakeHuman CC0 + MPFB rig + CMU mocap clips |
 | Textures | Poly Haven CC0 sets (facade/road/ground 512 px, ARM-packed), HDRI (RGBE-in-PNG), procedural canvas atlases for signs |
 

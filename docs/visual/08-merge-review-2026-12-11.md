@@ -1,0 +1,76 @@
+# 8. Review of the merged state, December 11, 2026
+
+PRs #3, #4 and #5 (other sessions) were merged into `main` while this session was finishing its own set of the same
+directive deliverables. This note records what was checked on the merged `main`, the one fix made, and the decisions
+left to the owner. The second session's documents (the same nine deliverables, numbered differently) are on the
+branch `claude/visual-docs-w125`. They are not merged, so that `main` does not carry two competing copies.
+
+## 8.1 Checks on merged `main` (headless Chromium, SwiftShader, 1280×720)
+
+| Check | Result |
+|---|---|
+| `npx tsc --noEmit` | Passes |
+| Game regression tour (`node scripts/screenshots.mjs`) | **Failed** at the first click: the HUD added to `index.html` in PR #4 sat on top of the intro's "Skip intro" button ("`<b>Settings</b>` … intercepts pointer events"). After the fix below: all 12 shots, no page errors, the same 5 driver warnings as before |
+| `street.html` load | 2.4 s to the first frame, no page errors |
+| Slice render cost, default view | About 4,470 draw calls and 6.5 M triangles per frame, all passes; 2.1 s per frame. The same as before the merge |
+
+## 8.2 Fix made: the mock HUD is hidden in the game page
+
+In `index.html`, `#abaddon-hud` now has the `hidden` attribute. The markup and styles are kept. It was hidden because:
+
+- it covered "Skip intro", so the intro could not be skipped by clicking (it broke existing gameplay);
+- its five buttons only call `console.log`, its chat lines are canned text, and its quest has no quest system behind
+  it (the owner's rule: no interface that implies functionality that does not exist);
+- it showed "W 125 St · Subwaybound · Morningside Ave" over the globe intro and over Midtown, which is false there.
+
+Remove `hidden` once each element is wired to a working system. The HUD in `street.html` was left as merged: it does
+not block input there, because its container has `pointer-events: none` and its controls inherit it.
+
+## 8.3 How the merge changed the slice
+
+| | Before the merge | After the merge (`main`) | Concept |
+|---|---|---|---|
+| Sidewalk colours (median cut) | `#545d5d` `#3c4937` `#5b6363`: grey with a green cast | `#635c5a` `#5a472f` `#6a6260`: warm grey-brown | `#403533` `#695751` `#968372` |
+| Sky colours | `#a9a6a3` | `#a8a4a1` `#c0bfb7` | `#cacde2` `#d6d9e9` (lavender) |
+| Start view | JUICE BAR sign | BODEGA sign at the start | BODEGA |
+| End of the street | Fog and buildings | A grey suspension-bridge silhouette (`bridge.ts`, labelled stand-in) | Manhattan Bridge |
+
+The sidewalk now reads warm, like the concept, but brighter than it. The sky is still neutral grey instead of
+lavender.
+
+![Merged main at the default view](img/slice-main-2026-12-11.jpg)
+
+![The same view before the merge](img/slice-before-merge-2026-12-11.jpg)
+
+![Concept (left) and merged main (right)](img/concept-vs-slice-main.jpg)
+
+## 8.4 Decisions for the owner
+
+1. **HUD in `street.html`.** It is a static mock-up: level 12, an XP bar, a quest, canned chat lines, a minimap
+   drawn as a generic grid, and buttons that do nothing. It also hides the controls panel (H shows it again). Options:
+   keep it as is; label it as a mock-up; or build the systems behind it one at a time (minimap from `w125.json` first).
+2. **Subway route bullets.** `props.ts` now draws A, C, B and D in MTA's own route colours (`#0039a6`, `#ff6319`) on
+   a "125 Street Station South" panel. The MTA treats its route bullets and colours as its trademarks. Even drawn as
+   plain circles, they copy the MTA design. Recommended: plain text ("Uptown & The Bronx · Downtown & Brooklyn") or
+   ABADDON's own wayfinding style.
+3. **Bridge backdrop.** It is labelled as a stand-in, but the view is impossible from W 125th St, and at the
+   default camera it reads as a grey box tower. Options: keep it, improve it, or remove it so the slice stays a real
+   place.
+4. **Two sets of deliverables.** `main` has `docs/visual/00–07` and one visual skill. Branch `claude/visual-docs-w125`
+   has another set, which adds:
+   - measured render statistics;
+   - an engine-options comparison (WebGPU, Unreal Engine 5 with Pixel Streaming, Unity/Godot) with a migration-spike
+     plan;
+   - SHA-256 hashes of the third-party skills and a review of their scripts;
+   - measured character dimensions and triangle counts;
+   - a palette measured from the concept;
+   - an asset inventory with priorities.
+
+   They can be merged into the `main` documents if wanted.
+
+## 8.5 Corrections made to the merged documents
+
+`w125.json` was described as "scanned" in `00-technical-audit.md`, `05-nyc-asset-inventory.md` and the skill's
+`SKILL.md`. It is not a scan: it is built from NYC Open Data (building footprints, planimetric sidewalk, roadbed,
+median and curbs, the street tree census, DEP hydrants) and TIGER/Line 2024 by `scripts/data/build_w125.py`. The three
+lines now say so.

@@ -101,8 +101,11 @@
       <button class="join v" id="joinV" type="button"><svg viewBox="0 0 80 110" aria-hidden="true"><path d="M28 4l6 12h12l6-12 2 18c0 9-6 15-14 15s-14-6-14-15l2-18Zm-10 38c6-6 14-8 22-8s16 2 22 8l12 44-12 4-8-26v46H26V60l-8 26-12-4 12-44Z" fill="#ff3348"/></svg><b>Team Destroy the World</b><span>Break the defenses. Take the cities.</span></button>
     </div><p class="chN">You choose once. Everyone on the planet plays on one of the two sides.</p></div></div>
 <div id="abaddon-panel-host" hidden></div>
-<!-- ABADDON HUD — matched to reference "Dusk in Harlem" layout -->
-<div id="abaddon-hud" class="abaddon-hud" aria-label="ABADDON HUD">
+<!-- ABADDON HUD — matched to reference "Dusk in Harlem" layout.
+     Kept hidden in the game: its bottom-right buttons covered the intro's "Skip intro" button (the game could not be
+     started past the intro by click), its buttons only log to the console, its chat lines are canned text, and it
+     showed "W 125 St" over Midtown. Unhide it once each element is wired to a working system. -->
+<div id="abaddon-hud" class="abaddon-hud" aria-label="ABADDON HUD" hidden>
   <!-- Top-left: Player + Main Quest -->
   <div class="hud-tl">
     <div class="player-badge"><img src="assets/abaddon/vanguard_male_portrait.jpg" alt="AbaddonPlayer"/><div><b>AbaddonPlayer</b></div></div>

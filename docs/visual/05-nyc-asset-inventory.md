@@ -13,7 +13,7 @@ tracks **visual/geometry assets** and their approval state against the style gui
 | `roads` (13,325 segs) | street network | Census TIGER/Line 2024 | public domain | ✅ |
 | `parks` (203) | parks/plazas | NYC Open Data Parks enfh-gkve | NYC Open Data ToU | ✅ |
 | `land` shorelines | rivers/edges | NYC Borough Boundaries + Natural Earth | NYCoU / PD | ✅ |
-| `w125.json` | Harlem slice street, scanned | derived from TIGER + survey-derived heights | original build | ✅ |
+| `w125.json` | Harlem slice street (not a scan) | NYC Open Data footprints `5zhs-2jue`, Planimetric sidewalk/roadbed/median/curbs, Street Tree Census, DEP hydrants + TIGER/Line 2024 (`scripts/data/build_w125.py`) | NYC Open Data ToU / public domain | ✅ |
 | Facade generator | windows, cornices, fire escapes, storefronts | original procedural (`src/street/facades.ts`) | original | ✅ first version |
 | Skyline stand-ins (far) | depth filler | original procedural | original, labelled stand-in | ✅ |
 | Bridge backdrop | composition depth (target image) | original procedural interpretation | original, **art-directed, not real W 125th geography** | 🔨 in progress |

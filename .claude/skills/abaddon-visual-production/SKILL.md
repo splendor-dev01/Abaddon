@@ -42,7 +42,7 @@ black/crimson, aggressive, corrupted. Purple is the game identity accent (ABADDO
   (`tools/characters/build_humans.py`, `bpy`) into `public/assets/characters/*.glb`.
   Runtime: `src/characters/humans.ts`, palettes in `src/characters/skins.ts` and
   `src/characters/abaddon_skins.ts`. Pipeline docs: `docs/CHARACTERS.md`.
-- **Street slice**: `src/street/` — scanned street data (`public/data/w125.json`), PBR materials
+- **Street slice**: `src/street/` — street data from NYC Open Data and TIGER, not a scan (`public/data/w125.json`), PBR materials
   from Poly Haven CC0 (`public/assets/street/tex/`), RGBE HDRI env (`sky.ts`), wet ground +
   planar reflection (`wet.ts`, `reflect.ts`), baked shop-light pools (`lightpool.ts`), post
   (`post.ts`), props/signs (`props.ts`, `signs.ts`), traffic, crowds, rain.
