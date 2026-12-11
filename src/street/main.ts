@@ -101,7 +101,7 @@ async function boot() {
   let lead: Actor = male,
     follow: Actor = female;
   const traffic = Q.cars ? new Traffic(scene, gi, lights, data.hydrants) : null;
-  const crowd = Q.peds ? new Crowd(scene, world, gi) : null;
+  const crowd = Q.peds ? new Crowd(scene, world, gi, Number(params.get('crowd') || 56)) : null;
   const rain = makeRain();
   rain.visible = Q.rain;
   scene.add(rain);
@@ -149,7 +149,7 @@ async function boot() {
   status('Preparing textures…');
   await texturesReady();
   $('loading').hidden = true;
-  (window as any).__street = { scene, camera, renderer, world, male, female, cam, keys, post, refl, rig, sky, rain, WET, hemi, sun, T, ready: true };
+  (window as any).__street = { crowd, traffic, scene, camera, renderer, world, male, female, cam, keys, post, refl, rig, sky, rain, WET, hemi, sun, T, ready: true };
 
   const clock = new T.Clock();
   let t = 0;
@@ -174,6 +174,7 @@ async function boot() {
     const gm = scene.getObjectByName('bld:glass') as T.Mesh;
     if (gm) ((gm.material as any).userData.u.uTime.value = t);
     camera.updateMatrixWorld();
+    crowd && crowd.cull(camera);
     refl.render(scene, camera);
     post.render(t);
     requestAnimationFrame(frame);

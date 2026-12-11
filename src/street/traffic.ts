@@ -7,6 +7,7 @@ import { GroundIndex } from './ground';
 import { HERO, Lights } from './facades';
 import { MeshBuilder, V3, lin, scale3 } from './mesh';
 import { curbSpan } from './props';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 type Kind = 'sedan' | 'suv' | 'taxi' | 'bus' | 'van';
 type Car = { mesh: T.Group; x: number; z: number; dir: number; v: number; vmax: number; len: number; lane: number; kind: Kind; brake: T.Mesh | null };
@@ -64,6 +65,8 @@ export class Traffic {
         } else x += 2;
       }
     }
+    // parked cars never move: merge them into one mesh per material (about 1,000 draw calls per pass down to ~20)
+    if (!new URLSearchParams(location.search).has('nobake')) this.bakeParked();
     // moving traffic: eastbound on the south half (z > 0), westbound on the north half
     for (let i = 0; i < 16; i++) {
       const dir = i % 2 === 0 ? 1 : -1;
@@ -75,6 +78,43 @@ export class Traffic {
       const cx = HERO.x0 - 60 + r() * (HERO.x1 - HERO.x0 + 140);
       this.cars.push({ mesh: g, x: cx, z: this.laneZ(cx, dir, busLane ? 1 : 0), dir, v: 8, vmax: busLane ? 8 : 9.5 + r() * 2, len, lane: busLane ? 1 : 0, kind, brake: g.userData.brake });
     }
+  }
+  /** Replace the parked cars' meshes (about 10 per car) with one merged mesh per material. */
+  bakeParked() {
+    this.parked.updateMatrixWorld(true);
+    const buckets = new Map<T.Material, { geos: T.BufferGeometry[]; shadow: boolean }>();
+    let before = 0;
+    this.parked.traverse((o) => {
+      const m = o as T.Mesh;
+      if (!m.isMesh) return;
+      before++;
+      if (!m.visible) return; // parked brake lights are never shown
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      const src = m.geometry;
+      const total = src.index ? src.index.count : src.attributes.position.count;
+      const groups = Array.isArray(m.material) && src.groups.length ? src.groups : [{ start: 0, count: total, materialIndex: 0 }];
+      for (const gr of groups) {
+        const mat = mats[gr.materialIndex ?? 0];
+        const g = subGeometry(src, gr.start, Math.min(gr.count, total - gr.start)).applyMatrix4(m.matrixWorld);
+        let b = buckets.get(mat);
+        if (!b) buckets.set(mat, (b = { geos: [], shadow: false }));
+        b.geos.push(g);
+        b.shadow ||= m.castShadow;
+      }
+    });
+    this.parked.clear();
+    for (const [mat, b] of buckets) {
+      const g = mergeGeometries(b.geos, false);
+      if (!g) continue;
+      g.computeBoundingSphere();
+      const mesh = new T.Mesh(g, mat);
+      mesh.name = 'parked:' + (mat.type || 'mat');
+      mesh.castShadow = b.shadow;
+      mesh.receiveShadow = true;
+      mesh.matrixAutoUpdate = false;
+      this.parked.add(mesh);
+    }
+    this.parked.userData.stats = { meshesBefore: before, meshesAfter: this.parked.children.length };
   }
   laneZ(x: number, dir: number, lane: number) {
     const s = this.spans.get(Math.floor(x)) || [-9.3, 8.4];
@@ -181,6 +221,44 @@ export class Traffic {
     g.userData.wheels = wheels;
     return g;
   }
+}
+
+/** Indexed copy of a range of a geometry's triangles with a fixed attribute set (position, normal, uv, color). */
+function subGeometry(src: T.BufferGeometry, start: number, count: number) {
+  const P = src.attributes.position,
+    N = src.attributes.normal,
+    U = src.attributes.uv,
+    C = src.attributes.color;
+  const idx = src.index;
+  const remap = new Map<number, number>();
+  const pos: number[] = [],
+    nor: number[] = [],
+    uv: number[] = [],
+    col: number[] = [],
+    out: number[] = [];
+  for (let i = start; i < start + count; i++) {
+    const v = idx ? idx.getX(i) : i;
+    let k = remap.get(v);
+    if (k === undefined) {
+      k = remap.size;
+      remap.set(v, k);
+      pos.push(P.getX(v), P.getY(v), P.getZ(v));
+      if (N) nor.push(N.getX(v), N.getY(v), N.getZ(v));
+      else nor.push(0, 1, 0);
+      if (U) uv.push(U.getX(v), U.getY(v));
+      else uv.push(0, 0);
+      if (C) col.push(C.getX(v), C.getY(v), C.getZ(v));
+      else col.push(1, 1, 1);
+    }
+    out.push(k);
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
+  g.setIndex(out);
+  return g;
 }
 
 /** NYC rule: no parking within 15 ft (4.6 m) of a hydrant on the same curb. */

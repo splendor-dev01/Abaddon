@@ -124,3 +124,33 @@ shed graffiti and posters, varied cellar-door sizes, and a hero bodega with orig
 
 ![Sidewalk shed on the south side](img/slice-shed-2026-12-11.jpg)
 ![Bus stop sign on the north curb](img/slice-bus-sign-2026-12-11.jpg)
+
+## 8.9 Performance pass and a bigger crowd
+
+Measured in Chromium (SwiftShader, 1280×720) at the opening camera, by wrapping `renderer.render` and reading
+`renderer.info` per pass. The shadow pass is not included in these numbers.
+
+| Pass | Before (22 people) | After (56 people, 38 on screen) |
+|---|---|---|
+| Wet-street reflection (640×360) | 943 draw calls | 221 draw calls |
+| Main view | 1,544 | 693 |
+| Ambient occlusion (normals) | 1,543 | 693 |
+| **Total** | **4,030** | **1,607** |
+
+What changed:
+1. **Parked cars merged** (`traffic.ts`, `bakeParked`). Parked cars never move, so their 984 meshes (body, glass,
+   trim, lights, four wheels each) are merged into 16, one per material. `?nobake` turns it off for comparison.
+2. **Pedestrian culling** (`crowd.ts`, `cull`). Character meshes have three.js frustum culling switched off,
+   because skinned bounds do not follow the animation, so every pedestrian was drawn in every pass even when off
+   screen. Each one is now tested as a 2.5 m sphere against the camera and hidden when off screen or more than
+   150 m away. Hidden people still walk, but their animation is not updated.
+3. **Distant people left out of the reflection.** Beyond 35 m they are not drawn into the half-resolution,
+   blurred reflection.
+4. **Crowd from 22 to 56**, 60 % of them on the block ahead of the start. `?crowd=N` sets the number.
+
+Not solved: triangles. Each civilian is about 70,000 triangles (27,000 body plus clothes, hair and shoes) and there
+are no lower-detail versions, so the main pass went from 1.8 M to 3.7 M triangles with 38 people on screen. Fewer
+draw calls helps the CPU on any machine; the triangle count matters on weak GPUs. Next step: a reduced body
+(decimated in Blender) for people beyond about 25 m.
+
+![Opening view with the bigger crowd](img/slice-crowd-2026-12-11.jpg)

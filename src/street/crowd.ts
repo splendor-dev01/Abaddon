@@ -7,12 +7,21 @@ import { HERO } from './facades';
 import { GroundIndex } from './ground';
 import { Actor, World, makeActor, animate } from './player';
 import { curbSpan } from './props';
+import { LAYER_NOREFL } from './reflect';
 
-type Ped = { a: Actor; dir: number; lane: number; v: number; idle: boolean };
+type Ped = { a: Actor; dir: number; lane: number; v: number; idle: boolean; noRefl?: boolean };
+
+const _frustum = new T.Frustum(),
+  _pv = new T.Matrix4(),
+  _sphere = new T.Sphere();
+/** Pedestrians farther than this are hidden (the fog has swallowed them by then). */
+const FAR = 150;
+/** Beyond this they are left out of the (half-resolution, blurred) wet-street reflection. */
+const REFL_FAR = 35;
 
 export class Crowd {
   peds: Ped[] = [];
-  constructor(scene: T.Scene, public world: World, public gi: GroundIndex, n = 22) {
+  constructor(scene: T.Scene, public world: World, public gi: GroundIndex, n = 56) {
     let seed = 99;
     const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     for (let i = 0; i < n; i++) {
@@ -20,8 +29,8 @@ export class Crowd {
       const h = new Human(civilianLook(base));
       const side = i % 2;
       const idle = i % 7 === 5;
-      // spread along the hero stretch, closer to the start position so the opening view has people
-      const x = HERO.x0 + 30 + Math.pow(r(), 1.4) * (HERO.x1 - HERO.x0 - 60);
+            // 60 % on the block ahead of the start (x 0-140, what the opening camera looks down), the rest spread out
+      const x = i % 5 < 3 ? r() * 140 : HERO.x0 + 30 + r() * (HERO.x1 - HERO.x0 - 60);
       const a = makeActor(h, 100 + i, x, 0, 0);
       const ped: Ped = { a, dir: r() < 0.5 ? 1 : -1, lane: idle ? 0.92 : 0.25 + r() * 0.5, v: 1.1 + r() * 0.4, idle };
       // people standing about wait by the shop fronts, not on the spot where the players start
@@ -33,6 +42,32 @@ export class Crowd {
       this.peds.push(ped);
     }
   }
+  /**
+   * Per-frame culling. The character meshes have three.js frustum culling off (skinned bounds do not follow the
+   * animation), so each pedestrian is tested here as a 2.5 m sphere against the camera frustum and hidden when off
+   * screen or farther than FAR. The margin keeps reflections and shadows of people just off screen.
+   */
+  cull(camera: T.Camera) {
+    _pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    _frustum.setFromProjectionMatrix(_pv);
+    let shown = 0;
+    for (const p of this.peds) {
+      const a = p.a;
+      _sphere.center.set(a.x, a.y + 0.9, a.z);
+      _sphere.radius = 2.5;
+      const d = camera.position.distanceTo(_sphere.center);
+      const vis = d < FAR && _frustum.intersectsSphere(_sphere);
+      a.rig.root.visible = vis;
+      if (vis) shown++;
+      const noRefl = d > REFL_FAR;
+      if (vis && noRefl !== !!p.noRefl) {
+        p.noRefl = noRefl;
+        a.rig.root.traverse((o) => (noRefl ? o.layers.set(LAYER_NOREFL) : o.layers.set(0)));
+      }
+    }
+    this.shown = shown;
+  }
+  shown = 0;
   /** z on the sidewalk at fraction `lane` from the curb to the building line. */
   laneZ(x: number, side: number, lane: number) {
     const s = curbSpan(this.gi, x);
@@ -97,7 +132,7 @@ export class Crowd {
           this.place(p);
         }
       }
-      animate(a, dt);
+      if (a.rig.root.visible) animate(a, dt);
     }
   }
 }
