@@ -6,3 +6,5 @@ shots/
 __pycache__/
 *.pyc
 .venv-blender/
+.venv-tools/
+shots/

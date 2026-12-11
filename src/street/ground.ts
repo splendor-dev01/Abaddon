@@ -107,16 +107,16 @@ export function buildGround(data: StreetData) {
   const [x0, x1, z0, z1] = data.meta.window;
   road.quad([x0, -0.03, z1], [x1, -0.03, z1], [x1, -0.03, z0], [x0, -0.03, z0], [0, 1, 0], [x0, z1, x1, z1, x1, z0, x0, z0], [0.8, 0.8, 0.8]);
 
-  const asphalt = wetGround(pbr('asphalt_02', { normal: 0.9 }), { height: heightTex('asphalt_02'), heightSize: 3, puddle: 0.6, film: 0.62, darken: 0.42 });
-  const sidewalk = wetGround(pbr('concrete_pavement', { normal: 0.7, color: 0xa29f98 }), {
+  const asphalt = wetGround(pbr('asphalt_02', { normal: 0.9 }), { height: heightTex('asphalt_02'), heightSize: 3, puddle: 0.6, film: 0.62, darken: 0.32 });
+  const sidewalk = wetGround(pbr('concrete_pavement', { normal: 0.7, color: 0x86837c }), {
     height: heightTex('concrete_pavement'),
     heightSize: 1.8,
     puddle: 0.5,
     film: 0.62,
     joints: 1,
-    darken: 0.48,
+    darken: 0.38,
   });
-  const curbMat = wetGround(pbr('granite_tile_02', { normal: 0.6, color: 0xa8a59e }), { film: 0.25 });
+  const curbMat = wetGround(pbr('granite_tile_02', { normal: 0.6, color: 0x93908a }), { film: 0.25, darken: 0.45 });
   const lotMat = pbr('dirty_concrete', { color: 0x8a867e });
   for (const [b, m, name] of [
     [road, asphalt, 'road'],

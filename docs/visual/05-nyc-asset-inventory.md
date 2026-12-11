@@ -1,0 +1,65 @@
+# 05 — New York city asset inventory
+
+Deliverable 7 of the master visual production directive. Every shipped visual asset category
+has a row: role, source, licence, state. Provenance for data: `DATA_SOURCES.md`. This file
+tracks **visual/geometry assets** and their approval state against the style guide.
+
+## A. City geometry (real data → original interpretation)
+
+| Asset | Role | Source | Licence | State |
+|---|---|---|---|---|
+| `bld` footprints (7,115) | Midtown massing | NYC Open Data Building Footprints 5zhs-2jue | NYC Open Data ToU | ✅ rebuilt, in game |
+| `lod` towers (4,590) | skyline | same | same | ✅ |
+| `roads` (13,325 segs) | street network | Census TIGER/Line 2024 | public domain | ✅ |
+| `parks` (203) | parks/plazas | NYC Open Data Parks enfh-gkve | NYC Open Data ToU | ✅ |
+| `land` shorelines | rivers/edges | NYC Borough Boundaries + Natural Earth | NYCoU / PD | ✅ |
+| `w125.json` | Harlem slice street, scanned | derived from TIGER + survey-derived heights | original build | ✅ |
+| Facade generator | windows, cornices, fire escapes, storefronts | original procedural (`src/street/facades.ts`) | original | ✅ first version |
+| Skyline stand-ins (far) | depth filler | original procedural | original, labelled stand-in | ✅ |
+| Bridge backdrop | composition depth (target image) | original procedural interpretation | original, **art-directed, not real W 125th geography** | 🔨 in progress |
+
+## B. Street furniture (original geometry, real placement rules)
+
+| Asset | Source | Licence | State |
+|---|---|---|---|
+| Globe lamps, signals, blades, hydrants, litter baskets, trees | original code (`props.ts`); placement per DSNY/DOT patterns + Street Tree Census species | original | ✅ |
+| Subway entrance (railing, globes, station panel, route roundels) | original interpretation of NYC subway entrances | original; plain circles for routes (no MTA artwork) | ✅ |
+| ABADDON banner, storefront signs, OPEN neon | canvas atlas originals (`signs.ts`) | original | ✅ |
+| Construction shed, scaffolding | planned addition | original | 📋 planned |
+
+## C. Surface textures
+
+| Set | Use | Source | Licence | State |
+|---|---|---|---|---|
+| asphalt_02, concrete_pavement, dirty_concrete | roads/sidewalks | Poly Haven | CC0 | ✅ |
+| brick_wall_001/003/006/010, red_brick_03, factory_brick, concrete_wall_003, granite_tile_02, painted_metal_shutter | facades | Poly Haven | CC0 | ✅ |
+| modern_evening_street_1k (RGBE) | env lighting/reflections | Poly Haven | CC0 | ✅ |
+| cedar_bridge_sunset_2 | visible sky | Poly Haven | CC0 | ✅ |
+
+## D. Characters (see 04)
+
+| Asset | Source | Licence | State |
+|---|---|---|---|
+| 10 character GLBs | MakeHuman CC0 + MPFB2 CC0 rig + CMU mocap + original outfits | CC0/PD/original | ✅ |
+| Portrait JPGs (UI) | generated for UI, labelled as UI art | generated origin | ✅ |
+
+## E. UI
+
+| Asset | Source | State |
+|---|---|---|
+| ABADDON HUD (player card, quest, chat, minimap, action row) | original HTML/CSS/canvas per `target-harlem-dusk.png` layout | 🔨 upgrading |
+| ABADDON emblem (split-blade chevron) | original mark (`props.ts` `emblem`) | ✅ |
+| Inventory/Skills/Map/Store/Settings icons | text glyphs first version | 📋 icon pass planned |
+
+## F. Reference library (not shipped as world art)
+
+| File | Role |
+|---|---|
+| `reference/concepts/target-harlem-dusk.png` | scene target (approved) |
+| `reference/concepts/target-character-duo.png` | character target (approved) |
+| `reference/concepts/abaddon-w125-keyframe.webp` | lighting study |
+| `reference/concepts/abaddon-characters-turnaround.webp` | turnaround |
+| `public/assets/abaddon/bodega_storefront_ref.jpg` | storefront reference |
+
+Legend: ✅ approved/first version · 🔨 in progress · 📋 planned.
+Approval = passes `asset-qa.md` at gameplay framing.

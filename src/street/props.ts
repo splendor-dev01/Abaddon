@@ -398,7 +398,7 @@ function subway(steel: MeshBuilder, paint: MeshBuilder, glow: MeshBuilder, signs
     cyl(steel, x0, y, pz, 0.08, 0.06, 2.55, 8, G);
     cyl(steel, x0, y + 2.55, pz, 0.12, 0.12, 0.1, 8, G);
     sphere(glow, x0, y + 2.8, pz, 0.19, scale3(lin(0x5fd690), 2.4), 20);
-    lights.push({ x: x0, y: y + 2.85, z: pz, c: lin(0x9dffc0), i: 0.6, r: 5, kind: 'globe' });
+    lights.push({ x: x0, y: y + 2.85, z: pz, c: lin(0xffd9a0), i: 0.75, r: 5.5, kind: 'globe' });
   }
   // station name panel on the railing (plain text, no route symbols)
   const py = y + 0.45;
@@ -417,7 +417,7 @@ function subway(steel: MeshBuilder, paint: MeshBuilder, glow: MeshBuilder, signs
 // ---------------------------------------------------------------- textures
 function signTexture() {
   // rows: W 125 St | St Nicholas Av | Morningside Av | Frederick Douglass Blvd | Dr Martin Luther King Jr Blvd
-  const rows = ['W 125 St', 'St Nicholas Av', 'Morningside Av', 'Frederick Douglass Blvd', 'Dr Martin Luther King Jr Blvd', '125 St Station'];
+  const rows = ['W 125 St', 'St Nicholas Av', 'Morningside Av', 'Frederick Douglass Blvd', 'Dr Martin Luther King Jr Blvd', '125 Street Station South'];
   return canvasTex(1024, 768, (g) => {
     rows.forEach((t, i) => {
       const y = i * 128;
@@ -427,10 +427,27 @@ function signTexture() {
       g.lineWidth = 6;
       g.strokeRect(8, y + 8, 1008, 112);
       g.fillStyle = '#ffffff';
-      g.font = `600 ${i === 4 ? 58 : 78}px "Helvetica Neue", Arial, sans-serif`;
-      g.textAlign = 'center';
+      g.font = `600 ${i === 4 ? 58 : i === 5 ? 52 : 78}px "Helvetica Neue", Arial, sans-serif`;
+      g.textAlign = i === 5 ? 'left' : 'center';
       g.textBaseline = 'middle';
-      g.fillText(t, 512, y + 68);
+      if (i === 5) {
+        // station panel: name plus plain route bullets (original circles with letters, no MTA artwork)
+        g.fillText(t, 40, y + 64);
+        const letters: [string, string][] = [['A', '#0039a6'], ['C', '#0039a6'], ['B', '#ff6319'], ['D', '#ff6319']];
+        letters.forEach(([L, col], k) => {
+          const cx = 720 + k * 78, cy = y + 64, r = 30;
+          g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2);
+          g.fillStyle = col; g.fill();
+          g.fillStyle = '#ffffff';
+          g.font = '700 38px "Helvetica Neue", Arial, sans-serif';
+          g.textAlign = 'center';
+          g.fillText(L, cx, cy + 1);
+          g.textAlign = 'left';
+          g.font = `600 52px "Helvetica Neue", Arial, sans-serif`;
+        });
+      } else {
+        g.fillText(t, 512, y + 68);
+      }
     });
   });
 }

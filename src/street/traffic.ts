@@ -11,7 +11,7 @@ import { curbSpan } from './props';
 type Kind = 'sedan' | 'suv' | 'taxi' | 'bus' | 'van';
 type Car = { mesh: T.Group; x: number; z: number; dir: number; v: number; vmax: number; len: number; lane: number; kind: Kind; brake: T.Mesh | null };
 
-const PAINTS = [0x1c1d20, 0xd8d8d6, 0x6f7377, 0x2a3a5c, 0x5c1a1a, 0x9da3a8, 0x23302a, 0x101010, 0xe6e6e3, 0x3c3f44];
+const PAINTS = [0x1c1d20, 0xd8d8d6, 0x6f7377, 0x2a3a5c, 0x5c1a1a, 0x9da3a8, 0x2a2f3a, 0x101010, 0xe6e6e3, 0x3c3f44];
 
 export class Traffic {
   cars: Car[] = [];

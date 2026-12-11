@@ -102,3 +102,44 @@ Techniques adopted into ABADDON pipeline:
 *Built by: AI Assistant — Arena Mode*
 *Location: Abuja, FCT, Nigeria / Workspace /home/user/Abaddon*
 *Compliant with: HANDOFF.md rules (research before coding, real data, honest limitations, verify in browser)*
+
+---
+
+## MILESTONE 2 (branch arena/c1cff8b4-abaddon, 2026-12-11): VISUAL PRODUCTION DIRECTIVE — PHASE A–E
+
+**Deliverables produced (all in-repo):**
+
+1. Technical audit — `docs/visual/00-technical-audit.md` (verdict: existing Three.js architecture
+   supports the visual target; no migration needed).
+2. Tools & pipeline — `docs/visual/01-tools-and-pipeline.md`.
+3. Skill installation report — `docs/visual/02-skill-installation-report.md` (skills vendored
+   under `.claude/skills/` with Apache-2.0 LICENSE/NOTICE; `create-game-assets` verified).
+4. ABADDON visual production skill — `.claude/skills/abaddon-visual-production/SKILL.md` +
+   9 supporting references (city architecture, anatomy, clothing, materials, lighting, weather,
+   animation, asset QA, performance).
+5. Visual style guide — `docs/visual/03-visual-style-guide.md` (dusk colour script locked).
+6. Character production spec — `docs/visual/04-character-production-spec.md`.
+7. NYC asset inventory — `docs/visual/05-nyc-asset-inventory.md` (approval states).
+8. Production folder structure — `docs/visual/06-folder-structure.md`.
+9. Vertical slice plan — `docs/visual/07-vertical-slice-plan.md`.
+
+**Visual build work (W 125th St slice, verified in headless Chromium 158):**
+
+- HUD rebuilt to the approved reference layout: level ring + XP bar, round canvas minimap with
+  compass and player arrow, chat tabs (World/Crew/System) + send button, action row; help panel
+  hidden by default.
+- Dusk colour script tuned across 5 measured passes (`scripts/visual-qa.py` region statistics vs
+  `reference/concepts/target-harlem-dusk.png`): sky matches the target (92/85/84 vs 91/86/88),
+  HUD warmth matches (0.35 vs 0.32), street light-pool warmth in family (0.43 vs 0.32).
+  Remaining honest gap: overall ground brightness still above the concept (different crop content;
+  further work needs real-GPU look-dev).
+- Storefront anchor: curated BODEGA-family sign order near spawn; stronger warm shop light pools;
+  warmer globe-lamp pools; brighter sign emissive.
+- Subway station panel: "125 Street Station South" + plain A/C/B/D route bullets (no MTA artwork).
+- Distant suspension-bridge backdrop module (`src/street/bridge.ts`) — documented art-directed
+  stand-in (DATA_SOURCES.md updated).
+- Vehicle palette green-cast removed; wet darkening deepened; pool gain rebalanced.
+- Tooling: `scripts/street-shots.mjs` (slice capture with @sparticuz/chromium fallback),
+  `scripts/visual-qa.py` (objective region comparison). Typecheck + captures clean.
+
+*Compliant with: HANDOFF.md rules. All stand-ins labelled; no placeholder presented as real.*

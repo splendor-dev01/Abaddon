@@ -104,7 +104,7 @@ export function buildBuildings(data: StreetData, idx: BuildingIndex, lights: Lig
   mats.iron = plain(0.62, 0.55); // fire escapes: black-painted steel
   mats.glass = interiorGlass();
   mats.gate = pbr('painted_metal_shutter', { metal: 0.6, rough: 0.9 });
-  mats.sign = new T.MeshStandardMaterial({ map: signAtlas(), emissiveMap: signAtlas(), emissive: 0xffffff, emissiveIntensity: 0.9, roughness: 0.45 });
+  mats.sign = new T.MeshStandardMaterial({ map: signAtlas(), emissiveMap: signAtlas(), emissive: 0xffffff, emissiveIntensity: 1.2, roughness: 0.45 });
   mats.awning = plain(0.85, 0, { side: T.DoubleSide });
   mats.roof = pbr('dirty_concrete', { color: 0x5a5856 });
   mats.wood = plain(0.9, 0);
@@ -439,7 +439,11 @@ function storefronts(B: (k: string, ex?: any) => MeshBuilder, e: Edge, st: Style
       continue;
     }
     const uc = (u0 + u1) / 2;
-    const si = Math.floor(r() * SIGNS.length);
+    // Bodega-family anchor: the north-side shops near the slice spawn follow a curated sign order
+    // (BODEGA first) so the default camera framing matches the approved reference composition.
+    const anchor = e.az < -8 && e.ax > -10 && e.ax < 70;
+    const ORDER = [14, 0, 13, 11, 4, 8]; // BODEGA, DELI & GROCERY, GOURMET DELI, JUICE BAR, BARBERSHOP, CHECK CASHING
+    const si = anchor ? ORDER[i % ORDER.length] : Math.floor(r() * SIGNS.length);
     const sg = SIGNS[si];
     const closed = r() < 0.16;
     const signY0 = gf - 1.05,
@@ -479,7 +483,7 @@ function storefronts(B: (k: string, ex?: any) => MeshBuilder, e: Edge, st: Style
       }
       // the shop's light falls on the sidewalk (used by the ground light map and the dynamic light pool)
       const lp = P(e, uc, 1.6, 1.0);
-      lights.push({ x: lp[0], y: lp[1], z: lp[2], c: sg.kind === 'pharmacy' || sg.kind === 'phone' ? [1, 1, 1.05] : [1, 0.88, 0.7], i: 1.0, r: 6.5, kind: 'shop' });
+      lights.push({ x: lp[0], y: lp[1], z: lp[2], c: sg.kind === 'pharmacy' || sg.kind === 'phone' ? [1, 1, 1.05] : [1, 0.78, 0.55], i: 1.35, r: 6.2, kind: 'shop' });
     }
     // fabric awning on some shops
     if (!closed && r() < 0.35) {
