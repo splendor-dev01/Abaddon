@@ -118,7 +118,8 @@ const A = mk(7);
   ok(!A.cmd('h1', { t: 'hit', to: 'v1', dmg: 10 }).ok, 'no hitting a downed player');
   // arrest
   ok(A.cmd('h1', { t: 'arrest', to: 'v1' }).ok, 'arrest begins');
-  run(A, CFG.arrestHold + 0.2);
+  // pressing again during the hold does not restart it
+  run(A, CFG.arrestHold + 0.2, () => A.cmd('h1', { t: 'arrest', to: 'v1' }));
   ok(A.s.players.v1.st === 'ARRESTED', 'arrested after holding');
   ok(A.s.players.h1.stats.captures === 1 && A.s.players.h1.cash === CFG.startCash + CFG.arrestReward, 'arrest reward ' + A.s.players.h1.cash + ' ' + A.s.players.h1.stats.captures);
   run(A, CFG.transport + 0.2);

@@ -42,7 +42,9 @@ Shift to run, Space, mouse, wheel, Tab, R for rain, H for the help panel. The vi
 | `tools/characters/` | Character build pipeline (headless Blender): `build_humans.py`, `outfits.py`; dev pages `viewer.html`, `skins.html` |
 | `assets-src/` | Licensed inputs for the pipeline (MakeHuman CC0 mesh/targets, MPFB2 CC0 rig, CMU mocap) |
 | `public/assets/characters/` | Built character GLBs (body, skeleton, outfits, animation clips) |
-| `docs/` | `AUDIT.md` (status against the directive), `RESEARCH.md` (techniques studied), `CHARACTERS.md` (pipeline) |
+| `docs/` | `AUDIT.md` (status against the directive), `RESEARCH.md` (techniques studied), `CHARACTERS.md` (pipeline), `CITY_WAR.md` (City War rules, server, tests) |
+| `src/conflict/` | City War: rules (shared with the server), links, in-game integration, prison, UI |
+| `server/` | `citywar-server.ts`: the authoritative City War server (Node + `ws`) |
 
 ## Characters
 
@@ -56,5 +58,13 @@ The code was split mechanically from the single-file prototype: each module hold
 section, with module imports instead of one shared closure. TypeScript runs in non-strict mode for now; tightening the
 types is incremental work.
 
-Multiplayer still relies on the claude.ai artifact runtime (`window.claude.use('room')`). Run anywhere else, the game
-is single-player with bots. A real game server is not built yet.
+**City War** (the main mode) runs in two ways; see `docs/CITY_WAR.md`:
+
+- Solo (default): the City War rules run in the page against bots, and the world is saved on this device.
+- Online: `npm run citywar-server` starts the authoritative Node server (port 8787); open the game with
+  `?server=ws://<host>:8787`. The server decides captures, sentences, bribes, escapes, money and city control, and
+  saves the world to disk, so it survives disconnects and restarts.
+
+`?mode=skirmish` keeps the original Times Square tug of war, whose peer-to-peer multiplayer still relies on the
+claude.ai artifact runtime (`window.claude.use('room')`). A City War server cannot run inside the artifact: online
+City War needs the Node server hosted somewhere the players can reach.

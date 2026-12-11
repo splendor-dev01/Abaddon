@@ -9,6 +9,8 @@ import { FIGHTERS, NAMES_A, NAMES_B, botSkin, mkFighter, removeFighter } from '.
 export const BOT_HOOK = {
   goal: null as null | ((f) => null | { x: number; z: number; engage: number; stand?: boolean }),
   prison: null as null | ((f, dt: number) => void),
+  /** City War on a server: only real players fight, so no bots are spawned. */
+  off: false,
 };
 export function spawnPt(side, near) {
   const l = STAGE[side];
@@ -31,6 +33,7 @@ export function spawnBot(side) {
 }
 export function resetBots(allySide, nA, nE) {
   for (const f of FIGHTERS.slice()) if (f.type === 'bot') removeFighter(f);
+  if (BOT_HOOK.off) return;
   const es = allySide === 'h' ? 'v' : 'h';
   for (let i = 0; i < nA; i++) spawnBot(allySide);
   for (let i = 0; i < nE; i++) spawnBot(es);

@@ -153,6 +153,9 @@ function connect() {
     l.onChat = (m) => chatPush(m.ch, m.from, m.text, m.side);
     CHAT.send = (ch, text) => l.chat(ch, text);
     CW.link = l;
+    // on the server only real players fight: the local bots leave
+    BOT_HOOK.off = true;
+    for (const f of FIGHTERS.slice()) if (f.type === 'bot') removeFighter(f);
   } else {
     // solo: this device runs the rules; a shorter side-switch lock suits playing alone
     CFG.sideLock = 60;

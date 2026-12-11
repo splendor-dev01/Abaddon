@@ -571,6 +571,8 @@ export class Authority {
     if (!t || t.side !== 'v' || t.st !== 'DOWNED') return { ok: false, why: 'They are not incapacitated.' };
     if (dist(a.x, a.z, t.x, t.z) > CFG.arrestRange) return { ok: false, why: 'Get closer to make the arrest.' };
     if (t.arrestBy && t.arrestBy !== a.id && s.now - t.arrestStart < CFG.arrestHold + 1) return { ok: false, why: 'Already being arrested.' };
+    // pressing again while already holding keeps the hold going (it does not restart it)
+    if (t.arrestBy === a.id) return { ok: true, a: { hold: CFG.arrestHold, left: Math.max(0, CFG.arrestHold - (s.now - t.arrestStart)) } };
     t.arrestBy = a.id;
     t.arrestStart = s.now;
     return { ok: true, a: { hold: CFG.arrestHold } };

@@ -10,15 +10,21 @@
     "typecheck": "tsc --noEmit",
     "format": "prettier --write src",
     "shots": "node scripts/screenshots.mjs",
-    "test:citywar": "node --experimental-strip-types tests/citywar-rules.test.ts"
+    "test:citywar": "node --experimental-strip-types tests/citywar-rules.test.ts",
+    "test:server": "node tests/citywar-server.test.mjs",
+    "citywar-server": "node --experimental-strip-types server/citywar-server.ts",
+    "typecheck:server": "tsc -p tsconfig.server.json"
   },
   "dependencies": {
     "meshoptimizer": "^1.3.0",
-    "three": "0.187.0"
+    "three": "0.187.0",
+    "ws": "^8.23.2"
   },
   "devDependencies": {
     "@sparticuz/chromium": "^158.0.1",
+    "@types/node": "^22.20.8",
     "@types/three": "0.187.0",
+    "@types/ws": "^8.18.2",
     "playwright": "^1.66.0",
     "prettier": "3.10.2",
     "typescript": "5.9.3",

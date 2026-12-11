@@ -8,3 +8,4 @@ __pycache__/
 .venv-blender/
 .venv-tools/
 shots/
+server/data/
