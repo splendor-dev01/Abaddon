@@ -16,7 +16,7 @@ tracks **visual/geometry assets** and their approval state against the style gui
 | `w125.json` | Harlem slice street (not a scan) | NYC Open Data footprints `5zhs-2jue`, Planimetric sidewalk/roadbed/median/curbs, Street Tree Census, DEP hydrants + TIGER/Line 2024 (`scripts/data/build_w125.py`) | NYC Open Data ToU / public domain | ✅ |
 | Facade generator | windows, cornices, fire escapes, storefronts | original procedural (`src/street/facades.ts`) | original | ✅ first version |
 | Skyline stand-ins (far) | depth filler | original procedural | original, labelled stand-in | ✅ |
-| Bridge backdrop | composition depth (target image) | original procedural interpretation | original, **art-directed, not real W 125th geography** | 🔨 in progress |
+| Bridge backdrop | composition depth (target image) | original procedural interpretation | original, **art-directed, not real W 125th geography** | off by default since 2026-12-11 (`?bridge=1`) |
 
 ## B. Street furniture (original geometry, real placement rules)
 

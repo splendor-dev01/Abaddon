@@ -84,3 +84,23 @@ stronger sun puts rim light on the players. The default look (dusk after rain) i
 sidewalk is paler and reflects less than in the concept, and the crowd is much thinner.
 
 ![Concept (left) and the clear-dusk look (right)](img/concept-vs-slice-clear-dusk.jpg)
+
+## 8.7 Owner decisions 1–3 applied
+
+The owner said to go ahead with the three recommended changes (2026-12-11):
+
+1. **Street HUD labelled as a mock-up.** `street.html` keeps the layout but now shows a red "HUD MOCK-UP · layout
+   only, nothing here works yet" tag. The player card says "Player (mock)" with no level, the quest says
+   "Quest (mock)", the canned chat lines are replaced by one line saying there is no chat server, and the chat
+   input, send button and five action buttons are `disabled`. The minimap's label says it is static. `?hud=0` hides
+   the whole overlay. Only "W 125th St · Harlem · Male/Female" is live.
+2. **Subway panel uses plain text.** The A/C/B/D circles in MTA colours are gone; the panel reads
+   "125 Street Station South" with "A  C  B  D" in plain white letters.
+3. **Bridge backdrop off by default.** `buildBridge` is no longer added to the scene; `?bridge=1` brings it back for
+   comparison. `src/street/bridge.ts` is kept, not deleted.
+
+Checked in Chromium (SwiftShader) at `street.html?look=clear`: loads in 1.5–1.8 s with no page errors; the tag,
+the disabled controls and the plain-text panel render; the east end of the street now closes on buildings and fog.
+`npx tsc --noEmit` passes. `index.html` (the game) was not touched.
+
+![Slice with the labelled HUD mock-up](img/slice-hud-mockup-2026-12-11.jpg)

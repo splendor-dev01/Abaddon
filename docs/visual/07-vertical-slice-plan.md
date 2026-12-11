@@ -28,8 +28,8 @@ Per the directive: "Do not generate an entire city before validating one complet
 |---|---|---|---|
 | 1 | Baseline capture + gap analysis vs reference | `scripts/street-shots.mjs` | ✅ done |
 | 2 | Colour script: warm dusk balance (env, sun, fog, exposure), stronger shop pools | `street/main.ts`, `lightpool.ts` | 🔨 |
-| 3 | HUD rebuild to reference: level ring/XP, minimap canvas, chat tabs, help hidden | `street.html` | 🔨 |
-| 4 | Distant bridge backdrop (documented art-directed stand-in) | `street/bridge.ts` (new) | 🔨 |
+| 3 | HUD rebuild to reference: level ring/XP, minimap canvas, chat tabs, help hidden | `street.html` | layout only, labelled MOCK-UP, controls disabled |
+| 4 | Distant bridge backdrop (documented art-directed stand-in) | `street/bridge.ts` (new) | off by default by owner decision, `?bridge=1` |
 | 5 | Storefront anchor: BODEGA-family sign near spawn; richer interiors | `street/facades.ts`, `signs.ts` | 🔨 |
 | 6 | Subway panel: "125 Street Station South" + A C B D roundels | `street/props.ts` | 🔨 |
 | 7 | Character palette/tuning pass vs duo reference | `characters/skins.ts` | ✅ close |

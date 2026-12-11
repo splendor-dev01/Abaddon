@@ -431,20 +431,13 @@ function signTexture() {
       g.textAlign = i === 5 ? 'left' : 'center';
       g.textBaseline = 'middle';
       if (i === 5) {
-        // station panel: name plus plain route bullets (original circles with letters, no MTA artwork)
+        // station panel: name plus the routes as plain white text. No coloured route circles: the MTA's
+        // bullet symbols and trunk-line colours are its own signage, so the slice does not copy them.
         g.fillText(t, 40, y + 64);
-        const letters: [string, string][] = [['A', '#0039a6'], ['C', '#0039a6'], ['B', '#ff6319'], ['D', '#ff6319']];
-        letters.forEach(([L, col], k) => {
-          const cx = 720 + k * 78, cy = y + 64, r = 30;
-          g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2);
-          g.fillStyle = col; g.fill();
-          g.fillStyle = '#ffffff';
-          g.font = '700 38px "Helvetica Neue", Arial, sans-serif';
-          g.textAlign = 'center';
-          g.fillText(L, cx, cy + 1);
-          g.textAlign = 'left';
-          g.font = `600 52px "Helvetica Neue", Arial, sans-serif`;
-        });
+        g.textAlign = 'right';
+        g.font = '700 50px "Helvetica Neue", Arial, sans-serif';
+        g.fillText('A  C  B  D', 990, y + 66);
+        g.textAlign = 'left';
       } else {
         g.fillText(t, 512, y + 68);
       }

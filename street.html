@@ -32,22 +32,25 @@
 </div>
 <div id="loading"><p id="status">Loading…</p></div>
 <script type="module" src="/src/street/main.ts"></script>
-<!-- ABADDON HUD — matched to reference "Dusk in Harlem" layout -->
-<div id="abaddon-hud" class="abaddon-hud" aria-label="ABADDON HUD">
+<!-- ABADDON HUD MOCK-UP: a layout study matched to the "Dusk in Harlem" concept. Nothing in it works yet:
+     no levels, quests, chat, inventory, skills, map or store exist in the street slice. It is click-through
+     (pointer-events:none), carries a visible MOCK-UP tag, and ?hud=0 hides it. Only "W 125th St · <character>" is live. -->
+<div id="abaddon-hud" class="abaddon-hud" aria-label="HUD mock-up (not functional)">
+  <div class="mock-tag">HUD MOCK-UP · layout only, nothing here works yet</div>
   <!-- Top-left: Player (level ring + XP) + Main Quest -->
   <div class="hud-tl">
     <div class="player-badge">
       <div class="avatar-ring">
         <img src="assets/abaddon/vanguard_male_portrait.jpg" alt="AbaddonPlayer"/>
-        <span class="lv-chip">Lv. 12</span>
+        <span class="lv-chip">Lv. —</span>
       </div>
       <div class="player-meta">
-        <b>AbaddonPlayer</b>
+        <b>Player (mock)</b>
         <div class="xp-bar"><i style="width:62%"></i></div>
       </div>
     </div>
     <div class="quest-box">
-      <div class="quest-title"><span class="dia">◆</span> Main Quest <button class="x" onclick="this.closest('.quest-box').style.display='none'" aria-label="Close quest">×</button></div>
+      <div class="quest-title"><span class="dia">◆</span> Quest (mock) <button class="x" onclick="this.closest('.quest-box').style.display='none'" aria-label="Close quest">×</button></div>
       <div class="quest-name">Explore Harlem</div>
       <div class="quest-sub"><span class="radio"></span> Talk to the locals (0/3)</div>
     </div>
@@ -56,7 +59,7 @@
 
   <!-- Top-right: round minimap with compass -->
   <div class="hud-tr">
-    <canvas id="hud-map" width="196" height="196" aria-label="Minimap"></canvas>
+    <canvas id="hud-map" width="196" height="196" aria-label="Minimap mock-up (static, not the real street)"></canvas>
   </div>
 
   <!-- Bottom-left: chat with tabs -->
@@ -65,22 +68,20 @@
       <button class="tab on">World</button><button class="tab">Crew</button><button class="tab">System</button>
       <button class="x" style="margin-left:auto" onclick="document.querySelector('.hud-bl').style.display='none'" aria-label="Close chat">×</button>
     </div>
-    <div class="chat-line"><b>[World] NovaRex:</b> NYC hits different 🔥</div>
-    <div class="chat-line"><b>[World] Dreamer:</b> Where's the best spot to chill?</div>
-    <div class="chat-line"><b>[World] KingJay:</b> Join the crew — ABADDON!</div>
+    <div class="chat-line mock-note">Sample text. There is no chat server in the street slice.</div>
     <div class="chat-row">
-      <input class="chat-input" type="text" placeholder="Type a message..." aria-label="Chat input"/>
-      <button class="send" aria-label="Send">➤</button>
+      <input class="chat-input" type="text" placeholder="Chat not available" aria-label="Chat input (not available)" disabled/>
+      <button class="send" aria-label="Send (not available)" disabled>➤</button>
     </div>
   </div>
 
   <!-- Bottom-right: action row -->
   <div class="hud-br">
-    <button aria-label="Inventory"><span>🎒</span><b>Inventory</b></button>
-    <button aria-label="Skills"><span>⭐</span><b>Skills</b></button>
-    <button aria-label="Map"><span>📍</span><b>Map</b></button>
-    <button aria-label="Store"><span>🛍️</span><b>Store</b></button>
-    <button aria-label="Settings"><span>⚙️</span><b>Settings</b></button>
+    <button aria-label="Inventory (not available)" disabled><span>🎒</span><b>Inventory</b></button>
+    <button aria-label="Skills (not available)" disabled><span>⭐</span><b>Skills</b></button>
+    <button aria-label="Map (not available)" disabled><span>📍</span><b>Map</b></button>
+    <button aria-label="Store (not available)" disabled><span>🛍️</span><b>Store</b></button>
+    <button aria-label="Settings (not available)" disabled><span>⚙️</span><b>Settings</b></button>
   </div>
 </div>
 
@@ -119,6 +120,9 @@
 .abaddon-hud .hud-br button { background:rgba(10,10,14,0.78); border:1px solid rgba(255,255,255,0.13); color:#fff; border-radius:11px; padding:9px 11px; font-size:11.5px; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:3px; min-width:66px; }
 .abaddon-hud .hud-br button:hover { border-color:#ffd25e; }
 .abaddon-hud .hud-br button span { font-size:18px; line-height:1; }
+.abaddon-hud .hud-br button[disabled], .abaddon-hud .send[disabled], .abaddon-hud .chat-input[disabled] { opacity:0.55; }
+.abaddon-hud .mock-tag { position:absolute; top:14px; left:50%; transform:translateX(-50%); background:rgba(180,40,40,0.85); color:#fff; font:700 11.5px system-ui,sans-serif; letter-spacing:0.06em; padding:4px 10px; border-radius:6px; }
+.abaddon-hud .mock-note { color:#aab2c5; font-style:italic; }
 </style>
 
 <script>
@@ -160,6 +164,7 @@
   }
   draw(0.35);
   window.__hudMap = { draw };
+  if (new URLSearchParams(location.search).get('hud') === '0') document.getElementById('abaddon-hud').hidden = true;
 })();
 </script>
 

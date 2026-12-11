@@ -47,8 +47,9 @@ async function boot() {
   scene.add(buildGround(data));
   scene.add(buildBuildings(data, bld, lights));
   scene.add(buildProps(data, gi, lights, colliders));
-  // art-directed backdrop (documented stand-in, see docs/visual/05): closes the east vista in fog
-  scene.add(buildBridge(392, -6));
+  // art-directed bridge backdrop (a stand-in that read as a grey box tower and has no real counterpart on
+  // W 125th St): off by default since 2026-12-11, kept for comparison with ?bridge=1
+  if (params.get('bridge') === '1') scene.add(buildBridge(392, -6));
   bakeLightPool(lights);
   const world = new World(bld, gi, colliders);
 
