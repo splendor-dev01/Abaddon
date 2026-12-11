@@ -92,10 +92,12 @@ player accounts and saved progress.
   - `/status`: players online, city state and `saving` (`supabase`, or why saving is off).
   - `/config`: the Supabase URL and **publishable** key, which the game needs for sign-in. Both are public by design.
   - `/health` and `/supabase-check`: kept from the first `abaddon-api` Worker, same responses.
+  - Deployed without the game files, any other path answers like the first Worker did (a welcome JSON on `/`).
 - The server is one Durable Object running the same code as the Node server (`server/hub.ts` on top of
   `src/conflict/rules.ts`), so the rules have one implementation. It runs only while someone is connected.
-- **Walls, sight and facing (server side).** The server loads the same building footprints as the game
-  (`data/nyc-midtown.json`, `src/conflict/walls.ts`). It refuses a move that ends inside a building, cuts through one,
+- **Walls, sight and facing (server side).** The server uses the same building footprints as the game
+  (`public/data/nyc-midtown.json`, bundled into the Worker, so the walls always match the server code that enforces
+  them; `src/conflict/walls.ts`). It refuses a move that ends inside a building, cuts through one,
   or leaves the district. It refuses a hit with a building between the two fighters, or one thrown with the attacker's
   back to the target (the spinning attack hits all round). The tolerances were checked against 2,240 recorded bot
   moves from the solo game: none was refused.
@@ -134,8 +136,11 @@ player accounts and saved progress.
 
 1. Supabase: create a project. SQL Editor → run `supabase/migrations/20261211120000_citywar.sql` (or
    `supabase db push`). Authentication → Sign In / Providers → Email on.
-2. Cloudflare: `npm run build:cloudflare`, then `npx wrangler deploy` (or connect the repository in Workers & Pages
-   with build command `npm run build:cloudflare` and deploy command `npx wrangler deploy`).
+2. Cloudflare: connect the repository to the Worker (Workers & Pages → the Worker → Settings → Builds → Connect →
+   GitHub, this repository, branch `main`). Build command `npm run build:cloudflare`, deploy command
+   `npx wrangler deploy`. Every push to `main` then builds and deploys the game and the server together, on
+   Cloudflare's build machines (free plan: 3,000 build minutes a month; a build takes about a minute). From a
+   computer, `npm run build:cloudflare` then `npx wrangler deploy` does the same.
 3. Set the three settings above (`npx wrangler secret put SUPABASE_SERVICE_KEY` for the secret).
 4. `https://<worker>.workers.dev/status` should show `"saving":"supabase"`.
 
@@ -159,9 +164,26 @@ Free-plan limits (Cloudflare's docs; Supabase's pricing page):
 - The Workers Paid plan ($5/month) lifts the request limit if testing grows.
 
 Tested locally: `npm run test:cloudflare` runs the network test against the Worker in wrangler's local runtime with
-a stand-in for Supabase's REST API and signing keys (`tests/mock-supabase.mjs`): 50 checks, including a restart that
-reloads the city, accounts, and progress coming back after the city row is lost. The migration was dry-run on the
-real project inside a rolled-back transaction before it was applied.
+a stand-in for Supabase's REST API and signing keys (`tests/mock-supabase.mjs`): 50 or 51 checks, including a
+restart that reloads the city, accounts, and progress coming back after the city row is lost. The migration was
+dry-run on the real project inside a rolled-back transaction before it was applied.
+
+Tested live (2026-12-11), against the deployed `abaddon-api` with the real Supabase project:
+
+- Every route answered as described; `/status` showed `"saving":"supabase"`.
+- Two headless browsers ran the game (served locally, `?server=wss://abaddon-api…/ws`). One signed in through the
+  game's account panel, the other played as a guest. Each saw the other, and a walk along a street was seen by the
+  other player within 0.25 m.
+- The guest then reloaded and signed in, and kept the same player.
+- A forged sign-in token was refused (4401).
+- A raw client that skipped the game was refused when it stepped 0.46 m into a building, teleported 300 m, or left
+  the district; the server kept its last legal position.
+- The database then held a profile per account (created at sign-up) and the server-written progress of both
+  accounts, and the city was saved when the last player left.
+- Row Level Security from outside: the public key could neither read nor write any table. A signed-in player saw
+  only their own profile and progress, could not write progress or read the city, and could rename only their own
+  profile.
+- The test accounts were deleted afterwards.
 
 #### Render + Cloudflare Pages (older free setup): game files and server on separate hosts
 

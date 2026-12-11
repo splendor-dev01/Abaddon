@@ -19,10 +19,14 @@ import type { Saved, Progress } from '../server/hub.ts';
 import { makeVerifier } from '../server/auth.ts';
 import { makeWalls } from '../src/conflict/walls.ts';
 import { CFG } from '../src/conflict/rules.ts';
+// Faction bases and building footprints, bundled into the Worker so the server's walls always match the code that
+// enforces them, and so the server works even where the game files are not deployed (see the fallback below).
+import MD from '../public/data/nyc-midtown.json';
 
 export interface Env {
   CITY: DurableObjectNamespace<CityWar>;
-  ASSETS: Fetcher;
+  /** the built game (dist/); absent if the Worker was deployed without its static files */
+  ASSETS?: Fetcher;
   SUPABASE_URL?: string;
   SUPABASE_PUBLISHABLE_KEY?: string;
   SUPABASE_SERVICE_KEY?: string;
@@ -41,7 +45,7 @@ export default {
     if (path === '/config')
       return Response.json(
         { supabaseUrl: env.SUPABASE_URL || '', publishableKey: env.SUPABASE_PUBLISHABLE_KEY || '' },
-        { headers: { 'cache-control': 'public, max-age=300' } },
+        { headers: { 'cache-control': 'public, max-age=300', 'access-control-allow-origin': '*' } },
       );
     if (path === '/health')
       return Response.json({ status: 'online', service: 'ABADDON API', timestamp: new Date().toISOString() });
@@ -61,7 +65,9 @@ export default {
         );
       }
     }
-    return env.ASSETS.fetch(req);
+    if (env.ASSETS) return env.ASSETS.fetch(req);
+    // deployed without the game files: answer like the first abaddon-api Worker did
+    return Response.json({ service: 'ABADDON API', message: 'Welcome to ABADDON.' }, { status: path === '/' ? 200 : 404 });
   },
 } satisfies ExportedHandler<Env>;
 
@@ -98,8 +104,7 @@ export class CityWar extends DurableObject<Env> {
 
   async load() {
     if (this.env.CITYWAR_SENTENCE) CFG.sentence = Math.max(30, Number(this.env.CITYWAR_SENTENCE) || CFG.sentence);
-    // faction bases and building footprints come from the district data that ships with the game
-    const md: any = await (await this.env.ASSETS.fetch('https://assets.local/data/nyc-midtown.json')).json();
+    const md: any = MD;
     let saved: Saved | null = null;
     if (!this.env.SUPABASE_URL || !this.key()) this.saving = 'off: SUPABASE_URL / SUPABASE_SERVICE_KEY not set';
     else {
