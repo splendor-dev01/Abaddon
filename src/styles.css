@@ -213,3 +213,5 @@ body.vil .go2{background:var(--vill)}
 @media (max-width:700px){.cw-op{top:auto;bottom:150px;width:calc(100% - 28px)}.cw-city{top:70px}.cw-prison{top:auto;bottom:150px;width:calc(100% - 28px)}}
 #mini.big{width:min(440px,80vw);height:min(440px,80vw)}
 .cw-on .kf{display:none}
+.skirm .abaddon-hud .hud-bl{display:none}
+.skirm .kf{top:214px}

@@ -170,3 +170,14 @@ the game.
 
 The game's lighting now also uses the slice's two CC0 Poly Haven HDRIs (`public/assets/street/hdri/`, listed above):
 "Modern Evening Street" for image-based light and reflections, "Cedar Bridge Sunset 2" for cloud structure in the sky.
+
+## City War (`src/conflict/`, `server/`)
+
+- **Sites, extract points, precinct and the prison location** are points on the district's real street grid,
+  placed at the named Midtown intersections (`SITES`, `EXTRACTS`, `PRECINCT` in `src/conflict/rules.ts`). The business
+  names (Corner bodega, Midtown Mercantile Bank, Forty-Seventh Gem Exchange) are invented and do not stand for real
+  businesses. The Midtown Detention Center is a fictional building, placed in the world away from the district.
+- **Prison textures** reuse the Poly Haven CC0 textures already listed above (concrete_wall_003, dirty_concrete,
+  asphalt_02, painted_metal_shutter).
+- **Server dependency:** `ws` 8.23.2 (MIT, github.com/websockets/ws), no dependencies of its own and no install
+  scripts. Dev-only type packages: `@types/node`, `@types/ws` (MIT, DefinitelyTyped).

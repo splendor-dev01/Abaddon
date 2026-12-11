@@ -122,6 +122,27 @@ function updAbaddonHud(v: View, me, objective: string, title: string, kind: stri
   inp.placeholder = CHAT.tab === 'system' ? 'City War feed' : L.kind === 'server' ? 'Message (Enter to send)' : 'Chat needs the City War server';
 }
 
+/** Skirmish (?mode=skirmish): the same HUD shows the player and the round objective; the City War feed and chat
+ *  have nothing to show there, so that panel is hidden rather than left looking usable. */
+let skT = 0;
+export function updSkirmishHud(p, dt: number) {
+  if (!p || (skT -= dt) > 0) return;
+  skT = 0.25;
+  if (!hudWired) {
+    hudWired = true;
+    wireHud();
+  }
+  const name = el('ahName');
+  if (!name) return;
+  document.body.classList.add('skirm');
+  name.textContent = p.name || 'Player';
+  el('ahSide').textContent = p.side === 'h' ? 'Hero' : 'Destroyer';
+  (el('ahHp') as HTMLElement).style.width = Math.round((100 * Math.max(0, p.hp)) / p.max) + '%';
+  el('ahQk').textContent = 'Skirmish';
+  el('ahQt').textContent = 'Times Square';
+  el('ahQs').textContent = (document.getElementById('objective')?.textContent || '').trim();
+}
+
 let alertT = 0,
   toastT = 0;
 export function cwBanner(title: string, msg: string, side: string) {

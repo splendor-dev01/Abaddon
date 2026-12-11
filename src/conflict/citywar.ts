@@ -19,7 +19,7 @@ import { DANGER } from '../crowds/peds';
 import { CFG, EXTRACTS, GUARD_PATHS, INCIDENT_TYPES, PRECINCT, PRISON, SITES, Side, View, guardAt, guardSees, isOver } from './rules';
 import { Link, LocalLink, NetLink } from './link';
 import { PRISON_O, PRISON_STATE, buildPrison, inPrisonArea, prisonSlide, updPrison } from './prison';
-import { CHAT, buildCwUi, chatPush, cwBanner, cwToast, updCwUi } from './cwui';
+import { CHAT, buildCwUi, chatPush, cwBanner, cwToast, updCwUi, updSkirmishHud } from './cwui';
 
 const params = new URLSearchParams(location.search);
 export const CW = {
@@ -35,7 +35,7 @@ export const CW = {
   digT: 0,
   fHeld: false,
   fPressed: false,
-  plan: null as null | { site: string; leader: string; at: number },
+  plan: null as null | { site: string; leader: string; at: number; age: number },
   nextPlan: 0,
   serverStatus: '',
   savedDist: 0,
@@ -196,7 +196,11 @@ function onResult(c, r) {
 let posT = 0,
   dangerT = 0;
 export function updCityWar(dt: number) {
-  if (!CW.enabled || !built) return;
+  if (!CW.enabled) {
+    if (S.mode === 'play') updSkirmishHud(player, dt);
+    return;
+  }
+  if (!built) return;
   if (!CW.link && S.mode === 'play' && player) connect();
   const L = CW.link;
   if (!L) return;
@@ -224,6 +228,7 @@ export function updCityWar(dt: number) {
   PRISON_STATE.backdoorOpen = me.st === 'IMPRISONED' && (me.backdoorUntil || 0) > v.now;
   PRISON_STATE.tunnelOpen = v.prison.tunnelOpenUntil > v.now;
   updPrison(v.now, v.prison.distractUntil, v.prison.distractStart);
+  if (CW.plan) CW.plan.age += dt;
   if (local()) planDestroyers(v);
   if (player && !player.inPrison) {
     CW.cityPos.x = player.x;
@@ -698,7 +703,8 @@ export function botGoal(f): null | { x: number; z: number; engage: number; stand
 function planDestroyers(v: View) {
   const live = Object.values(v.incidents).filter((i) => !isOver(i));
   if (live.length || CW.plan) {
-    if (CW.plan && v.now - CW.plan.at > 150) CW.plan = null; // gave up
+    // gave up: counted in frame time, like the bots' walk to the site (slow frames slow both)
+    if (CW.plan && CW.plan.age > 150) CW.plan = null;
     return;
   }
   if (!CW.nextPlan) CW.nextPlan = v.now + (S.side === 'v' ? 150 : 25);
@@ -713,7 +719,7 @@ function planDestroyers(v: View) {
     cz = free.reduce((a, f) => a + f.z, 0) / free.length;
   sites.sort((a, b) => Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz));
   const site = Math.random() < 0.7 ? sites[0] : pick(sites);
-  CW.plan = { site: site.id, leader: free[0].cw, at: v.now };
+  CW.plan = { site: site.id, leader: free[0].cw, at: v.now, age: 0 };
   feedLine('Word on the street: the Destroyers are moving on the ' + site.name + '.', 'v');
 }
 /** Prison life for bots: wander the yard; some look for their tool and dig when no guard is looking. */
@@ -1053,7 +1059,7 @@ function updVisuals(v: View, dt: number) {
     let l = lights.get(inc.id);
     const show = inc.arrived && !(isOver(inc) && now - inc.ended > 25);
     if (show && !l) {
-      l = new T.PointLight('#ff2a2a', 0, 40, 1.5);
+      l = new T.PointLight('#ff2a2a', 0, 32, 2);
       scene.add(l);
       lights.set(inc.id, l);
     }
@@ -1063,11 +1069,21 @@ function updVisuals(v: View, dt: number) {
         lights.delete(inc.id);
         continue;
       }
-      const site = SITES.find((s) => s.id === inc.site);
-      l.position.set(site.ax, 4, site.az);
+      // above the first parked patrol car (not over the storefront, where players stand), a strobe that tints the
+      // street without washing out the view
+      let at: { x: number; z: number } | null = null;
+      for (const [key, c] of cars) if (key.startsWith(inc.id + ':') && c.g.visible) {
+        at = c.g.position;
+        break;
+      }
+      if (!at) {
+        l.intensity = 0;
+        continue;
+      }
+      l.position.set(at.x, 6, at.z);
       const ph = Math.floor(S.time * 3) % 2;
       l.color.set(ph ? '#ff2a2a' : '#2a5bff');
-      l.intensity = 600 * (0.5 + 0.5 * Math.abs(Math.sin(S.time * 9)));
+      l.intensity = 90 * (0.5 + 0.5 * Math.abs(Math.sin(S.time * 9)));
     }
   }
   for (const k of lights.keys()) if (!v.incidents[k]) (scene.remove(lights.get(k)), lights.delete(k));
