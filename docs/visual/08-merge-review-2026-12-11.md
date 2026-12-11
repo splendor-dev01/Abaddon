@@ -104,3 +104,23 @@ the disabled controls and the plain-text panel render; the east end of the stree
 `npx tsc --noEmit` passes. `index.html` (the game) was not touched.
 
 ![Slice with the labelled HUD mock-up](img/slice-hud-mockup-2026-12-11.jpg)
+
+## 8.8 P1 street furniture added
+
+New module `src/street/furniture.ts`, called from `buildProps`. Everything is placed by rule along the real curbs
+and building lines from `w125.json`. The positions are not surveyed.
+
+| Piece | Count in the slice | Notes |
+|---|---|---|
+| Manhole covers | 14 | In the travel lanes and crossings, about every 28–46 m; cast-iron disc with an original "SEWER" pattern |
+| Cellar doors | 37 pairs | Diamond-plate steel leaves in an angle frame, about 0.8 m from the building line, only where the sidewalk is at least 3.5 m wide |
+| Sidewalk shed | 1 (18 m) | South sidewalk, x 30–48: green steel posts (collision), plywood deck at 3.3 m, parapet, 4 under-deck lights in the light pool |
+| Pay stations | 13 | One or two per block face, 0.7 m in from the curb, none in the opening camera's view |
+| Bus stop sign | 1 | North curb at x 44: original panel "BUS · W 125 St · M60-SBS · Bx15 · M100 M101" |
+
+Checked in Chromium (SwiftShader): the slice loads with no page errors; each piece was looked at from the game
+camera; `npx tsc --noEmit` passes. Cost: six extra meshes (draw calls) in total. Not done yet: a bus shelter,
+shed graffiti and posters, varied cellar-door sizes, and a hero bodega with original graffiti.
+
+![Sidewalk shed on the south side](img/slice-shed-2026-12-11.jpg)
+![Bus stop sign on the north curb](img/slice-bus-sign-2026-12-11.jpg)

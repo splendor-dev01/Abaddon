@@ -23,9 +23,10 @@ tracks **visual/geometry assets** and their approval state against the style gui
 | Asset | Source | Licence | State |
 |---|---|---|---|
 | Globe lamps, signals, blades, hydrants, litter baskets, trees | original code (`props.ts`); placement per DSNY/DOT patterns + Street Tree Census species | original | ✅ |
-| Subway entrance (railing, globes, station panel, route roundels) | original interpretation of NYC subway entrances | original; plain circles for routes (no MTA artwork) | ✅ |
+| Subway entrance (railing, globes, station panel) | original interpretation of NYC subway entrances | original; routes as plain white text (no MTA artwork or route colours) | ✅ |
 | ABADDON banner, storefront signs, OPEN neon | canvas atlas originals (`signs.ts`) | original | ✅ |
-| Construction shed, scaffolding | planned addition | original | 📋 planned |
+| Sidewalk shed (one, 18 m, south side across from the start) | original code (`furniture.ts`): curb-side posts, plywood deck at 3.3 m, parapet, under-deck lights | original | ✅ first version |
+| Manhole covers (14), cellar doors (37 pairs), pay stations (13), bus stop sign (1) | original code + original canvas atlas (`furniture.ts`); placed by rule along the real curbs and building lines, not from a dataset. Bus routes M60-SBS, Bx15, M100, M101 from general knowledge | original | ✅ first version |
 
 ## C. Surface textures
 

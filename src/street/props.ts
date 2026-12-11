@@ -8,6 +8,7 @@ import { CURB, GroundIndex } from './ground';
 import { Lights, HERO } from './facades';
 import { MeshBuilder, V3, lin, scale3 } from './mesh';
 import { canvasTex, plain } from './materials';
+import { buildFurniture } from './furniture';
 
 export type Collider = { x: number; z: number; r: number };
 
@@ -108,6 +109,8 @@ export function buildProps(data: StreetData, gi: GroundIndex, lights: Lights, co
   // ---- subway entrance on the north sidewalk just east of St Nicholas Ave
   const sx = crossings.find((c) => Math.abs(c) < 20) ?? 0;
   subway(steel, paint, glow, signs, gi, sx, lights, colliders);
+  // ---- P1 furniture: manholes, cellar doors, sidewalk shed, bus stop sign, pay stations (furniture.ts)
+  group.add(buildFurniture(gi, crossings, { free, take }, lights, colliders));
 
   // materials
   const barkTex = barkTexture();
