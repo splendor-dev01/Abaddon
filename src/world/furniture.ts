@@ -22,10 +22,31 @@ export const _o = new T.Object3D(),
   _col = new T.Color();
 export const FURN: any = {};
 export function treeGeo() {
+  // Street-tree canopy: a tapered trunk with several offset lobes of varied greens (vertex colours)
+  // instead of one big icosphere — reads as foliage mass at distance without leaf cards on the
+  // instanced geometry. Style target: references/environmental-lighting.md + city-architecture.md.
   const b = gb();
-  gbAdd(b, G.box, 0, 1.3, 0, '#6b4a33', { sx: 0.24, sy: 2.6, sz: 0.24 });
-  gbAdd(b, G.ico, 0, 3.6, 0, '#ffffff', { sx: 1.8, sy: 1.6, sz: 1.8 });
-  gbAdd(b, G.ico, 0.6, 4.5, -0.3, '#f0f0f0', { sx: 1.15, sy: 1.05, sz: 1.15, ry: 0.7 });
+  gbAdd(b, G.cyl, 0, 1.55, 0, '#5c4530', { sx: 0.17, sy: 3.1, sz: 0.17 });
+  gbAdd(b, G.cyl, 0, 3.1, 0, '#54402c', { sx: 0.11, sy: 1.1, sz: 0.11, rz: 0.18 });
+  const greens = ['#41602e', '#4c6c35', '#38542a', '#587a3d', '#2f4823', '#4a6630'];
+  const lobes: [number, number, number, number, number][] = [
+    [0, 4.35, 0, 1.55, 1.15],
+    [0.95, 4.05, 0.55, 1.15, 0.9],
+    [-0.9, 4.15, -0.5, 1.1, 0.88],
+    [0.55, 5.15, -0.65, 1.05, 0.85],
+    [-0.7, 5.05, 0.6, 1.0, 0.82],
+    [0.15, 5.85, 0.1, 0.95, 0.75],
+    [1.25, 4.75, -0.15, 0.8, 0.66],
+    [-1.3, 4.6, 0.15, 0.78, 0.64],
+    [0.35, 3.6, -0.95, 0.85, 0.7],
+    [-0.45, 3.7, 1.0, 0.82, 0.68],
+  ];
+  // G.ico (20 faces) per lobe: silhouette and colour variation carry the look — this geometry is
+  // instanced thousands of times, so the triangle budget matters more than lobe smoothness.
+  for (let i = 0; i < lobes.length; i++) {
+    const [x, y, z, s, sy] = lobes[i];
+    gbAdd(b, G.ico, x, y, z, greens[i % greens.length], { sx: s, sy, sz: s, ry: i * 0.7 });
+  }
   return gbGeo(b);
 }
 export function lampGeo() {

@@ -143,3 +143,27 @@ Techniques adopted into ABADDON pipeline:
   `scripts/visual-qa.py` (objective region comparison). Typecheck + captures clean.
 
 *Compliant with: HANDOFF.md rules. All stand-ins labelled; no placeholder presented as real.*
+
+---
+
+## MILESTONE 3 (branch arena/c1cff8b4-abaddon, 2026-12-11): GAME CITY VISUAL PASS (user-reported gap)
+
+The user compared the MAIN GAME (index.html) against `target-harlem-dusk.png` — the game city was
+still prototype quality (flat bright extrusions, icosphere-blob trees) while the validated visuals
+lived only in the street slice. This pass pushes the game toward the reference:
+
+- **HUD rebuilt in index.html**: reference layout (level ring + XP, quest, chat tabs, action row),
+  visibility tied to gameplay (`menu.ts`/`command.ts`), and — bug fix — fully click-through except
+  real widgets (the old panel was intercepting game button clicks; the screenshot tour died on it).
+- **Trees rebuilt** (`world/furniture.ts`): clustered multi-lobe canopies with green variation in
+  place of single icospheres. Triangle budget enforced after measurement (10.7M → 4.4M scene tris:
+  G.ico lobes, not G.ico1 — silhouette, not smoothness, carries the look).
+- **Dusk colour script on the game**: AgX tone mapping (renderer.ts), retuned exposure, darker
+  sidewalk/park colours, dusk-tuned facade palette (fewer pale walls, more lit windows at dusk).
+- **Verification**: full 12-shot game tour passes headless (scripts/screenshots.mjs now has the
+  @sparticuz chromium fallback + CPU-safe capture path: low quality + 960x540 for SwiftShader).
+  Region QA vs the user's before-screenshot and the target: ground darkened (82/85/90 → 39/45/55),
+  facade detail up (1345 → 2218), sky dusk-warm. Honest remaining gaps: warm ground light-pools
+  (slice-only tech, port planned), red-brick warmth at Times Square, photoreal depth.
+
+Also: `scripts/probe-game.mjs` (fast game liveness probe).

@@ -14,6 +14,24 @@ import { fileURLToPath } from 'node:url';
 // Playwright is resolved like require() so a globally installed copy works (no project dependency needed).
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+// Resolve a usable Chromium: prefer Playwright's own browser, fall back to @sparticuz/chromium
+// (headless shell shipped via npm, for sandboxes where the Playwright CDN is blocked).
+async function resolveBrowser() {
+  try {
+    const p = chromium.executablePath();
+    if (p && fs.existsSync(p)) return { executablePath: p, env: process.env };
+  } catch {}
+  const m = await import('@sparticuz/chromium');
+  const sp = m.default;
+  await m.inflate(path.join(root, 'node_modules/@sparticuz/chromium/bin/al2023.tar.br')).catch(() => {});
+  const exe = await sp.executablePath();
+  const libDir = '/tmp/al2023/lib';
+  return {
+    executablePath: exe,
+    env: { ...process.env, LD_LIBRARY_PATH: fs.existsSync(libDir) ? `${libDir}:${process.env.LD_LIBRARY_PATH ?? ''}` : process.env.LD_LIBRARY_PATH },
+  };
+}
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf('--' + k); return i < 0 ? d : args[i + 1]; };
 const flag = (k) => args.includes('--' + k);
@@ -25,7 +43,8 @@ const seed = +opt('seed', 12345);
 const mobile = flag('mobile');
 fs.mkdirSync(out, { recursive: true });
 
-const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const { executablePath, env } = await resolveBrowser();
+const browser = await chromium.launch({ executablePath, env, args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const ctx = await browser.newContext(mobile ? { ...devices['Pixel 7'] } : { viewport: { width: 1280, height: 720 }, deviceScaleFactor: dpr });
 const page = await ctx.newPage();
 const log = [];
@@ -43,7 +62,7 @@ if (REF) {
 }
 
 const wait = (ms) => page.waitForTimeout(ms);
-const shot = async (name) => { await page.screenshot({ path: path.join(out, name + '.png') }); console.log('  shot', name); };
+const shot = async (name) => { await page.screenshot({ path: path.join(out, name + '.png'), timeout: 180000 }); console.log('  shot', name); };
 const stats = async (label) => {
   const s = await page.evaluate(async () => {
     const fl = window.__fl; const i = fl.renderer.info;
@@ -70,9 +89,18 @@ await page.click('#cPlay'); await wait(3500); await shot('04-flyover');
 // SwiftShader is too slow to play the whole 7 s flyover; the game skips it on click/tap.
 await page.mouse.click(640, 360);
 await page.waitForFunction(() => window.__fl.S.mode === 'menu', null, { timeout: 60000 });
+// SwiftShader cannot render the full-quality city at capture speed; drop to low quality and a
+// smaller viewport for the CPU tour (real GPUs use the player's own quality setting).
+await page.evaluate(() => { window.__fl.ENV.quality = 'low'; });
+await page.setViewportSize({ width: 960, height: 540 });
 await wait(1500); await shot('05-character-builder');
 await page.fill('#callsign', 'Tester');
-await page.click('#goBtn'); await wait(4000); await shot('06-times-square-street');
+await page.click('#goBtn'); await wait(4000);
+// SwiftShader cannot render the full-quality city at capture speed; drop to low quality and a
+// smaller viewport for the CPU tour (real GPUs use the player's own quality setting).
+await page.evaluate(() => { window.__fl.ENV.quality = 'low'; });
+await page.setViewportSize({ width: 960, height: 540 });
+await wait(2500); await shot('06-times-square-street');
 results.stats.push(await stats('street'));
 // move forward a bit and punch, to exercise movement + combat
 await page.keyboard.down('KeyW'); await wait(1200); await page.keyboard.up('KeyW');

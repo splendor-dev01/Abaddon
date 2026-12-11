@@ -101,51 +101,85 @@
       <button class="join v" id="joinV" type="button"><svg viewBox="0 0 80 110" aria-hidden="true"><path d="M28 4l6 12h12l6-12 2 18c0 9-6 15-14 15s-14-6-14-15l2-18Zm-10 38c6-6 14-8 22-8s16 2 22 8l12 44-12 4-8-26v46H26V60l-8 26-12-4 12-44Z" fill="#ff3348"/></svg><b>Team Destroy the World</b><span>Break the defenses. Take the cities.</span></button>
     </div><p class="chN">You choose once. Everyone on the planet plays on one of the two sides.</p></div></div>
 <div id="abaddon-panel-host" hidden></div>
-<!-- ABADDON HUD — matched to reference "Dusk in Harlem" layout -->
-<div id="abaddon-hud" class="abaddon-hud" aria-label="ABADDON HUD">
-  <!-- Top-left: Player + Main Quest -->
+<!-- ABADDON HUD — matched to reference "Dusk in Harlem" layout. Click-through by default:
+     only real widgets take pointer events, so the game's own controls stay reachable. -->
+<div id="abaddon-hud" class="abaddon-hud" hidden aria-label="ABADDON HUD">
+  <!-- Top-left: Player (level ring + XP) + Main Quest -->
   <div class="hud-tl">
-    <div class="player-badge"><img src="assets/abaddon/vanguard_male_portrait.jpg" alt="AbaddonPlayer"/><div><b>AbaddonPlayer</b></div></div>
-    <div class="quest-box"><b>⭐ Main Quest</b><div>Explore Harlem</div><div class="sub">Talk to the locals (0/3)</div></div>
+    <div class="player-badge">
+      <div class="avatar-ring">
+        <img src="assets/abaddon/vanguard_male_portrait.jpg" alt="AbaddonPlayer"/>
+        <span class="lv-chip">Lv. 12</span>
+      </div>
+      <div class="player-meta">
+        <b>AbaddonPlayer</b>
+        <div class="xp-bar"><i style="width:62%"></i></div>
+      </div>
+    </div>
+    <div class="quest-box">
+      <div class="quest-title"><span class="dia">◆</span> Main Quest <button class="x" onclick="this.closest('.quest-box').style.display='none'" aria-label="Close quest">×</button></div>
+      <div class="quest-name">Take Times Square</div>
+      <div class="quest-sub"><span class="radio"></span> Push the line (0/3)</div>
+    </div>
   </div>
 
-  <!-- Top-right: Minimap label + street -->
-  <div class="hud-tr"><div class="map-label">W 125 St</div><div class="map-sub">Subwaybound · Morningside Ave</div></div>
-
-  <!-- Bottom-left: Chat -->
+  <!-- Bottom-left: chat with tabs -->
   <div class="hud-bl">
+    <div class="chat-tabs">
+      <button class="tab on">World</button><button class="tab">Crew</button><button class="tab">System</button>
+      <button class="x" style="margin-left:auto" onclick="document.querySelector('.hud-bl').style.display='none'" aria-label="Close chat">×</button>
+    </div>
     <div class="chat-line"><b>[World] NovaRex:</b> NYC hits different 🔥</div>
     <div class="chat-line"><b>[World] Dreamer:</b> Where's the best spot to chill?</div>
     <div class="chat-line"><b>[World] KingJay:</b> Join the crew — ABADDON!</div>
-    <input class="chat-input" type="text" placeholder="Type a message..." aria-label="Chat input"/>
+    <div class="chat-row">
+      <input class="chat-input" type="text" placeholder="Type a message..." aria-label="Chat input"/>
+      <button class="send" aria-label="Send">➤</button>
+    </div>
   </div>
 
-  <!-- Bottom-right: Icon grid -->
+  <!-- Bottom-right: action row -->
   <div class="hud-br">
-    <button onclick="console.log('Inventory')" aria-label="Inventory"><span>🎒</span><b>Inventory</b></button>
-    <button onclick="console.log('Skills')" aria-label="Skills"><span>⚡</span><b>Skills</b></button>
-    <button onclick="console.log('Map')" aria-label="Map"><span>🗺</span><b>Map</b></button>
-    <button onclick="console.log('Store')" aria-label="Store"><span>🛒</span><b>Store</b></button>
-    <button onclick="console.log('Settings')" aria-label="Settings"><span>⚙</span><b>Settings</b></button>
+    <button aria-label="Inventory"><span>🎒</span><b>Inventory</b></button>
+    <button aria-label="Skills"><span>⭐</span><b>Skills</b></button>
+    <button aria-label="Map"><span>📍</span><b>Map</b></button>
+    <button aria-label="Store"><span>🛍️</span><b>Store</b></button>
+    <button aria-label="Settings" onclick="document.querySelector('.settings')?.classList.toggle('hidden')"><span>⚙️</span><b>Settings</b></button>
   </div>
 </div>
 
 <style>
-.abaddon-hud { position:fixed; inset:0; pointer-events:none; z-index:50; font-family:system-ui,sans-serif; }
-.abaddon-hud .hud-tl { position:absolute; top:14px; left:14px; background:rgba(10,10,14,0.85); border:1px solid rgba(255,255,255,0.1); border-radius:10px; padding:10px 14px; color:#f0f0f0; pointer-events:auto; max-width:320px; }
-.abaddon-hud .player-badge { display:flex; align-items:center; gap:8px; }
-.abaddon-hud .player-badge img { width:36px; height:36px; border-radius:50%; border:2px solid #ffd25e; object-fit:cover; }
-.abaddon-hud .quest-box { margin-top:6px; color:#ffd25e; font-size:0.92rem; }
-.abaddon-hud .quest-box .sub { color:#aaa; font-size:0.82rem; }
-.abaddon-hud .hud-tr { position:absolute; top:14px; right:14px; background:rgba(10,10,14,0.7); border:1px solid rgba(255,255,255,0.08); border-radius:8px; padding:6px 12px; color:#fff; text-align:right; pointer-events:auto; }
-.abaddon-hud .map-label { font-weight:700; font-size:1.05rem; }
-.abaddon-hud .map-sub { font-size:0.8rem; color:#ccc; }
-.abaddon-hud .hud-bl { position:absolute; bottom:70px; left:14px; background:rgba(10,10,14,0.82); border:1px solid rgba(255,255,255,0.08); border-radius:10px; padding:10px; color:#eee; width:320px; pointer-events:auto; }
-.abaddon-hud .chat-line { font-size:0.85rem; margin-bottom:3px; }
-.abaddon-hud .chat-input { width:100%; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.15); border-radius:6px; padding:4px 8px; color:#fff; margin-top:6px; }
-.abaddon-hud .hud-br { position:absolute; bottom:14px; right:14px; display:flex; gap:8px; pointer-events:auto; }
-.abaddon-hud .hud-br button { background:rgba(10,10,14,0.8); border:1px solid rgba(255,255,255,0.15); color:#fff; border-radius:8px; padding:8px 10px; font-size:0.78rem; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:2px; min-width:64px; }
+.abaddon-hud { position:fixed; inset:0; pointer-events:none; z-index:30; font-family:system-ui,-apple-system,'Segoe UI',sans-serif; }
+.abaddon-hud[hidden] { display:none; }
+.abaddon-hud .hud-tl { position:absolute; top:14px; left:14px; display:flex; flex-direction:column; gap:8px; max-width:330px; pointer-events:none; }
+.abaddon-hud .player-badge { display:flex; align-items:center; gap:10px; background:rgba(10,10,14,0.78); border:1px solid rgba(255,255,255,0.1); border-radius:12px; padding:10px 14px 10px 10px; }
+.abaddon-hud .avatar-ring { position:relative; width:58px; height:58px; border-radius:50%; padding:2px; background:conic-gradient(#ffd25e 62%, rgba(255,255,255,0.18) 0); }
+.abaddon-hud .avatar-ring img { width:100%; height:100%; border-radius:50%; object-fit:cover; border:2px solid #0a0a0e; display:block; }
+.abaddon-hud .lv-chip { position:absolute; bottom:-7px; left:50%; transform:translateX(-50%); background:#15151c; border:1px solid rgba(255,210,94,0.7); color:#ffd25e; font-size:10px; font-weight:700; padding:1px 7px; border-radius:8px; white-space:nowrap; }
+.abaddon-hud .player-meta b { color:#fff; font-size:14px; display:block; margin-bottom:5px; }
+.abaddon-hud .xp-bar { width:170px; height:7px; border-radius:5px; background:rgba(255,255,255,0.12); overflow:hidden; }
+.abaddon-hud .xp-bar i { display:block; height:100%; border-radius:5px; background:linear-gradient(90deg,#3f7fe0,#6fb1ff); }
+.abaddon-hud .quest-box { background:rgba(10,10,14,0.78); border:1px solid rgba(255,255,255,0.1); border-radius:12px; padding:10px 12px; color:#e8e8ee; font-size:13px; }
+.abaddon-hud .quest-title { color:#ffd25e; font-weight:700; display:flex; align-items:center; gap:6px; }
+.abaddon-hud .quest-title .x { margin-left:auto; pointer-events:auto; }
+.abaddon-hud .quest-name { margin:3px 0 3px 2px; font-weight:600; }
+.abaddon-hud .quest-sub { color:#b9bfd0; display:flex; align-items:center; gap:7px; }
+.abaddon-hud .radio { width:11px; height:11px; border-radius:50%; border:1.5px solid #9aa2b5; display:inline-block; }
+.abaddon-hud .x { background:none; border:none; color:#8b92a6; font-size:16px; cursor:pointer; line-height:1; padding:0 2px; }
+.abaddon-hud .x:hover { color:#fff; }
+.abaddon-hud .hud-bl { position:absolute; bottom:104px; left:14px; background:rgba(10,10,14,0.72); border:1px solid rgba(255,255,255,0.09); border-radius:12px; padding:8px 10px 10px; color:#e6e9f2; width:330px; pointer-events:none; }
+.abaddon-hud .chat-tabs { display:flex; align-items:center; gap:4px; margin-bottom:7px; }
+.abaddon-hud .chat-tabs .tab { background:none; border:none; color:#9aa2b5; font-size:13px; font-weight:600; padding:3px 9px; border-radius:7px; cursor:pointer; pointer-events:auto; }
+.abaddon-hud .chat-tabs .tab.on { color:#ffd25e; background:rgba(255,210,94,0.12); }
+.abaddon-hud .chat-line { font-size:12.5px; margin:2px 0; color:#dfe3ee; }
+.abaddon-hud .chat-line b { color:#8fc3ff; font-weight:600; }
+.abaddon-hud .chat-row { display:flex; gap:6px; margin-top:7px; }
+.abaddon-hud .chat-input { flex:1; background:rgba(255,255,255,0.07); border:1px solid rgba(255,255,255,0.14); border-radius:8px; padding:6px 10px; color:#fff; font-size:12.5px; pointer-events:auto; }
+.abaddon-hud .send { background:rgba(116,56,224,0.28); border:1px solid rgba(164,107,255,0.5); color:#cdb2ff; border-radius:8px; width:34px; cursor:pointer; pointer-events:auto; }
+.abaddon-hud .hud-br { position:absolute; bottom:14px; right:14px; display:flex; gap:8px; }
+.abaddon-hud .hud-br button { background:rgba(10,10,14,0.78); border:1px solid rgba(255,255,255,0.13); color:#fff; border-radius:11px; padding:9px 11px; font-size:11.5px; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:3px; min-width:66px; pointer-events:auto; }
 .abaddon-hud .hud-br button:hover { border-color:#ffd25e; }
+.abaddon-hud .hud-br button span { font-size:18px; line-height:1; }
 </style>
 
 <!-- ABADDON Skin Selection Panel -->

@@ -167,6 +167,7 @@ export function enterCity() {
   menuMode = 'play';
   $('menu').hidden = true;
   $('hud').hidden = false;
+  $('abaddon-hud').hidden = false;
   $('banner').hidden = true;
   S.ctl = 0;
   S.round = 1;
