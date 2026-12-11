@@ -397,8 +397,11 @@ async function main() {
   const sent1 = V1.p.sentenceEnd,
     id1 = V1.me;
   await V1.close();
-  await sleep(400);
-  ok(H1.v.players[id1].online === false && H1.v.players[id1].st === 'IMPRISONED', 'a disconnected prisoner stays in prison on the server');
+  // Players far from the viewer (a prisoner seen from the city) only arrive with the full state, once a second.
+  ok(
+    (await until(() => H1.v.players[id1].online === false, 3000, 'offline')) && H1.v.players[id1].st === 'IMPRISONED',
+    'a disconnected prisoner stays in prison on the server',
+  );
   await V1.connect();
   ok(V1.me === id1 && V1.p.st === 'IMPRISONED' && V1.p.sentenceEnd === sent1, 'reconnecting returns the same player with the same sentence');
   r = await V1.send({ t: 'join', name: 'Vex', side: 'h' });
