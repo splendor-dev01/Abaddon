@@ -81,10 +81,38 @@ page. A game served anywhere else (Vite, the claude.ai artifact) stays solo unle
 The repository has a `Dockerfile` (builds the game, then runs the server on port 8080), a Render blueprint
 (`render.yaml`) and a Fly.io config (`fly.toml`). Everyone who opens the host's URL plays in the same city.
 
-- **Render**: on render.com, New → Blueprint, pick this repository. Or use the deploy button:
-  `https://render.com/deploy?repo=https://github.com/splendor-dev01/Abaddon`. The free plan sleeps after 15 idle
-  minutes (the next visit waits about a minute) and has no disk, so the city's state resets on every restart. A paid
-  plan with the disk in `render.yaml` keeps it.
+#### Free setup (no payment): game files and server on separate hosts
+
+The game is a ~35 MB download per player (browsers cache it after the first visit); the server only sends City War
+state. Free server plans have small traffic allowances (Render's Hobby workspace: 5 GB a month, shared by free
+services; going over suspends them for the rest of the month), so serve the game files from a static host without a
+traffic cap and run only the server on the free plan.
+
+1. **Server on Render (free, no card).** render.com → New → Blueprint → this repository (or
+   `https://render.com/deploy?repo=https://github.com/splendor-dev01/Abaddon`). Note its URL, e.g.
+   `https://abaddon-xxxx.onrender.com`. Opening `/status` there shows it running.
+2. **Game on Cloudflare Pages (free, no traffic cap).** dash.cloudflare.com → Workers & Pages → Create → Pages →
+   connect GitHub → this repository. Build command `npm run build`, output directory `dist`. Environment variables:
+   `NODE_VERSION` = `22` and `VITE_CITYWAR_SERVER` = `wss://abaddon-xxxx.onrender.com` (the step 1 URL, `wss://`
+   instead of `https://`). Every push to `main` redeploys. Share the `*.pages.dev` URL with players.
+
+Any page can also join a server with `?server=wss://host` in its URL; `?server=off` plays solo.
+
+Measured load (30 simulated players walking and sending positions 10 times a second, server on one core of a 2.3 GHz
+Xeon): 11% of a core, 91 MB of memory, 5.5 KB/s sent per player. 15 players: 5% of a core, 1.5 KB/s each. State
+messages are compressed (permessage-deflate) and players' slow-changing details are sent once a second, so an hour
+with 30 players online sends about 0.6 GB; 5 GB covers roughly 250 player-hours a month.
+
+Free-plan limits to know (Render):
+
+- The server sleeps after 15 minutes without players; the next player waits about a minute for it to wake.
+- No disk: the city's state (control, prisoners, credits, stats) resets whenever it restarts or sleeps.
+- About 0.1 CPU: fine for typical play; 30 players all online at once sits at that limit.
+
+Paid options remove these: a Render paid instance with the disk in `render.yaml`, or Fly.io with a volume.
+
+- **Render (one URL)**: the blueprint also serves the game itself from the server, so its URL alone is a playable
+  online game. On the free plan that spends the traffic allowance on game downloads; use the split above instead.
 - **Fly.io**: `fly launch --copy-config --no-deploy`, `fly volumes create citywar --size 1`, `fly deploy`. The volume
   keeps the state. Keep one machine: the server holds the whole city in memory.
 

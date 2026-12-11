@@ -62,7 +62,7 @@ function save() {
 }
 
 /* ---------------------------------------------------------------- connections */
-type Client = { ws: WebSocket; id: string; chatAt: number };
+type Client = { ws: WebSocket; id: string; chatAt: number; known: Set<string> };
 const clients = new Set<Client>();
 const COMMANDS = new Set(['pos', 'start', 'hit', 'arrest', 'bribe', 'dig', 'distract', 'join', 'leave']);
 
@@ -159,7 +159,13 @@ const http = createServer((req, res) => {
   res.writeHead(404, { 'content-type': 'text/plain' });
   res.end('not found');
 });
-const wss = new WebSocketServer({ server: http, maxPayload: 4096 });
+// state messages are compressed (permessage-deflate, built into every browser): the full City War view is ~20 KB of
+// JSON ten times a second per player, ~1.5 KB compressed. Uncompressed, 30 players would send ~10 GB an hour.
+const wss = new WebSocketServer({
+  server: http,
+  maxPayload: 4096,
+  perMessageDeflate: { threshold: 256, zlibDeflateOptions: { level: 1 }, concurrencyLimit: 4 },
+});
 
 wss.on('connection', (ws) => {
   let cl: Client | null = null;
@@ -194,7 +200,7 @@ wss.on('connection', (ws) => {
       const p = A.s.players[id];
       if (!p) return ws.close(1013, r.why || 'cannot join');
       p.lastN = -1; // the client starts counting its commands again
-      cl = { ws, id, chatAt: 0 };
+      cl = { ws, id, chatAt: 0, known: new Set<string>() };
       clients.add(cl);
       ws.send(JSON.stringify({ t: 'welcome', id, side: p.side, why: r.ok ? '' : r.why }));
       ws.send(JSON.stringify({ t: 'state', v: A.view(id) }));
@@ -235,9 +241,27 @@ wss.on('connection', (ws) => {
 });
 
 /* ---------------------------------------------------------------- loop */
+// Ten states a second; a player's slow-changing details (name, side, stats...) go out in full once a second and to
+// a client that has not had them yet; the states in between carry only what moves. The client merges them
+// (src/conflict/link.ts). This keeps a 30-player server inside a free plan's CPU and bandwidth.
+const STATIC_KEYS = ['name', 'side', 'bot', 'max', 'stats'];
+let tickN = 0;
 setInterval(() => {
   A.tick(now());
-  for (const c of clients) if (c.ws.readyState === WebSocket.OPEN) c.ws.send(JSON.stringify({ t: 'state', v: A.view(c.id) }));
+  const full = tickN++ % 10 === 0;
+  for (const c of clients) {
+    if (c.ws.readyState !== WebSocket.OPEN) continue;
+    const v: any = A.view(c.id);
+    if (!full) {
+      for (const [id, p] of Object.entries<any>(v.players)) {
+        if (id === c.id || !c.known.has(id)) continue;
+        for (const k of STATIC_KEYS) delete p[k];
+      }
+      v.lite = 1;
+    }
+    for (const id in v.players) c.known.add(id);
+    c.ws.send(JSON.stringify({ t: 'state', v }));
+  }
 }, 100);
 setInterval(() => {
   // the world changes every tick (timers, officers): save every 2 s and on shutdown

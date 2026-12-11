@@ -113,7 +113,17 @@ export class NetLink implements Link {
         return;
       }
       if (d.t === 'welcome') this.me = d.id;
-      else if (d.t === 'state') this.v = d.v;
+      else if (d.t === 'state') {
+        // between full states the server sends only what moves for players we already know: merge onto the last
+        // full details (server/citywar-server.ts)
+        const v = d.v;
+        if (v.lite && this.v) {
+          const prev = this.v.players || {};
+          for (const id in v.players) v.players[id] = Object.assign({}, prev[id], v.players[id]);
+          delete v.lite;
+        }
+        this.v = v;
+      }
       else if (d.t === 'chat') this.onChat(d);
       else if (d.t === 'res') {
         const c = this.sent.get(d.n);
