@@ -28,7 +28,7 @@ const HIDE = -1;
 
 export const PLAYER_BASES = ['player_male', 'player_female'];
 export const CIV_BASES = ['civ_male_a', 'civ_male_b', 'civ_male_c', 'civ_female_a', 'civ_female_b', 'civ_female_c'];
-// the streetwear pair of the W 125th St slice (street.html); not loaded by the game unless asked for
+// the streetwear pair of the W 125th St slice (street.html): the game's default fighters
 export const STREET_BASES = ['street_male', 'street_female'];
 // Playable skins (silhouette sets). Index = skin field `sk`.
 export const SETS = [
@@ -37,6 +37,8 @@ export const SETS = [
   { id: 'rogue', n: 'Rogue Commander', hg: 2 },
   { id: 'dread', n: 'Dread Knight', hg: 3 },
   { id: 'celestial', n: 'Celestial', hg: 5 },
+  // realistic people in streetwear, as in street.html (street_male / street_female bases): the default since 2026-12-11
+  { id: 'street', n: 'Streetwear', hg: 0 },
 ];
 export const HEADGEAR_PIECES = ['hg_bare', 'hg_helmet', 'hg_mask', 'hg_horns', 'hg_hood', 'hg_halo'];
 export const CAPE_PIECES = [null, 'cape_short', 'cape_long'];
@@ -50,7 +52,7 @@ let envTex: T.Texture = null;
 
 export async function loadHumans(onProgress?: (k: number) => void, only?: string[]) {
   const loader = new GLTFLoader();
-  const names = only || [...PLAYER_BASES, ...CIV_BASES];
+  const names = only || [...PLAYER_BASES, ...STREET_BASES, ...CIV_BASES];
   let done = 0;
   await Promise.all(
     names.map(async (n) => {

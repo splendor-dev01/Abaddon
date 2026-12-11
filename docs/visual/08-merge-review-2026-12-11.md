@@ -228,3 +228,31 @@ Still to do:
 ![In the game: the Times Square plaza, with the game's billboards and Fault Line core kept](img/game-times-square-plaza-2026-12-11.jpg)
 ![In the game, streamed version: the Save the World spawn on Broadway, south of Times Square](img/game-spawn-broadway-2026-12-11.jpg)
 ![The same, at night](img/game-spawn-broadway-night-2026-12-11.jpg)
+
+## 8.11 Fighters are real people in streetwear (Streetwear skin set)
+
+The owner asked for the game's skins to be real humans, as in `street.html`. The player, other players and bots now
+use the same two characters as the street slice (`street_male` / `street_female`):
+- MakeHuman bodies with photographed skin;
+- real clothes (jacket, tee, cargo joggers, high-tops, gloves) and real hair;
+- motion-captured animation.
+
+**How it works:**
+- They are a new skin set, **Streetwear** (`SETS` in `humans.ts`, `streetFighterLook` in `skins.ts`). It is the
+  default for both teams.
+- **Team colours:** the faction colour goes on the trims, the ABADDON mark and a tint of the jacket. Save the World
+  takes the preset's suit colour (blue, silver, white); Destroy the World takes its accent (crimson, ember). The health
+  bars keep their team colours.
+- **Bots:** every bot is in streetwear, half male and half female at random.
+- **Saved profiles:** a profile saved before this change moves to Streetwear once (profile field `v: 2`). Afterwards
+  the player's own choice is kept.
+- **Armour sets kept:** Vanguard, Shadow Operative, Rogue Commander, Dread Knight and Celestial stay in the wardrobe.
+- **Wardrobe:** skin tone, headgear and cape only change the armour sets. For Streetwear the wardrobe greys them out
+  and says so.
+
+**Still to do:**
+- More than two streetwear outfits. Every fighter shares one outfit per body, so the teams differ only in colour.
+- Lower-detail versions for distant characters (each is about 70,000 triangles).
+
+![Wardrobe with the Streetwear set](img/game-wardrobe-streetwear-2026-12-11.jpg)
+![A Save the World bot in streetwear, Midtown](img/game-bot-streetwear-2026-12-11.jpg)

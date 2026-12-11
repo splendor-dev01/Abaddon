@@ -2,7 +2,7 @@
 import * as T from 'three';
 import { disposeHuman } from '../characters/humans';
 import { makeRig } from '../characters/rig';
-import { HERO_P, TONES, VILL_P } from '../characters/skins';
+import { HERO_P, STREET_SET, TONES, VILL_P } from '../characters/skins';
 import { scene } from '../core/renderer';
 import { HERO, VILL, pick } from '../core/util';
 /* ================= fighters ================= */
@@ -40,7 +40,8 @@ export function botSkin(side) {
     cp: Math.floor(Math.random() * 3),
     bd: Math.floor(Math.random() * 3),
     em: Math.floor(Math.random() * 6),
-    sk: Math.floor(Math.random() * 5),
+    // bots are real people in streetwear, like the default player (the armour sets stay in the wardrobe)
+    sk: STREET_SET,
     gd: Math.random() < 0.5 ? 0 : 1,
   };
 }

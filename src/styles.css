@@ -99,6 +99,7 @@ body.vil #bA{border-color:var(--vill)}
 .seg{display:flex;flex-wrap:wrap;gap:6px}
 .seg button{border:1px solid var(--line2);background:var(--raised);border-radius:6px;padding:7px 11px;font-size:13px;font-weight:600}
 .seg button[aria-pressed=true]{border-color:var(--fault);background:#17223a}
+.seg button:disabled,.tones button:disabled{opacity:.35;cursor:not-allowed}
 .mpanel input[type=text]{width:100%;background:var(--raised);border:1px solid var(--line2);border-radius:6px;color:var(--bone);padding:10px 12px;font:inherit;user-select:text;-webkit-user-select:text}
 .go{width:100%;margin-top:20px;border:0;border-radius:8px;padding:15px;font:900 28px/1 var(--display);text-transform:uppercase;color:#07101c;background:var(--hero)}
 body.vil .go{background:var(--vill)}

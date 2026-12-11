@@ -11,6 +11,7 @@ import {
   TONES,
   VILL_P,
   cleanSkin,
+  STREET_SET,
   defaultSkin,
 } from '../characters/skins';
 import { resetBots, spawnPt } from '../combat/ai';
@@ -96,6 +97,11 @@ export function refreshMenu(rebuild) {
   segBuild('segCape', CAPES, 'cp');
   segBuild('segBuild', BUILDS, 'bd');
   segBuild('segEmb', EMBS, 'em');
+  // the Streetwear set has its own hair and photographed skin: these controls only change the armour sets
+  const street = S.skin.sk === STREET_SET;
+  $('setNote').hidden = !street;
+  for (const id of ['tones', 'segHead', 'segCape'])
+    for (const b of $(id).querySelectorAll('button')) (b as HTMLButtonElement).disabled = street;
   if (rebuild && player) {
     player.skin = cleanSkin(S.skin, side);
     player.side = side;
@@ -128,7 +134,7 @@ $('sideV').addEventListener('click', () => {
 });
 export function saveProfile() {
   try {
-    localStorage.setItem('faultline.nyc.v1', JSON.stringify({ side: S.side, name: S.name, skin: S.skin }));
+    localStorage.setItem('faultline.nyc.v1', JSON.stringify({ side: S.side, name: S.name, skin: { ...S.skin, v: 2 } }));
   } catch (e) {}
 }
 export function loadProfile() {
@@ -138,6 +144,9 @@ export function loadProfile() {
       S.side = o.side;
       S.name = cleanName(o.name);
       S.skin = cleanSkin(o.skin, o.side);
+      // profiles saved before the realistic Streetwear set existed (2026-12-11) move to it once; the armour sets
+      // stay available in the wardrobe
+      if (!o.skin || o.skin.v !== 2) S.skin.sk = STREET_SET;
       S.skinSet = true;
     }
   } catch (e) {}

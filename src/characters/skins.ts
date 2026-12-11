@@ -28,6 +28,8 @@ export const VILL_P = [
   { n: 'Wraith', su: '#15171d', ac: '#8a1c2b', gl: '#e9e3f0' },
   { n: 'Inferno', su: '#3a0a0e', ac: '#c2541c', gl: '#ffb03b' },
 ];
+/** Index of the Streetwear set (realistic people, as in street.html): the default look of every fighter. */
+export const STREET_SET = SETS.findIndex((s) => s.id === 'street');
 export function defaultSkin(side) {
   const p = (side === 'h' ? HERO_P : VILL_P)[0];
   return {
@@ -39,7 +41,7 @@ export function defaultSkin(side) {
     cp: 1,
     bd: 1,
     em: side === 'h' ? 0 : 2,
-    sk: side === 'h' ? 0 : 3,
+    sk: STREET_SET,
     gd: 0,
   };
 }
@@ -73,6 +75,7 @@ const mix = (a: string, b: string, t: number) => {
 /** Combatant look: skin set + headgear + cape over a full-body suit, in the faction's palette. */
 export function fighterLook(sk, side): Look {
   const set = SETS[sk.sk] || SETS[0];
+  if (set.id === 'street') return streetFighterLook(sk, side);
   const base = sk.gd === 1 ? 'player_female' : 'player_male';
   // bare heads wear real (MakeHuman) hair; the original sculpted hair piece hg_bare stays in the model as a fallback
   const realHair = sk.hg === 0 ? mhPieces(base, 'mh_hair_')[0] : null;
@@ -104,6 +107,30 @@ export function fighterLook(sk, side): Look {
       [1.07, 1.02, 1.08],
     ][sk.bd] as [number, number, number],
   };
+}
+
+/**
+ * Streetwear fighter: the street.html pair (real clothes and hair, photographed skin), with the faction in the
+ * trims, the ABADDON mark and the glow. Headgear, cape and skin tone do not apply to this set (the menu says so).
+ */
+function streetFighterLook(sk, side): Look {
+  const L = streetLook(sk.gd === 1);
+  const hero = side === 'h';
+  // faction colour: the preset's strongest colour (hero suits are blue, villain accents crimson)
+  const team = hero ? sk.su : sk.ac;
+  L.colors = {
+    ...L.colors,
+    ACCENT: team,
+    GLOW: sk.gl,
+    // jacket and backpack: near-black with a hint of the faction
+    SUIT: mix(team, '#111114', 0.86),
+  };
+  L.scale = [
+    [0.95, 1, 0.95],
+    [1, 1, 1],
+    [1.07, 1.02, 1.08],
+  ][sk.bd] as [number, number, number];
+  return L;
 }
 
 // ---------------------------------------------------------------- ordinary people
