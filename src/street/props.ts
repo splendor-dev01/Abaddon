@@ -142,6 +142,9 @@ const lampLast = { n: -1e9, s: -1e9 };
  * curb lines in any orientation instead of along one east-west street. Trees and hydrants are at their surveyed
  * positions; lamps stand every ~30 m, 0.6 m in from the curb, arm over the road; a litter basket every ~70 m.
  */
+// one set of materials for every block the game streams in
+let CURB_MATS: Record<string, T.Material> | null = null;
+
 export function buildCurbProps(data: StreetData, gi: GroundIndex, lights: Lights) {
   const group = new T.Group();
   group.name = 'props';
@@ -203,14 +206,23 @@ export function buildCurbProps(data: StreetData, gi: GroundIndex, lights: Lights
       carry = ((carry % 30) + 30) % 30;
     }
   }
+  const M = (CURB_MATS ||= {
+    steel: plain(0.45, 0.75),
+    paint: plain(0.5, 0.3),
+    bark: new T.MeshStandardMaterial({ map: barkTexture(), roughness: 0.95, vertexColors: true }),
+    leaves: leafMaterial(),
+    glow: glowMaterial(),
+    soil: new T.MeshStandardMaterial({ color: 0x241c16, roughness: 1, vertexColors: true }),
+    wire: wireMaterial(),
+  });
   const mats: [MeshBuilder, T.Material, string][] = [
-    [steel, plain(0.45, 0.75), 'steel'],
-    [paint, plain(0.5, 0.3), 'paint'],
-    [bark, new T.MeshStandardMaterial({ map: barkTexture(), roughness: 0.95, vertexColors: true }), 'bark'],
-    [leaves, leafMaterial(), 'leaves'],
-    [glow, glowMaterial(), 'glow'],
-    [soil, new T.MeshStandardMaterial({ color: 0x241c16, roughness: 1, vertexColors: true }), 'soil'],
-    [wire, wireMaterial(), 'wire'],
+    [steel, M.steel, 'steel'],
+    [paint, M.paint, 'paint'],
+    [bark, M.bark, 'bark'],
+    [leaves, M.leaves, 'leaves'],
+    [glow, M.glow, 'glow'],
+    [soil, M.soil, 'soil'],
+    [wire, M.wire, 'wire'],
   ];
   for (const [b, m, name] of mats) {
     if (!b.count) continue;

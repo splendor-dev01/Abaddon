@@ -41,6 +41,10 @@ type Style = {
 
 export type Lights = { x: number; y: number; z: number; c: V3; i: number; r: number; kind: string }[];
 
+/** Optional hooks for the game, which builds many blocks: a fast "is this point street" test and shared materials. */
+export const FACADE_OPTS: { isStreet?: (x: number, z: number) => boolean; shareMaterials?: boolean } = {};
+let SHARED: Record<string, T.Material> | null = null;
+
 export function buildBuildings(data: StreetData, idx: BuildingIndex, lights: Lights) {
   const group = new T.Group();
   group.name = 'buildings';
@@ -49,7 +53,9 @@ export function buildBuildings(data: StreetData, idx: BuildingIndex, lights: Lig
   const mb = (k: string, ex?: Record<string, number>) => B[cell + k] || (B[cell + k] = new MeshBuilder(ex));
   const sidewalks = data.sidewalk,
     roads = data.roadbed;
-  const isStreet = (x: number, z: number) => sidewalks.some((p) => inPoly(x, z, p)) || roads.some((p) => inPoly(x, z, p));
+  const isStreet =
+    FACADE_OPTS.isStreet ||
+    ((x: number, z: number) => sidewalks.some((p) => inPoly(x, z, p)) || roads.some((p) => inPoly(x, z, p)));
 
   for (const b of data.buildings) {
     const st = style(b);
@@ -101,6 +107,23 @@ export function buildBuildings(data: StreetData, idx: BuildingIndex, lights: Lig
   }
 
   // materials (one draw call each, shared by every building)
+  const mats = FACADE_OPTS.shareMaterials ? (SHARED ||= facadeMaterials()) : facadeMaterials();
+  for (const key in B) {
+    const k = key.slice(key.indexOf('|') + 1);
+    const m = mats[k];
+    if (!m) throw new Error('no material ' + k);
+    const mesh = new T.Mesh(B[key].build(), m);
+    mesh.name = 'bld:' + k;
+    mesh.castShadow = !k.startsWith('flat') && k !== 'neon' && k !== 'glass';
+    mesh.receiveShadow = k !== 'neon';
+    if (k === 'neon') mesh.renderOrder = 2;
+    group.add(mesh);
+  }
+  group.userData.mats = mats;
+  return group;
+}
+
+function facadeMaterials() {
   const mats: Record<string, T.Material> = {};
   for (const id of BRICKS_OLD.concat([BRICK_NEW])) {
     mats['brick:' + id] = pbr(id, { normal: 1.2 });
@@ -122,19 +145,7 @@ export function buildBuildings(data: StreetData, idx: BuildingIndex, lights: Lig
   neon.color.setScalar(3.0);
   mats.neon = neon;
   mats.ac = plain(0.55, 0.2);
-  for (const key in B) {
-    const k = key.slice(key.indexOf('|') + 1);
-    const m = mats[k];
-    if (!m) throw new Error('no material ' + k);
-    const mesh = new T.Mesh(B[key].build(), m);
-    mesh.name = 'bld:' + k;
-    mesh.castShadow = !k.startsWith('flat') && k !== 'neon' && k !== 'glass';
-    mesh.receiveShadow = k !== 'neon';
-    if (k === 'neon') mesh.renderOrder = 2;
-    group.add(mesh);
-  }
-  group.userData.mats = mats;
-  return group;
+  return mats;
 }
 
 // ---------------------------------------------------------------- style by year, height and footprint

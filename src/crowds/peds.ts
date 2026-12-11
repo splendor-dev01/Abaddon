@@ -205,7 +205,7 @@ export function updPeds(dt, now) {
     p.z = _ep.z + _ep.tx * o;
     p.yaw = Math.atan2(tx, tz);
     p.ph += dt * v * 3.2;
-    const bob = Math.abs(Math.sin(p.ph)) * 0.05,
+    const bob = Math.abs(Math.sin(p.ph)) * 0.05 + groundAt(p.x, p.z),
       sw = Math.sin(p.ph) * 0.55 * (v / 1.4);
     _o.position.set(p.x, bob, p.z);
     _o.rotation.set(0, p.yaw, 0);

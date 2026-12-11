@@ -61,7 +61,7 @@ import { PEDS, initPeds, updPeds } from './crowds/peds';
 import { BW, TS } from './data/nyc';
 import { ENV, QUAL, sky, stars, updEnv, updRain } from './environment/env';
 import { initLook, renderCity } from './environment/look';
-import { DIST, buildDistrict, coveredByDistrict, loadDistrict, updDistrict } from './world/district';
+import { DIST, buildDistrict, claimBuildings, loadDistrict, updDistrict } from './world/district';
 import { buildGlobe, gCam, gScene, setGlobeClock, updGlobe } from './globe/globe';
 import { indexNodes, initStaging } from './navigation/nav';
 import { netTick } from './net/multiplayer';
@@ -103,10 +103,10 @@ async function boot() {
   loadProfile();
   setProg(0.02, 'Lighting: dusk HDRI from Poly Haven');
   await initLook();
-  setProg(0.025, 'Times Square at street level: NYC Open Data footprints, sidewalks, curbs, trees, hydrants');
+  setProg(0.025, 'Midtown at street level: NYC Open Data footprints, sidewalks, curbs, trees, hydrants');
   await loadDistrict();
-  // the street-level district replaces the simplified buildings it covers
-  if (DIST.on) for (const t of TILE_ARR) t.list = t.list.filter((b) => !coveredByDistrict(b.cx, b.cz));
+  // the street-level district replaces the simplified buildings it covers, block by block
+  claimBuildings(TILE_ARR);
   setProg(0.03, 'Reading NYC Open Data footprints for ' + BLD.length.toLocaleString() + ' Midtown buildings');
   await nextFrame();
   initFacades();
@@ -162,10 +162,10 @@ async function boot() {
     'Detailing Times Square and Midtown streets',
   );
   if (DIST.on) {
-    setProg(0.865, 'Times Square at street level: facades, storefronts, sidewalks and street furniture');
+    setProg(0.865, 'Midtown at street level: facades, storefronts, sidewalks and street furniture');
     await nextFrame();
     try {
-      await buildDistrict(scene);
+      await buildDistrict(scene, TS.x, TS.z, nextFrame);
     } catch (e) {
       console.error('Street-level district failed to build', e);
     }

@@ -85,7 +85,8 @@ function curbFaces(m: MeshBuilder, ring: number[], inside: (x: number, z: number
   }
 }
 
-export function buildGround(data: StreetData) {
+/** game: false for the game, which has its own land and water under the district and no W 125th St markings */
+export function buildGround(data: StreetData, slice = true) {
   const group = new T.Group();
   group.name = 'ground';
   const road = new MeshBuilder(),
@@ -105,7 +106,7 @@ export function buildGround(data: StreetData) {
   }
   // under everything: asphalt to the edge of the data window, so gaps between polygons never show the void
   const [x0, x1, z0, z1] = data.meta.window;
-  road.quad([x0, -0.03, z1], [x1, -0.03, z1], [x1, -0.03, z0], [x0, -0.03, z0], [0, 1, 0], [x0, z1, x1, z1, x1, z0, x0, z0], [0.8, 0.8, 0.8]);
+  if (slice) road.quad([x0, -0.03, z1], [x1, -0.03, z1], [x1, -0.03, z0], [x0, -0.03, z0], [0, 1, 0], [x0, z1, x1, z1, x1, z0, x0, z0], [0.8, 0.8, 0.8]);
 
   const asphalt = wetGround(pbr('asphalt_02', { normal: 0.9 }), { height: heightTex('asphalt_02'), heightSize: 3, puddle: 0.6, film: 0.62, darken: 0.32 });
   const sidewalk = wetGround(pbr('concrete_pavement', { normal: 0.7, color: 0x86837c }), {
@@ -130,7 +131,7 @@ export function buildGround(data: StreetData) {
     mesh.layers.set(LAYER_GROUND);
     group.add(mesh);
   }
-  group.add(markings(data));
+  if (slice) group.add(markings(data));
   return group;
 }
 

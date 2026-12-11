@@ -155,62 +155,76 @@ draw calls helps the CPU on any machine; the triangle count matters on weak GPUs
 
 ![Opening view with the bigger crowd](img/slice-crowd-2026-12-11.jpg)
 
-## 8.10 The slice's look brought into the game (Times Square district)
+## 8.10 The slice's look brought into the game (Midtown, streamed by block)
 
 The owner asked for the whole game city to look like `street.html`. What exists now, in the game (`index.html`):
 
-**Whole city: lighting and materials only.**
-- The slice's dusk HDRI (CC0, Poly Haven) lights the city and fills its reflections, and adds cloud structure to the sky.
-  The game's time-of-day colours are kept.
-- Post chain: bloom, a colour grade and ACES tone mapping. It is off at the low quality setting.
-- Every Lambert material in the city became a PBR material (`MeshStandardMaterial`).
-- Outside Times Square the buildings are still the game's simplified boxes with window textures.
+**Whole of the game's playable Midtown, at street level near the player.** This is about 29th to 65th St, river to
+river: 7,115 game buildings.
+- `src/world/district.ts` loads `public/data/district_midtown.json` (real NYC Open Data layers, 3.8 MB, see
+  DATA_SOURCES).
+- It builds the real sidewalk, roadbed and median polygons once for the whole area, with 16 cm curbs and the slice's
+  PBR asphalt, pavers and granite.
+- Buildings, trees, hydrants, lamps and litter baskets are sorted into 150 m blocks. Each block has three versions:
+  - **Detailed**, within 230 / 330 / 450 m of the player on low / medium / high quality, built with the slice's own
+    generators:
+    - storefronts with interiors and signs, windows with reveals, cornices, fire escapes and AC units, up to 14 / 26 /
+      40 m, with the slice's shader facade above;
+    - census street trees, hydrants, and lamps every 30 m along the real curbs.
+  - **The game's textured boxes**, out to the game's usual detail range.
+  - **The game's plain boxes** beyond that.
+- Detailed blocks are built one at a time as the player moves (one every 0.2 s at most), and dropped behind them.
+  In a headless Chromium one block took 40–110 ms to build.
+- Light pools from shop windows and lamps are baked into the ground around the player and re-baked as they move. The
+  six nearest lights are real point lights.
+- People (fighters, the realistic crowd and the distant instanced crowd) stand on the kerb height.
 
-**Times Square district at street level: W 42nd to W 48th St, 6th to 8th Ave (885 × 774 m).**
-`src/world/district.ts` runs the slice's own generators on `public/data/district_times_square.json` (real NYC Open
-Data layers, see DATA_SOURCES). It builds:
-- 546 real building footprints with the slice's facades: storefronts with interiors and signs, windows with reveals,
-  cornices, fire escapes and AC units. Facade detail stops at a height set by the quality setting when the game
-  loads: 14 m on low, 26 m on medium, 40 m on high. Above that, towers get the slice's shader facade.
-- The real sidewalk, roadbed and median polygons, with 16 cm curbs and the slice's PBR asphalt, pavers and granite.
-- 349 census street trees, 189 hydrants, and lamps every 30 m along the real curbs, with litter baskets.
-- Light pools from shop windows and lamps baked into the ground, and the six nearest lights following the player.
-- People stand on the kerb height.
+**Whole city: lighting and materials.**
+- The slice's dusk HDRI (CC0, Poly Haven) lights the city and fills its reflections, and adds cloud structure to the sky.
+- Bloom, a colour grade and ACES tone mapping, except on low quality.
+- PBR materials.
+- Outside Midtown (the far skyline, the boroughs), the buildings are the game's simple boxes as before.
 
 **Kept from the game:**
-- the game's lane markings, crosswalks and signals, lifted onto the sidewalk where needed;
-- billboards, combat, bots, traffic, the crowd and multiplayer.
+- lane markings, crosswalks and signals;
+- billboards and the Fault Line core;
+- combat, bots, traffic and the crowd;
+- multiplayer.
 
-**Left out of the district:**
-- the game's own buildings, road ribbons, trees, lamps and hydrants there;
-- elsewhere they are unchanged.
+**Left out where the district covers the city:**
+- the game's own buildings (its tiles no longer hold them);
+- road ribbons, trees, lamps and hydrants.
 
-`?district=0` turns the district off for comparison.
+`?district=0` turns the district off for comparison. `?district=times_square` loads only Times Square.
 
 **Differences from `street.html`:**
 - No planar reflection pass, because it would draw the whole city twice. The wet ground reflects a dim share of the
   haze colour, which follows the time of day, plus the light pools.
 - No ambient occlusion pass.
-- The district has none of the slice's parked cars or P1 furniture (manholes, cellar doors, pay stations, the shed, the
-  bus sign).
+- None of the slice's parked cars or P1 furniture (manholes, cellar doors, pay stations, the shed, the bus sign).
 - The W 125th St lane markings are not used.
 
-**Cost.** Measured in Chromium (SwiftShader, 1280×720, medium quality, shadows on), over two frames:
+**Cost.** Measured in Chromium (SwiftShader, 1280×720, medium quality, shadows on), summed over two frames:
+- **Triangles:** about the same as the old city, because the game's detailed boxes are no longer built for the
+  district (6.6–9.9 M against 8.7–10.2 M).
+- **Draw calls:** about doubled (1,680–3,000 against 1,000–1,750), as each detailed block has its own meshes.
+- **Geometry:** about 230 MB on the GPU for the 16 blocks around Times Square.
+- **Loading:** about 1.5 s longer.
 
-| View | City only (`?district=0`) | With the district |
-|---|---|---|
-| Street level, cross street near W 45th St | 984 calls, 8.6 M triangles | 1,786 calls, 13.8 M triangles |
-| Plaza, Times Square | 1,262 calls, 10.2 M triangles | 1,558 calls, 12.7 M triangles |
-| 60 m up, looking north | 1,445 calls, 9.3 M triangles | 2,554 calls, 16.2 M triangles |
+This software renderer runs at about 1 frame a second, so it cannot show real frame rates. These need checking on real
+hardware.
 
-The building meshes are split into 150 m cells, so the camera and the shadow map skip blocks they cannot see. This
-cut the district's cost from about +6 M to about +2 M triangles per frame. Loading takes about 2 s longer.
+Earlier the same day, a first version built all of Times Square (546 buildings) in full detail at once. That is the
+two pictures below, and it cost +6 M triangles a frame before splitting into cells and 326 MB of geometry. Covering
+Midtown that way would have needed several GB, hence the streaming.
 
 Still to do:
-- the rest of Midtown at this level of detail (more `district_*.json` windows);
-- a lower-detail version for blocks far from the player;
-- the slice's parked cars and P1 furniture in the district;
-- the realistic crowd and player characters (task 20).
+- a version of the detailed blocks with less detail at middle distance;
+- the slice's parked cars and P1 furniture;
+- the realistic crowd and player characters everywhere (task 20);
+- a frame-rate check on real hardware.
 
-![In the game: a cross street near W 45th St, Times Square district, dusk](img/game-times-square-street-2026-12-11.jpg)
+![In the game: a cross street near W 45th St, Times Square, dusk](img/game-times-square-street-2026-12-11.jpg)
 ![In the game: the Times Square plaza, with the game's billboards and Fault Line core kept](img/game-times-square-plaza-2026-12-11.jpg)
+![In the game, streamed version: the Save the World spawn on Broadway, south of Times Square](img/game-spawn-broadway-2026-12-11.jpg)
+![The same, at night](img/game-spawn-broadway-night-2026-12-11.jpg)

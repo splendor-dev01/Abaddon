@@ -147,6 +147,7 @@ the game.
 
 | File | Area | Contents | Sources | Licence |
 |---|---|---|---|---|
+| `district_midtown.json` | The game's whole playable Midtown: its district rectangle (about 29th to 65th St, river to river: 12th Ave to the East River) plus 60 m, from the bounding box lat 40.7386-40.7783, lon -74.0092 to -73.9546, fetched 2026-12-11 | 7,406 building footprints with roof height, ground elevation, year and BIN; 985 sidewalk, 2,024 roadbed and 821 median polygons; 5,658 curb lines; 9,578 live street trees; 2,651 hydrants (3.8 MB) | NYC Open Data 5zhs-2jue, 52n9-sdep, i36f-5ih7, ees7-4ufv, 5xvt-8cbk, uvpi-gqnh, 5bgh-vtsn | NYC Open Data Terms of Use |
 | `district_times_square.json` | W 42nd to W 48th St, 6th to 8th Ave (lat 40.7555-40.7625, lon -73.9905 to -73.9800), fetched 2026-12-11 | 546 building footprints with roof height, ground elevation, year and BIN; 55 sidewalk, 111 roadbed and 54 median polygons; 285 curb lines; 349 live street trees (species, trunk diameter); 189 hydrants | NYC Open Data 5zhs-2jue, 52n9-sdep, i36f-5ih7, ees7-4ufv, 5xvt-8cbk, uvpi-gqnh, 5bgh-vtsn | NYC Open Data Terms of Use |
 
 The game's lighting now also uses the slice's two CC0 Poly Haven HDRIs (`public/assets/street/hdri/`, listed above):
