@@ -64,3 +64,9 @@ tracks **visual/geometry assets** and their approval state against the style gui
 
 Legend: ✅ approved/first version · 🔨 in progress · 📋 planned.
 Approval = passes `asset-qa.md` at gameplay framing.
+
+## G. Combat/action visual reference library (`assets/visual-references/`)
+
+| Set | Role | Source | State |
+|---|---|---|---|
+| 12 scene frames (combat, weapons, destruction, world) | source-of-truth art references for combat/action systems | AI-generated original reference art (see `assets/visual-references/README.md` provenance); identity locked to `reference/concepts/` | 9 generated 2026-12-11 (1376×768, QC-passed); `npc-intelligence`, `melee-combat`, `large-scale-city-battle` pending next generation slot |
