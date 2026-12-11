@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ABADDON: W 125th St, Harlem (vertical slice)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<style>
+  html,body{margin:0;height:100%;background:#05070d;color:#e9eef8;font:14px/1.4 system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+  #view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+  .panel{position:fixed;background:rgba(8,10,16,.62);border:1px solid rgba(160,140,255,.18);border-radius:10px;padding:10px 14px;backdrop-filter:blur(6px)}
+  #where{top:14px;left:14px;max-width:360px}
+  #where b{display:block;font-size:15px;letter-spacing:.02em}
+  #where span{color:#a9b2c8;font-size:12px}
+  #help{bottom:14px;left:14px;font-size:12px;color:#c9d0e0}
+  #help kbd{display:inline-block;min-width:18px;padding:0 5px;margin:0 2px;border:1px solid #556;border-radius:4px;background:#151a26;color:#fff;font:600 11px/18px system-ui;text-align:center}
+  #help[hidden],#loading[hidden]{display:none}
+  #loading{position:fixed;inset:0;display:grid;place-items:center;background:#05070d;z-index:5}
+  #loading p{color:#c9d0e0;font-size:15px}
+  #back{color:#b89cff}
+</style>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="W 125th St in Harlem. Move with W A S D, look with the mouse."></canvas>
+<div class="panel" id="where">
+  <b>W 125th St · Harlem, Manhattan</b>
+  <span>Vertical slice: Morningside Ave to Frederick Douglass Blvd and the next block east. Playing as <span id="who">…</span>.</span>
+</div>
+<div class="panel" id="help">
+  <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk · <kbd>Shift</kbd> run · <kbd>Space</kbd> hop · mouse or arrows: look · wheel: zoom ·
+  <kbd>Tab</kbd> switch character · <kbd>R</kbd> rain · <kbd>H</kbd> hide this · <a id="back" href="./index.html">back to the game</a>
+</div>
+<div id="loading"><p id="status">Loading…</p></div>
+<script type="module" src="/src/street/main.ts"></script>
+</body>
+</html>

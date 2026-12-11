@@ -8,8 +8,8 @@
 // Dev-only lineup of characters, drawn with the game's own renderer settings and character module.
 import * as T from 'three';
 import { renderer, LEGACY_LIGHT } from '/src/core/renderer.ts';
-import { loadHumans, Human } from '/src/characters/humans.ts';
-import { fighterLook, civilianLook, defaultSkin, HERO_P, VILL_P } from '/src/characters/skins.ts';
+import { loadHumans, Human, PLAYER_BASES, CIV_BASES, STREET_BASES } from '/src/characters/humans.ts';
+import { fighterLook, civilianLook, streetLook, defaultSkin, HERO_P, VILL_P } from '/src/characters/skins.ts';
 const q = new URLSearchParams(location.search);
 renderer.setPixelRatio(devicePixelRatio);
 renderer.setSize(innerWidth, innerHeight, false);
@@ -21,7 +21,7 @@ sun.position.set(3, 6, 5); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2
 Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 4, bottom: -1 }); scene.add(sun);
 const ground = new T.Mesh(new T.PlaneGeometry(40, 40), new T.MeshStandardMaterial({ color: 0x4a4d52, roughness: 0.9 }));
 ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
-await loadHumans();
+await loadHumans(undefined, [...PLAYER_BASES, ...CIV_BASES, ...STREET_BASES]);
 const mode = q.get('mode') || 'sets';
 const clip = q.get('clip') || 'idle', t = parseFloat(q.get('t') || '0.5');
 const looks = [];
@@ -33,6 +33,8 @@ if (mode === 'sets') {
     const sk = Object.assign(defaultSkin(side), { su: p.su, ac: p.ac, gl: p.gl, sk: i, gd, hg: [1, 4, 2, 3, 5][i], cp: +(q.get('cp') ?? (i === 3 ? 2 : 0)) });
     looks.push(fighterLook(sk, side));
   }
+} else if (mode === 'street') {
+  looks.push(streetLook(false), streetLook(true));
 } else if (mode === 'heads') {
   for (let i = 0; i < 6; i++) looks.push(fighterLook(Object.assign(defaultSkin('h'), { hg: i, cp: 0, gd: i % 2 }), 'h'));
 } else {

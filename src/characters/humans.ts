@@ -28,6 +28,8 @@ const HIDE = -1;
 
 export const PLAYER_BASES = ['player_male', 'player_female'];
 export const CIV_BASES = ['civ_male_a', 'civ_male_b', 'civ_male_c', 'civ_female_a', 'civ_female_b', 'civ_female_c'];
+// the streetwear pair of the W 125th St slice (street.html); not loaded by the game unless asked for
+export const STREET_BASES = ['street_male', 'street_female'];
 // Playable skins (silhouette sets). Index = skin field `sk`.
 export const SETS = [
   { id: 'vanguard', n: 'Vanguard', hg: 1 },
@@ -46,9 +48,9 @@ type Base = { scene: T.Object3D; clips: T.AnimationClip[]; meta: any };
 const BASES: Record<string, Base> = {};
 let envTex: T.Texture = null;
 
-export async function loadHumans(onProgress?: (k: number) => void) {
+export async function loadHumans(onProgress?: (k: number) => void, only?: string[]) {
   const loader = new GLTFLoader();
-  const names = [...PLAYER_BASES, ...CIV_BASES];
+  const names = only || [...PLAYER_BASES, ...CIV_BASES];
   let done = 0;
   await Promise.all(
     names.map(async (n) => {
@@ -62,10 +64,18 @@ export async function loadHumans(onProgress?: (k: number) => void) {
     }),
   );
   // a small neutral studio environment so metal armour has something to reflect (characters only)
-  const pm = new T.PMREMGenerator(renderer);
-  envTex = pm.fromScene(new RoomEnvironment(), 0.04).texture;
-  pm.dispose();
+  if (!envTex) {
+    const pm = new T.PMREMGenerator(renderer);
+    envTex = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    pm.dispose();
+  }
 }
+/** Light characters with another environment map (the street slice uses its dusk HDRI); call before creating them. */
+export function setHumanEnv(tex: T.Texture, intensity = 1) {
+  envTex = tex;
+  envScale = intensity;
+}
+let envScale = 1;
 export const humansReady = () => Object.keys(BASES).length > 0;
 /** Names of the MakeHuman pieces a base carries with a given prefix (e.g. 'mh_hair_', 'mh_suit_'). */
 export function mhPieces(base: string, prefix: string): string[] {
@@ -87,7 +97,7 @@ function paletteMaterial(body: boolean, map: T.Texture = null) {
     roughness: 0.6,
     metalness: 0,
     envMap: envTex,
-    envMapIntensity: 0.55,
+    envMapIntensity: 0.55 * envScale,
   });
   const u = {
     uPal: { value: Array.from({ length: NROLE }, () => new T.Color(0.5, 0.5, 0.5)) },
@@ -219,7 +229,7 @@ export class Human {
         const geo = o.geometry as T.BufferGeometry;
         if (isMH(o.name)) {
           const src = o.material as T.MeshStandardMaterial;
-          const m = new T.MeshStandardMaterial({ map: src.map, roughness: 0.85, metalness: 0, envMap: envTex, envMapIntensity: 0.35 });
+          const m = new T.MeshStandardMaterial({ map: src.map, roughness: 0.85, metalness: 0, envMap: envTex, envMapIntensity: 0.35 * envScale });
           if (ALPHA_MH(o.name)) {
             // strands are alpha-cut cards: no sorting needed, both faces drawn
             m.alphaTest = 0.4;

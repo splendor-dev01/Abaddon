@@ -137,7 +137,8 @@ def outfit_material():
 
 
 # ---------------------------------------------------------------- shells
-def shell(ctx, name, vpred, offset, role_fn, rim=None, rim_role=None, decimate=0.45, rim_out=0.0, relax=10):
+def shell(ctx, name, vpred, offset, role_fn, rim=None, rim_role=None, decimate=0.45, rim_out=0.0, relax=10, subdiv=0,
+          cuts=(), lift=(2.2, 1.5)):
     """Copy the body faces whose vertices all satisfy vpred(i), push them out by offset (m, or fn(co)), give each
     face a role (role_fn(center, normal)) at full resolution, split at role borders so panel lines stay crisp,
     decimate, and close the border with an inward rim. The body vertices it fully covers are recorded so the game
@@ -157,6 +158,10 @@ def shell(ctx, name, vpred, offset, role_fn, rim=None, rim_role=None, decimate=0
         ctx.collect.update(v.index for v in inner)
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if f not in kept], context='FACES_ONLY')
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
+    if subdiv:  # finer faces: smoother print and panel borders, and room for folds (streetwear)
+        bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=subdiv, use_grid_fill=True)
+    for pco, pno in cuts:  # exact edge loops where a panel or stripe ends (plane through pco, normal pno)
+        bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], dist=1e-5, plane_co=pco, plane_no=pno)
     # relax the border: a selection made of whole faces has stair steps; slide border vertices towards the
     # average of their border neighbours so hems and necklines become smooth curves
     for _ in range(relax):
@@ -174,7 +179,7 @@ def shell(ctx, name, vpred, offset, role_fn, rim=None, rim_role=None, decimate=0
     ring2 = {e.other_vert(v) for v in ring1 for e in v.link_edges} - ring1
     for v in bm.verts:
         off = offset(v.co) if callable(offset) else offset
-        off *= 2.2 if v in ring1 else (1.5 if v in ring2 else 1.0)
+        off *= lift[0] if v in ring1 else (lift[1] if v in ring2 else 1.0)
         v.co += v.normal * off
     bm.normal_update()
     rl = _role_layer(bm)
@@ -816,3 +821,548 @@ def tag_body_regions(ctx):
     me = ctx.body.data
     at = me.attributes.new('_region', 'FLOAT', 'POINT')
     at.data.foreach_set('value', [float(r) for r in ctx.region])
+
+
+# ---------------------------------------------------------------- streetwear: the two playable characters of the W 125th St slice
+# Original designs after the ABADDON turnaround (reference/concepts/abaddon-characters-turnaround.webp): black open jacket
+# over a tee, cargo joggers, high-top sneakers, fingerless gloves; male: twists with a fade and a backpack; female:
+# cropped jacket with white sleeves and purple trim, high-waisted cargo pants with a belt, long braids in a high
+# ponytail and hoop earrings. The sneakers carry ABADDON's own chevron mark on the side (no commercial logo shapes).
+def _hash3(x, y, z):
+    h = math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453
+    return h - math.floor(h)
+
+
+def _vnoise(p, s):
+    """Smooth 3D value noise in [0, 1] with cells of s metres (folds, coils)."""
+    x, y, z = p.x / s, p.y / s, p.z / s
+    ix, iy, iz = math.floor(x), math.floor(y), math.floor(z)
+    fx, fy, fz = x - ix, y - iy, z - iz
+    fx, fy, fz = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy), fz * fz * (3 - 2 * fz)
+    acc = 0.0
+    for dx in (0, 1):
+        for dy in (0, 1):
+            for dz in (0, 1):
+                acc += (fx if dx else 1 - fx) * (fy if dy else 1 - fy) * (fz if dz else 1 - fz) * _hash3(ix + dx, iy + dy, iz + dz)
+    return acc
+
+
+def _sstep(a, b, x):
+    t = min(1.0, max(0.0, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+
+
+def _verts(ctx, regions, pred=lambda c: True):
+    ids = {R[n] for n in regions}
+    return [ctx.co[i] for i in range(len(ctx.co)) if ctx.region[i] in ids and i not in ctx.eye and pred(ctx.co[i])]
+
+
+def _mid_y(ctx):
+    return (ctx.chest_y + ctx.back_y) / 2
+
+
+def _arm_s(ctx, c):
+    """Position along the arm, projected on the bones (rest pose): 0 shoulder joint, 1 elbow, 2 wrist."""
+    m = (lambda v: v) if c.x > 0 else mirror
+    sh, el, wr = m(ctx.sh), m(ctx.el), m(ctx.wr)
+    a = el - sh
+    s = (c - sh).dot(a) / a.length_squared
+    if s <= 1:
+        return s
+    b = wr - el
+    return 1 + (c - el).dot(b) / b.length_squared
+
+
+def _arm_cuts(ctx, values):
+    """Cut planes across both arms at the given _arm_s values."""
+    out = []
+    for m in ((lambda v: v), mirror):
+        sh, el, wr = m(ctx.sh), m(ctx.el), m(ctx.wr)
+        for s in values:
+            if s <= 1:
+                out.append((sh.lerp(el, s), (el - sh).normalized()))
+            else:
+                out.append((el.lerp(wr, s - 1), (wr - el).normalized()))
+    return out
+
+
+def _leg_cuts(ctx, angles):
+    """Cut planes through each leg's bone axes at the given _leg_angle values (degrees)."""
+    out = []
+    for side, m in ((1, lambda v: v), (-1, mirror)):
+        up, kn, an = m(ctx.up), m(ctx.kn), m(ctx.an)
+        for a, b in ((up, kn), (kn, an)):
+            ax = (b - a).normalized()
+            for deg in angles:
+                t = math.radians(deg)
+                d = Vector((math.cos(t) * side, -math.sin(t), 0))
+                out.append((a, ax.cross(d).normalized()))
+    return out
+
+
+def _chevron(bm, rl, P, role, size=0.05, t=0.0025):
+    """ABADDON's mark as geometry (crisp at any distance): a V with swept wings, lying on a surface.
+    P(u, v) -> point on the surface (u across, v up, in metres from the centre); front faces -Y."""
+    s = size
+    out = Vector((0, -1, 0))
+    for sg in (1, -1):
+        _strap(bm, rl, P(0, -0.55 * s), P(sg * 0.5 * s, 0.25 * s), out, 0.16 * s, t, role)  # V
+        _strap(bm, rl, P(sg * 0.3 * s, 0.05 * s), P(sg * 0.95 * s, 0.45 * s), out, 0.11 * s, t, role)  # wing
+
+
+def _leg_angle(ctx, c):
+    """Angle (degrees) of a point around the leg's bone axis: 0 = straight out to the side, 90 = forward."""
+    m = (lambda v: v) if c.x > 0 else mirror
+    up, kn, an = m(ctx.up), m(ctx.kn), m(ctx.an)
+    a, b = (kn, up) if c.z > kn.z else (an, kn)
+    t = min(1.0, max(0.0, (c.z - a.z) / max(1e-4, b.z - a.z)))
+    ctr = a.lerp(b, t)
+    side = 1 if c.x > 0 else -1
+    return math.degrees(math.atan2(-(c.y - ctr.y), (c.x - ctr.x) * side))
+
+
+def _strap(bm, rl, a, b, out, w, t, role):
+    """Flat strap from a to b lying on a surface whose outward direction is `out`."""
+    d = b - a
+    L = d.length
+    Z = d.normalized()
+    X = out.cross(Z).normalized()
+    Y = Z.cross(X).normalized()
+    M = Matrix((X * w, Y * t, Z * L)).transposed().to_4x4()
+    M.translation = (a + b) / 2
+    add_prim(bm, rl, 'cube', M, role)
+
+
+def street_tee(ctx, name, female):
+    mid = _mid_y(ctx)
+    z0 = ctx.waist + 0.13 if female else ctx.hip.z - 0.03  # crop top ends under the ribs
+    sleeve = 0.32 if female else 0.42
+    ez = ctx.spine1.z + (0.07 if female else -0.01)
+
+    def pred(i):
+        r, c = ctx.region[i], ctx.co[i]
+        if r == R['upperarm']:
+            return _arm_s(ctx, c) < sleeve
+        return r in (R['torso'], R['pelvis']) and c.z > z0
+
+    tee = shell(ctx, name, pred, 0.006, lambda c, n: CLOTH, decimate=0.5, rim=0.0, subdiv=1, lift=(1.3, 1.1))
+
+    def front(u, v):  # chest surface point (body front + tee), u across, v up
+        vv = _verts(ctx, ['torso'], lambda c: abs(c.x - u) < 0.02 and abs(c.z - (ez + v)) < 0.02 and c.y < mid)
+        return Vector((u, min(c.y for c in vv) - 0.0085, ez + v))
+
+    mark = rigid(ctx, name + '_print', lambda bm, rl: _chevron(bm, rl, front, TRIM if female else DARK, 0.055),
+                 lambda co: [('Spine1', 1.0)])
+    return [tee, mark]
+
+
+def street_jacket(ctx, name, female):
+    mid = _mid_y(ctx)
+    wr = abs(ctx.wr.x)
+    hem = ctx.waist + 0.12 if female else ctx.hip.z - 0.0
+    gap0, gap1 = (0.05, 0.135) if female else (0.03, 0.07)  # hers sits open at the sides of the chest  # open front: narrow at the collar, wider at the hem
+
+    def gap(z):
+        return gap0 + (gap1 - gap0) * _sstep(ctx.neck.z - 0.02, ctx.neck.z - 0.3, z)
+
+    def pred(i):
+        r, c = ctx.region[i], ctx.co[i]
+        if r not in (R['torso'], R['upperarm'], R['forearm'], R['pelvis']):
+            return False
+        if r in (R['torso'], R['pelvis']):
+            if c.z < hem:
+                return False
+            if c.y < mid and abs(c.x) < gap(c.z):
+                return False
+        if r == R['forearm'] and abs(c.x) > wr - 0.03:
+            return False
+        return True
+
+    tv = _verts(ctx, ['torso'], lambda c: c.y < mid)
+    bust = min(tv, key=lambda c: c.y)  # most forward point of the chest
+
+    def off(co):
+        o = 0.021 + 0.004 * _vnoise(co, 0.08)
+        if co.y < mid and hem < co.z < bust.z and abs(co.x) < abs(ctx.sh.x) - 0.02:
+            o += max(0.0, co.y - (bust.y + 0.005)) * 0.9  # fabric falls straight from the chest, it does not hug under it
+        if abs(co.x) > abs(ctx.el.x) - 0.02:  # sleeves pushed up and bunched on the forearm
+            d = (co - ctx.el).length if co.x > 0 else (co - mirror(ctx.el)).length
+            o += 0.006 * (0.5 + 0.5 * math.sin(d * 110 + _vnoise(co, 0.04) * 3))
+        if co.z < hem + 0.05 and abs(co.x) < abs(ctx.sh.x):
+            o = 0.016  # ribbed hem hugs the body
+        return o
+
+    def role(c, n):
+        ax = abs(c.x)
+        front = c.y < mid
+        torso = ax < abs(ctx.sh.x) - 0.01
+        if torso and c.z < hem + 0.05:
+            return ACCENT if female else DARK  # ribbed hem
+        if _arm_s(ctx, c) > 1.72 and not torso:
+            return DARK  # ribbed cuff
+        if front and torso and abs(ax - gap(c.z)) < 0.012:
+            return ACCENT if female else ARMOR  # zip tape (purple) / metal zipper
+        s = _arm_s(ctx, c)
+        if female:
+            if 0.05 < s < 1.0 and not torso:
+                return ACCENT if 0.9 < s else TRIM  # white upper sleeve, purple band above the elbow
+            if 1.0 <= s < 1.22:
+                return ACCENT
+            return SUIT
+        if 1.08 < s < 1.22:
+            return TRIM  # white band below the elbow
+        if 0.25 < s < 0.6 and n.z > 0.2 and c.y > mid - 0.03 and c.y < mid + 0.06:
+            return CLOTH2  # sleeve patch
+        return SUIT
+
+    bands = [0.05, 0.9, 1.0, 1.22, 1.72] if female else [1.08, 1.22, 1.72]
+    cuts = _arm_cuts(ctx, bands) + [(Vector((0, 0, hem + 0.05)), Vector((0, 0, 1)))]
+    jacket = shell(ctx, name + '_body', pred, off, role, decimate=0.5, rim=0.004, rim_role=DARK, subdiv=1, cuts=cuts, lift=(1.2, 1.08))
+    # hood lying on the shoulders, and the collar around the neck
+    nv = _verts(ctx, ['neck'])
+    nyb = max(c.y for c in nv)
+    nyf = min(c.y for c in nv)
+    nx = max(abs(c.x) for c in nv)
+    ncy = (nyb + nyf) / 2
+    nz = ctx.neck.z
+
+    def hood(bm, rl):
+        add_prim(bm, rl, 'cyl', trs(Vector((0, ncy + 0.005, nz - 0.035)), (nx + 0.03, (nyb - nyf) / 2 + 0.03, 0.06)),
+                 lambda f: (ACCENT if female else SUIT), u=20, r2=1.08, caps=False)
+        add_prim(bm, rl, 'sphere', trs(Vector((0, nyb + 0.05, nz - 0.06)), (0.15, 0.06, 0.1), (0.35, 0, 0)), SUIT, u=18, v=10)
+        add_prim(bm, rl, 'sphere', trs(Vector((0, nyb + 0.035, nz - 0.03)), (0.12, 0.045, 0.06), (0.2, 0, 0)), ACCENT if female else SUIT, u=16, v=8)
+        if not female:  # drawstrings
+            for s in (1, -1):
+                a = Vector((s * 0.035, nyf - 0.02, nz - 0.03))
+                b = Vector((s * 0.045, ctx.chest_y - 0.04, nz - 0.17))
+                add_prim(bm, rl, 'cyl', trs((a + b) / 2, (0.0035, 0.0035, (b - a).length), aim(a, b)), DARK, u=6)
+
+    def hood_w(co):
+        return [('Neck', 0.35), ('Spine1', 0.65)] if co.z > nz - 0.07 else [('Spine1', 1.0)]
+
+    return [jacket, rigid(ctx, name + '_hood', hood, hood_w)]
+
+
+def street_pants(ctx, name, female):
+    top = ctx.hip.z + (0.13 if female else 0.07)
+    cuff0 = ctx.an.z + 0.035
+
+    def pred(i):
+        r, c = ctx.region[i], ctx.co[i]
+        return r in (R['pelvis'], R['thigh'], R['shin']) and cuff0 < c.z < top
+
+    def off(co):
+        o = 0.026 if co.z > ctx.kn.z - 0.05 else 0.012 + 0.016 * _sstep(cuff0 + 0.05, cuff0 + 0.2, co.z)
+        if cuff0 + 0.05 < co.z < cuff0 + 0.3:  # joggers bunch above the elastic cuff
+            o += 0.01 * (0.5 + 0.5 * math.sin(co.z * 105 + _vnoise(co, 0.05) * 5))
+        o += 0.006 * (_vnoise(co, 0.1) - 0.5)
+        if co.z > top - 0.05:
+            o = 0.011  # waistband
+        return o
+
+    def role(c, n):
+        if c.z > top - 0.045:
+            return DARK
+        if c.z < cuff0 + 0.06:
+            return DARK  # rib cuff
+        a = _leg_angle(ctx, c)
+        if not female and abs(a - 12) < 9 and ctx.an.z + 0.16 < c.z < ctx.up.z - 0.02:
+            return TRIM  # white side stripe
+        if female and abs(a - 45) < 8 and ctx.kn.z + 0.1 < c.z < top - 0.045:
+            return ACCENT  # purple strap
+        return CLOTH2
+
+    cuts = _leg_cuts(ctx, (37, 53) if female else (3, 21)) + [(Vector((0, 0, cuff0 + 0.06)), Vector((0, 0, 1))),
+                                                              (Vector((0, 0, top - 0.045)), Vector((0, 0, 1)))]
+    pants = shell(ctx, name + '_legs', pred, off, role, decimate=0.5, rim=0.004, rim_role=DARK, subdiv=1, cuts=cuts, lift=(1.25, 1.1))
+
+    # cargo pockets on the outer thighs
+    zp = ctx.kn.z + 0.2
+
+    def pockets(bm, rl):
+        for s in (1, -1):
+            band = _verts(ctx, ['thigh'], lambda c: abs(c.z - zp) < 0.02 and c.x * s > 0)
+            ox = max(abs(c.x) for c in band)
+            cy = sum(c.y for c in band) / len(band)
+            x = s * (ox + 0.022 + 0.008)
+            add_prim(bm, rl, 'cube', trs(Vector((x, cy - 0.01, zp)), (0.02, 0.14, 0.18)), CLOTH2, bevel=0.008)
+            add_prim(bm, rl, 'cube', trs(Vector((x + s * 0.006, cy - 0.01, zp + 0.08)), (0.016, 0.148, 0.05)),
+                     ACCENT if female else CLOTH2, bevel=0.005)
+            add_prim(bm, rl, 'cube', trs(Vector((x + s * 0.0115, cy + 0.04, zp - 0.05)), (0.004, 0.028, 0.04)),
+                     ACCENT if female else TRIM)  # woven tag
+
+    def pocket_w(co):
+        return [('LeftUpLeg' if co.x > 0 else 'RightUpLeg', 1.0)]
+
+    out = [pants, rigid(ctx, name + '_pockets', pockets, pocket_w)]
+    if female:  # belt with a metal buckle
+        zb = top - 0.035
+        out.append(shell(ctx, name + '_belt', where(ctx, 'pelvis', 'torso', 'thigh', zmin=zb - 0.022, zmax=zb + 0.022), 0.022,
+                         lambda c, n: LEATHER, decimate=0.6, rim=0.012, rim_role=LEATHER))
+        fy = min(c.y for c in _verts(ctx, ['pelvis', 'torso'], lambda c: abs(c.z - zb) < 0.02 and abs(c.x) < 0.03))
+
+        def buckle(bm, rl):
+            add_prim(bm, rl, 'cube', trs(Vector((0, fy - 0.024, zb)), (0.06, 0.008, 0.04)), ARMOR, bevel=0.003)
+            add_prim(bm, rl, 'cube', trs(Vector((0, fy - 0.029, zb)), (0.04, 0.004, 0.022)), LEATHER)
+        out.append(rigid(ctx, name + '_buckle', buckle, lambda co: [('Hips', 1.0)]))
+    return out
+
+
+def street_sneakers(ctx, name, female):
+    top = ctx.an.z + 0.08  # high-top collar above the ankle bone
+    mark = ACCENT if female else TRIM
+    fv = _verts(ctx, ['foot'])
+    heel_y, toe_y = max(c.y for c in fv), min(c.y for c in fv)
+    L = heel_y - toe_y
+
+    def cx(c):  # centre line of the foot at this point (between ankle and toe)
+        s = 1 if c.x > 0 else -1
+        t = (heel_y - c.y) / L
+        return s * (abs(ctx.an.x) + (abs(ctx.toe.x) - abs(ctx.an.x)) * min(1.0, t * 1.3))
+
+    def pred(i):
+        r, c = ctx.region[i], ctx.co[i]
+        return r == R['foot'] or (r == R['shin'] and c.z < top)
+
+    def off(co):
+        t = (heel_y - co.y) / L
+        o = 0.013 + 0.008 * _sstep(0.6, 0.9, t)  # roomy toe box
+        return 0.004 if co.z < 0.012 else o
+
+    def role(c, n):
+        t = (heel_y - c.y) / L  # 0 heel .. 1 toe
+        if c.z < 0.016:
+            return DARK  # rubber outsole
+        if c.z < 0.04:
+            return TRIM  # white midsole
+        if c.z > top - 0.02:
+            return DARK  # padded collar
+        dx = c.x - cx(c)
+        if n.z > 0.35 and 0.42 < t < 0.8 and abs(dx) < 0.022:
+            return TRIM  # laces
+        if t > 0.8:
+            return TRIM  # toe box
+        if t < 0.2:
+            return mark  # heel counter
+        # side mark: ABADDON's chevron, a V with its point down, on both sides of the shoe
+        if abs(n.x) > 0.45:
+            u = (t - 0.5) / 0.22
+            v = (c.z - 0.04) / (top - 0.06)
+            if abs(u) < 1 and abs(v - 0.18 - 0.75 * abs(u)) < 0.13:
+                return mark
+        return LEATHER
+
+    return shell(ctx, name, pred, off, role, decimate=0.6, rim=0.006, rim_role=DARK, subdiv=1, lift=(1.3, 1.1))
+
+
+def street_gloves(ctx, name, female):
+    wr = abs(ctx.wr.x)
+    palm = {'LeftHand', 'RightHand', 'LeftFingerBase', 'RightFingerBase'}
+
+    def pred(i):
+        r, c = ctx.region[i], ctx.co[i]
+        if r == R['hand']:
+            return ctx.bone[i] in palm
+        return r == R['forearm'] and abs(c.x) > wr - 0.04
+
+    def role(c, n):
+        return (ACCENT if female else DARK) if abs(c.x) < wr - 0.012 else LEATHER
+
+    return shell(ctx, name, pred, 0.004, role, decimate=0.6, rim=0.003, rim_role=LEATHER)
+
+
+def street_backpack(ctx, name):
+    zc = ctx.spine1.z - 0.03
+    tv = _verts(ctx, ['torso'], lambda c: abs(c.x) < 0.06 and abs(c.z - zc) < 0.03)
+    by = max(c.y for c in tv) + 0.03  # over the jacket
+    w, h, d = 0.3, 0.42, 0.13
+    C = Vector((0, by + d / 2, zc))
+    sv = _verts(ctx, ['torso'], lambda c: abs(abs(c.x) - abs(ctx.sh.x) * 0.55) < 0.02)
+    sh_top = max(c.z for c in sv) + 0.03
+    sh_y = sum(c.y for c in sv if c.z > sh_top - 0.06) / max(1, len([c for c in sv if c.z > sh_top - 0.06]))
+
+    def front_y(x, z):
+        vv = _verts(ctx, ['torso'], lambda c: abs(c.x - x) < 0.025 and abs(c.z - z) < 0.025)
+        return min(c.y for c in vv) - 0.03
+
+    def build(bm, rl):
+        add_prim(bm, rl, 'cube', trs(C, (w, d, h)), SUIT, bevel=0.035)
+        add_prim(bm, rl, 'cube', trs(C + Vector((0, d / 2 + 0.012, -0.07)), (0.24, 0.03, 0.2)), SUIT, bevel=0.012)
+        # ABADDON chevron patch on the front pocket
+        for s in (1, -1):
+            a = C + Vector((s * 0.035, d / 2 + 0.03, -0.03))
+            b = C + Vector((0, d / 2 + 0.03, -0.075))
+            _strap(bm, rl, a, b, Vector((0, 1, 0)), 0.018, 0.004, ACCENT)
+        add_prim(bm, rl, 'cube', trs(C + Vector((0, d / 2 + 0.002, h / 2 - 0.03)), (0.24, 0.006, 0.008)), ARMOR)  # zip
+        add_prim(bm, rl, 'cyl', trs(C + Vector((0, 0, h / 2 + 0.02)), (0.04, 0.012, 0.04), (math.pi / 2, 0, 0)), DARK, u=8, caps=False)
+        for s in (1, -1):
+            xs = s * abs(ctx.sh.x) * 0.55
+            p0 = C + Vector((s * 0.09, -d / 2 + 0.01, h / 2 - 0.04))
+            p1 = Vector((xs, sh_y, sh_top + 0.012))
+            p2 = Vector((s * 0.105, front_y(s * 0.105, ctx.spine1.z + 0.08), ctx.spine1.z + 0.08))
+            p3 = Vector((s * 0.12, front_y(s * 0.12, ctx.waist + 0.16), ctx.waist + 0.16))
+            p4 = Vector((s * (abs(ctx.sh.x) - 0.02), _mid_y(ctx), ctx.waist + 0.12))
+            p5 = C + Vector((s * 0.12, -d / 2 + 0.01, -h / 2 + 0.05))
+            pts = [p0, p1, p2, p3, p4, p5]
+            for a, b in zip(pts, pts[1:]):
+                m = (a + b) / 2
+                out = Vector((m.x, m.y - _mid_y(ctx), 0)).normalized() if (m - Vector((0, _mid_y(ctx), m.z))).length > 1e-3 else Vector((0, 1, 0))
+                if b is p1 or a is p1:
+                    out = (out + Vector((0, 0, 1))).normalized()
+                _strap(bm, rl, a, b, out, 0.05, 0.012, DARK)
+            add_prim(bm, rl, 'cube', trs((p2 + p3) / 2 + Vector((0, -0.008, 0)), (0.056, 0.01, 0.025)), ARMOR)  # slider
+
+    return rigid(ctx, name, build, lambda co: [('Spine1', 0.8), ('Spine', 0.2)])
+
+
+def street_hair_male(ctx, name):
+    """Short twists on top, faded sides: a shell over the scalp whose thickness follows the hairstyle."""
+    hc, hr = ctx.hc, ctx.hr
+    zt = ctx.eye_z + 0.02
+
+    def pred(i):
+        if ctx.region[i] != R['head'] or i in ctx.eye:
+            return False
+        c = ctx.co[i]
+        if c.z < zt:
+            return False
+        if c.y < ctx.face_y + 0.075 and c.z < ctx.eye_z + 0.075:
+            return False  # forehead below the hairline
+        if abs(c.x - hc.x) > hr.x * 0.82 and c.z < ctx.eye_z + 0.04:
+            return False  # ears
+        return True
+
+    def off(co):
+        up = (co.z - zt) / max(1e-3, ctx.top - zt)
+        fade = _sstep(0.38, 0.6, up)
+        if co.y < ctx.face_y + 0.1:  # front: the hair grows from the hairline, it does not overhang the forehead
+            fade = min(fade, _sstep(ctx.eye_z + 0.07, ctx.eye_z + 0.1, co.z))
+        coil = _vnoise(co, 0.0075) * 0.7 + _vnoise(co, 0.016) * 0.3
+        return 0.002 + 0.04 * fade * (0.45 + 0.55 * coil ** 1.5)
+
+    return shell(ctx, name, pred, off, lambda c, n: HAIR, decimate=0.8, rim=0.0, relax=4, subdiv=1, lift=(1.0, 1.0))
+
+
+def street_hair_female(ctx, name):
+    """Braids pulled back into a high ponytail: cornrowed scalp, hair tie, braids down the back; hoop earrings."""
+    hc, hr = ctx.hc, ctx.hr
+    zt = ctx.eye_z + 0.015
+
+    def pred(i):
+        if ctx.region[i] != R['head'] or i in ctx.eye:
+            return False
+        c = ctx.co[i]
+        if c.z < zt - (0.05 if c.y > hc.y + hr.y * 0.3 else 0.0):
+            return False
+        if c.y < ctx.face_y + 0.085 and c.z < ctx.eye_z + 0.085:
+            return False  # pulled back: high hairline
+        if abs(c.x - hc.x) > hr.x * 0.8 and c.z < ctx.eye_z + 0.035 and c.y < hc.y + hr.y * 0.3:
+            return False
+        return True
+
+    def off(co):
+        return 0.004 + 0.0035 * (0.5 + 0.5 * math.cos((co.x - hc.x) * 2 * math.pi / 0.017))  # cornrow ridges
+
+    scalp = shell(ctx, name + '_scalp', pred, off, lambda c, n: HAIR, decimate=0.9, rim=0.0, relax=4, lift=(1.0, 1.0))
+
+    hv = _verts(ctx, ['head'])
+    back_head = max(c.y for c in hv)
+    tie = Vector((hc.x, hc.y + hr.y * 0.5, hc.z + hr.z * 0.78))
+
+    def back_y(z, x):
+        vv = _verts(ctx, ['torso', 'neck', 'pelvis'], lambda c: abs(c.z - z) < 0.03 and abs(c.x - x) < 0.05)
+        return max(c.y for c in vv) if vv else ctx.back_y
+
+    def cr(p0, p1, p2, p3, t):
+        t2, t3 = t * t, t * t * t
+        return 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
+
+    N = 18
+
+    def build(bm, rl):
+        # hair tie
+        add_prim(bm, rl, 'cyl', trs(tie + Vector((0, 0.012, 0.004)), (0.026, 0.026, 0.022), (math.radians(-60), 0, 0)), ACCENT, u=14)
+        for k in range(N):
+            phi = 2 * math.pi * k / N
+            sx, sz = math.cos(phi), math.sin(phi)
+            spread = sx * 0.02
+            jit = (_hash3(k, 1, 2) - 0.5) * 0.04
+            q = [tie + Vector((sx * 0.012, 0.0, sz * 0.012 - 0.02)),
+                 tie + Vector((sx * 0.016, 0.01, sz * 0.016)),
+                 tie + Vector((spread * 1.5, 0.08, 0.025 + sz * 0.01)),
+                 Vector((hc.x + spread * 2.4, back_head + 0.06, ctx.eye_z - 0.01)),
+                 Vector((spread * 3.0 + jit * 0.5, back_y(ctx.neck.z - 0.04, 0) + 0.075, ctx.neck.z - 0.05)),
+                 Vector((spread * 3.6 + jit, back_y(ctx.spine1.z - 0.02, spread * 3.6) + 0.055, ctx.spine1.z - 0.06)),
+                 Vector((spread * 4.0 + jit * 1.3, back_y(ctx.waist + 0.12, spread * 4) + 0.05, ctx.waist + 0.08 - abs(jit) * 1.5))]
+            pts = [q[0] * 2 - q[1]] + q + [q[-1] * 2 - q[-2]]
+            path = []
+            for j in range(1, len(pts) - 2):
+                for s in range(8):
+                    path.append(cr(pts[j - 1], pts[j], pts[j + 1], pts[j + 2], s / 8))
+            path.append(q[-1])
+            # tube with a braided (bulging every 1.3 cm) profile
+            seg, rings, length = 6, [], 0.0
+            for j, p in enumerate(path):
+                if j:
+                    length += (p - path[j - 1]).length
+                d = (path[min(j + 1, len(path) - 1)] - path[max(j - 1, 0)]).normalized()
+                a = d.orthogonal().normalized()
+                b = d.cross(a)
+                taper = 1.0 - 0.45 * (j / (len(path) - 1)) ** 3
+                r = 0.0058 * taper * (0.82 + 0.18 * abs(math.sin(length / 0.013 * math.pi)))
+                rings.append([bm.verts.new(p + (a * math.cos(2 * math.pi * i / seg) + b * math.sin(2 * math.pi * i / seg)) * r) for i in range(seg)])
+            for r0, r1 in zip(rings, rings[1:]):
+                for i in range(seg):
+                    f = bm.faces.new((r0[i], r0[(i + 1) % seg], r1[(i + 1) % seg], r1[i]))
+                    f[rl] = HAIR
+            f = bm.faces.new(list(reversed(rings[-1])))
+            f[rl] = HAIR
+        # hoop earrings at the ear lobes
+        for s in (1, -1):
+            ear = _verts(ctx, ['head'], lambda c: (c.x - hc.x) * s > hr.x * 0.78 and ctx.eye_z - 0.075 < c.z < ctx.eye_z + 0.02)
+            if not ear:
+                continue
+            lobe = min(ear, key=lambda c: c.z)
+            Rr, rr = 0.017, 0.0017
+            cen = lobe + Vector((s * 0.004, 0.0, -Rr + 0.004))
+            ring = []
+            for i in range(20):
+                u = 2 * math.pi * i / 20
+                cu = cen + Vector((0, math.cos(u) * Rr, math.sin(u) * Rr))
+                rad = Vector((0, math.cos(u), math.sin(u)))
+                ring.append([bm.verts.new(cu + (rad * math.cos(2 * math.pi * j / 6) + Vector((1, 0, 0)) * math.sin(2 * math.pi * j / 6)) * rr) for j in range(6)])
+            for i in range(20):
+                r0, r1 = ring[i], ring[(i + 1) % 20]
+                for j in range(6):
+                    f = bm.faces.new((r0[j], r1[j], r1[(j + 1) % 6], r0[(j + 1) % 6]))
+                    f[rl] = ARMOR
+
+    def wf(co):
+        nz = ctx.neck.z
+        if co.z > nz + 0.06 or (co - hc).length < hr.length * 0.9:
+            return [('Head', 1.0)]
+        if co.z > nz - 0.04:
+            t = (co.z - (nz - 0.04)) / 0.1
+            return [('Head', 0.5 * t), ('Neck', 0.5), ('Spine1', 0.5 * (1 - t))]
+        return [('Spine1', 0.75), ('Spine', 0.25)] if co.z > ctx.spine1.z - 0.1 else [('Spine', 0.7), ('Spine1', 0.3)]
+
+    return [scalp, rigid(ctx, name + '_braids', build, wf)]
+
+
+def build_street_outfits(ctx, female):
+    p = 'street_'
+    def outfit():
+        parts = street_tee(ctx, p + 'tee', female)
+        parts += street_jacket(ctx, p + 'jacket', female)
+        parts += street_pants(ctx, p + 'pants', female)
+        parts.append(street_sneakers(ctx, p + 'sneakers', female))
+        parts.append(street_gloves(ctx, p + 'gloves', female))
+        if not female:
+            parts.append(street_backpack(ctx, p + 'backpack'))
+        return parts
+    out = [piece(ctx, 'street_outfit', outfit)]
+    if female:
+        out.append(piece(ctx, 'street_hair', lambda: street_hair_female(ctx, 'street_hair')))
+    else:
+        out.append(piece(ctx, 'street_hair', lambda: street_hair_male(ctx, 'street_hair')))
+    return out

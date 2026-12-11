@@ -31,6 +31,9 @@ CHARACTERS = {
     # playable bases (athletic)
     'player_male':   dict(gender=1.0, age=0.5,  muscle=0.80, weight=0.55, ethnic=(0.34, 0.33, 0.33)),
     'player_female': dict(gender=0.0, age=0.5,  muscle=0.70, weight=0.45, ethnic=(0.34, 0.33, 0.33)),
+    # streetwear playable pair of the W 125th St slice (street.html), after the ABADDON character turnaround
+    'street_male':   dict(gender=1.0, age=0.45, muscle=0.62, weight=0.42, ethnic=(0.9, 0.03, 0.07)),
+    'street_female': dict(gender=0.0, age=0.44, muscle=0.52, weight=0.36, ethnic=(0.9, 0.03, 0.07)),
     # civilians: ordinary bodies of different ages and builds
     'civ_male_a':    dict(gender=1.0, age=0.55, muscle=0.50, weight=0.55, ethnic=(0.8, 0.1, 0.1)),
     'civ_male_b':    dict(gender=1.0, age=0.80, muscle=0.40, weight=0.75, ethnic=(0.1, 0.1, 0.8)),
@@ -58,6 +61,8 @@ FEMALE_FACE = dict(brows='eyebrow006', lashes='eyelashes02')
 ASSETS = {
     'player_male':   dict(skin='young_caucasian_male', hair=['short02'], **MALE_FACE),
     'player_female': dict(skin='young_caucasian_female', hair=['ponytail01'], **FEMALE_FACE),
+    'street_male':   dict(skin='young_african_male', **MALE_FACE),     # hair, clothes: outfits.build_street_outfits
+    'street_female': dict(skin='young_african_female', **FEMALE_FACE),
     'civ_male_a':    dict(skin='young_african_male', hair=['afro01', 'short04'], suits=['male_casualsuit01', 'male_casualsuit03', 'male_worksuit01'],
                           shoes=['shoes01', 'shoes02'], **MALE_FACE),
     'civ_male_b':    dict(skin='old_caucasian_male', hair=['short04', 'short02'], suits=['male_elegantsuit01', 'male_casualsuit02', 'male_casualsuit04'],
@@ -544,7 +549,12 @@ def main():
         ctx = outfits.Ctx(arm, body)
         outfits.add_extra_bones(arm, ctx)
         outfits.tag_body_regions(ctx)
-        extra = outfits.build_player_outfits(ctx) if name.startswith('player') else outfits.build_civilian_outfits(ctx, c['gender'] < 0.5)
+        if name.startswith('player'):
+            extra = outfits.build_player_outfits(ctx)
+        elif name.startswith('street'):
+            extra = outfits.build_street_outfits(ctx, c['gender'] < 0.5)
+        else:
+            extra = outfits.build_civilian_outfits(ctx, c['gender'] < 0.5)
         mh_pieces, tex_avg = build_mh_pieces(name, ctx, arm, body, P, shift, remap, per_vertex)
         extra += mh_pieces
         for o in extra:

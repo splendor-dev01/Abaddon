@@ -17,7 +17,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 DEST = os.path.join(ROOT, 'assets-src', 'makehuman', 'system')
 
 SKINS = ['young_caucasian_male', 'young_caucasian_female', 'young_african_male', 'old_caucasian_male',
-         'young_asian_male', 'middleage_african_female', 'young_asian_female']
+         'young_asian_male', 'middleage_african_female', 'young_asian_female', 'young_african_female']
 HAIR = ['short02', 'short04', 'afro01', 'short01', 'bob01', 'bob02', 'long01', 'ponytail01', 'short03', 'braid01']
 EYEBROWS = ['eyebrow001', 'eyebrow006']
 EYELASHES = ['eyelashes01', 'eyelashes02']

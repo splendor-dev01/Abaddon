@@ -3,6 +3,7 @@ import { joy, keys, touchBtn } from '../combat/player';
 import { cv } from '../core/renderer';
 import { S, cam, input } from '../core/state';
 import { $, clamp, isTouch } from '../core/util';
+import { lookBy } from '../camera/follow';
 import { closeWardrobe, openWardrobe } from './menu';
 /* ================= input ================= */
 window.addEventListener('keydown', (e) => {
@@ -29,10 +30,7 @@ export let lookId = null,
   dragMoved = 0,
   mdown = false,
   locked = false;
-export function lookBy(dx, dy) {
-  cam.yaw -= dx * 0.0055;
-  cam.pitch = clamp(cam.pitch + dy * 0.0045, 0.05, 1.1);
-}
+export { lookBy }; // shared with the street slice (src/camera/follow.ts)
 cv.addEventListener('contextmenu', (e) => e.preventDefault());
 cv.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'touch') return;

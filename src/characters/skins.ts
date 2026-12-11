@@ -177,3 +177,32 @@ export function civilianLook(base = pick(CIV_BASES)): Look {
     },
   };
 }
+
+/**
+ * The playable streetwear pair of the W 125th St slice (street.html), after the ABADDON character turnaround: black
+ * open jacket over a tee, black cargo joggers, high-tops, fingerless gloves; white accents for him, purple for her.
+ * Clothes and hair are the `street_outfit` and `street_hair` pieces of the street_male / street_female bases.
+ */
+export function streetLook(female: boolean): Look {
+  return {
+    base: female ? 'street_female' : 'street_male',
+    pieces: ['street_outfit', 'street_hair', 'mh_brows', 'mh_lashes'],
+    colors: {
+      SKIN: female ? '#6b4330' : '#5b3a29',
+      SUIT: '#141418', // jacket, backpack
+      ARMOR: '#b9bdc5', // zipper, buckle, earrings
+      ACCENT: female ? '#6c2ee0' : '#7438e0', // purple trim and the ABADDON mark
+      TRIM: '#e8e8eb', // white panels, stripes, laces, midsoles
+      GLOW: '#7438e0',
+      CLOTH: female ? '#121215' : '#e2e2e4', // tee: black crop top / white tee
+      CLOTH2: '#17171b', // cargo pants
+      LEATHER: '#111113', // sneaker uppers, gloves, belt
+      HAIR: '#0d0a08',
+      DARK: '#0b0b0d', // ribbing, outsoles
+    },
+    rm: { SUIT: [0.78, 0], ARMOR: [0.3, 0.9], ACCENT: [0.7, 0], TRIM: [0.72, 0], CLOTH: [0.88, 0], CLOTH2: [0.84, 0], LEATHER: [0.5, 0.05], HAIR: [0.62, 0], DARK: [0.82, 0] },
+    rawSkin: true,
+    // body faces at the borders of the clothes take the clothes' colours, so no skin shows through at joints
+    regions: female ? { pelvis: 7, upperarm: 4, forearm: 1, thigh: 7, shin: 7, foot: 8 } : { torso: 6, pelvis: 7, upperarm: 1, forearm: 1, thigh: 7, shin: 7, foot: 8 },
+  };
+}
