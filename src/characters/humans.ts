@@ -5,6 +5,9 @@
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+// pure-JavaScript meshopt decoder (meshoptimizer 1.3.0 reference decoder, MIT): slower, but it works in browsers where
+// WebAssembly is switched off (Edge "Enhanced security: Strict", iOS Lockdown Mode, some company policies)
+import { MeshoptDecoder as MeshoptDecoderJS } from './vendor/meshopt_decoder_reference.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { renderer } from '../core/renderer';
@@ -105,9 +108,21 @@ async function loadFabrics() {
 const BASES: Record<string, Base> = {};
 let envTex: T.Texture = null;
 
+/** The fast WebAssembly decoder when this browser can run it, else the JavaScript one. */
+async function meshoptDecoder() {
+  if (MeshoptDecoder.supported) {
+    try {
+      await MeshoptDecoder.ready;
+      return MeshoptDecoder;
+    } catch (e) {
+      console.warn('WebAssembly meshopt decoder failed to start; using the JavaScript decoder', e);
+    }
+  } else console.warn('WebAssembly is unavailable in this browser; characters are decoded in JavaScript (slower load)');
+  return MeshoptDecoderJS as unknown as typeof MeshoptDecoder;
+}
 export async function loadHumans(onProgress?: (k: number) => void, only?: string[]) {
   // the character files are quantized and meshopt-compressed (tools/characters/compress.sh)
-  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const loader = new GLTFLoader().setMeshoptDecoder(await meshoptDecoder());
   const names = only || [...PLAYER_BASES, ...STREET_BASES, ...CIV_BASES];
   let done = 0;
   await Promise.all(
@@ -184,6 +199,10 @@ function makeLod(g: T.BufferGeometry, ratio: number) {
 }
 /** Build the reduced meshes of every loaded body (once, after loadHumans). */
 export async function prepareLods() {
+  if (!MeshoptSimplifier.supported) {
+    console.warn('Character LOD unavailable without WebAssembly; every person is drawn in full');
+    return;
+  }
   try {
     await MeshoptSimplifier.ready;
     for (const [n, B] of Object.entries(BASES)) {
