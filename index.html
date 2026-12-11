@@ -102,9 +102,12 @@
     </div><p class="chN">You choose once. Everyone on the planet plays on one of the two sides.</p></div></div>
 <div id="abaddon-panel-host" hidden></div>
 <!-- ABADDON HUD — matched to reference "Dusk in Harlem" layout. Click-through by default:
-     only real widgets take pointer events, so the game's own controls stay reachable. -->
+     only real widgets take pointer events, so the game's own controls stay reachable, and it is
+     hidden outside gameplay (menu.ts/command.ts toggle it), so the intro's "Skip intro" button is
+     never covered. Action buttons and chat are demo content until the systems they name exist. -->
 <div id="abaddon-hud" class="abaddon-hud" hidden aria-label="ABADDON HUD">
   <!-- Top-left: Player (level ring + XP) + Main Quest -->
+
   <div class="hud-tl">
     <div class="player-badge">
       <div class="avatar-ring">

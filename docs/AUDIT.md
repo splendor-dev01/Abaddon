@@ -3,6 +3,10 @@
 Status on 2026-12-10. "Done" means it works in the actual game and was checked in a real browser (headless
 Chromium, screenshots in `shots/`, which is not committed). Everything else is marked as partial or not started.
 
+Update, 2026-12-11: the visual production directive added the W 125th St vertical slice (`street.html`). Its audit
+and plan are in `docs/visual/00-technical-audit.md` and `docs/visual/07-vertical-slice-plan.md`; the check of the
+merged state is in `docs/visual/08-merge-review-2026-12-11.md`. The table below covers the game (`index.html`).
+
 | Directive milestone | Status | What exists | What does not |
 |---|---|---|---|
 | 1. Audit | Done | This file; `docs/RESEARCH.md`; `DATA_SOURCES.md` | — |
