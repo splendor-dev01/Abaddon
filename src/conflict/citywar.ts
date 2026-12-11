@@ -48,6 +48,7 @@ export function initCityWar() {
   if (!CW.enabled || built) return;
   built = true;
   buildPrison(scene);
+  initPoliceLights();
   buildSiteMarkers();
   buildCwUi();
   addEventListener('keydown', (e) => {
@@ -824,7 +825,18 @@ function buildSiteMarkers() {
 /* police cars driving from the precinct along the streets, lights flashing */
 type Car = { g: T.Group; path: { x: number; z: number }[]; len: number; t0: number; t1: number; park: { x: number; z: number; yaw: number }; bars: T.Mesh[] };
 const cars = new Map<string, Car>();
-const lights = new Map<string, T.PointLight>();
+/** Police strobes: a fixed pool, always in the scene (see updCars). */
+const POLICE_POOL = 2;
+const POLICE_LIGHTS: T.PointLight[] = [];
+/** Create the police strobe lights up front (called at start-up, before shaders are compiled). */
+export function initPoliceLights() {
+  if (POLICE_LIGHTS.length) return;
+  for (let i = 0; i < POLICE_POOL; i++) {
+    const l = new T.PointLight('#ff2a2a', 0, 32, 2);
+    scene.add(l);
+    POLICE_LIGHTS.push(l);
+  }
+}
 function carMesh() {
   const g = new T.Group();
   const white = new T.MeshStandardMaterial({ color: '#eef0f2', roughness: 0.35, metalness: 0.4 });
@@ -1060,39 +1072,37 @@ function updVisuals(v: View, dt: number) {
     c.bars[1].visible = !on;
     if (!isOver(inc)) nearest = Math.min(nearest, Math.hypot(p.x - camera.position.x, p.z - camera.position.z));
   }
-  // one flashing light per incident with cars on scene
+  // one flashing light per incident with cars on scene, from a fixed pool: adding or removing a light makes three
+  // recompile every lit material in the city (a freeze of a second or more), so the pool's lights always stay in the
+  // scene and an unused one just has no intensity
+  initPoliceLights();
+  const shown: { at: { x: number; z: number }; d: number }[] = [];
   for (const inc of Object.values(v.incidents)) {
-    let l = lights.get(inc.id);
     const show = inc.arrived && !(isOver(inc) && now - inc.ended > 25);
-    if (show && !l) {
-      l = new T.PointLight('#ff2a2a', 0, 32, 2);
-      scene.add(l);
-      lights.set(inc.id, l);
-    }
-    if (l) {
-      if (!show) {
-        scene.remove(l);
-        lights.delete(inc.id);
-        continue;
-      }
-      // above the first parked patrol car (not over the storefront, where players stand), a strobe that tints the
-      // street without washing out the view
-      let at: { x: number; z: number } | null = null;
-      for (const [key, c] of cars) if (key.startsWith(inc.id + ':') && c.g.visible) {
+    if (!show) continue;
+    // above the first parked patrol car (not over the storefront, where players stand), a strobe that tints the
+    // street without washing out the view
+    let at: { x: number; z: number } | null = null;
+    for (const [key, c] of cars)
+      if (key.startsWith(inc.id + ':') && c.g.visible) {
         at = c.g.position;
         break;
       }
-      if (!at) {
-        l.intensity = 0;
-        continue;
-      }
-      l.position.set(at.x, 6, at.z);
-      const ph = Math.floor(S.time * 3) % 2;
-      l.color.set(ph ? '#ff2a2a' : '#2a5bff');
-      l.intensity = 90 * (0.5 + 0.5 * Math.abs(Math.sin(S.time * 9)));
-    }
+    if (at) shown.push({ at, d: Math.hypot(at.x - camera.position.x, at.z - camera.position.z) });
   }
-  for (const k of lights.keys()) if (!v.incidents[k]) (scene.remove(lights.get(k)), lights.delete(k));
+  // the pool goes to the incidents nearest the camera
+  shown.sort((a, b) => a.d - b.d);
+  const ph = Math.floor(S.time * 3) % 2;
+  POLICE_LIGHTS.forEach((l, i) => {
+    const s = shown[i];
+    if (!s) {
+      l.intensity = 0;
+      return;
+    }
+    l.position.set(s.at.x, 6, s.at.z);
+    l.color.set(ph ? '#ff2a2a' : '#2a5bff');
+    l.intensity = 90 * (0.5 + 0.5 * Math.abs(Math.sin(S.time * 9)));
+  });
   siren(live.length ? nearest : 1e9);
   for (let i = tracers.length - 1; i >= 0; i--) {
     const t = tracers[i];

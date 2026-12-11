@@ -24,6 +24,7 @@ import { POOL, POOL_BOX, LightRig, bakeLightPool } from '../street/lightpool';
 import { WET } from '../street/wet';
 import { ENV, QUAL } from '../environment/env';
 import { buildBuildings as gameBuildings, disposeGroup } from './buildings';
+import { MergedBlocks, MergedHandle } from './loTiles';
 import { D0, Uw, Vw } from '../data/nyc';
 
 const CELL = 150;
@@ -39,7 +40,7 @@ type Cell = {
   detail: T.Group | null;
   lights: Lights;
   hi: T.Object3D | null;
-  lo: T.Object3D | null;
+  lo: MergedHandle | null; // far version, inside a merged chunk (world/loTiles.ts)
 };
 
 export const DIST = {
@@ -191,12 +192,11 @@ export async function buildDistrict(scene: T.Scene, x: number, z: number, step?:
   WET.uWet.value = 0.1;
   DIST.rig = new LightRig(scene, DIST.lights, 6);
   // far versions of every block, like the game's own tiles; then the detailed blocks around the start
-  for (const c of DIST.cells.values()) {
-    if (c.game.length) {
-      c.lo = gameBuildings(c.game, 'lo');
-      scene.add(c.lo);
-    }
-  }
+  // (merged into a few large meshes; each block's c.lo is a handle that shows or hides it: world/loTiles.ts)
+  const withGame = [...DIST.cells.values()].filter((c) => c.game.length);
+  const merged = new MergedBlocks('district:lo', withGame.length, 600);
+  for (const c of withGame) c.lo = merged.add(gameBuildings(c.game, 'lo'), c.cx, c.cz);
+  merged.finish(scene);
   const near = [...DIST.cells.values()]
     .filter((c) => Math.hypot(c.cx - x, c.cz - z) < DR())
     .sort((a, b) => Math.hypot(a.cx - x, a.cz - z) - Math.hypot(b.cx - x, b.cz - z));

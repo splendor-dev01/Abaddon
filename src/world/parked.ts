@@ -8,6 +8,7 @@ import { mulberry } from '../core/util';
 import { ENV } from '../environment/env';
 import { VEHICLE_PAINTS, VehicleKind, vehicleTemplate } from '../street/traffic';
 import { PUSHERS } from './collision';
+import { seen } from '../core/cull';
 import { DIST } from './district';
 
 type Slot = { x: number; z: number; yaw: number; kind: VehicleKind; color: number; L: number; W: number; idx: number };
@@ -206,26 +207,38 @@ export function updParked(x: number, z: number) {
     }
   near.sort((a, b) => a[0] - b[0]);
   const m = MAX();
-  for (const k of KINDS) for (const p in MESH[k]!) MESH[k]![p as Part].count = 0;
-  for (const s of SLOTS) s.idx = -1;
-  for (let n = 0; n < Math.min(m, near.length); n++) {
-    const s = near[n][1];
-    const P = MESH[s.kind]!;
-    const i = P.paint.count;
-    if (i >= m) continue;
-    s.idx = i;
-    _p.set(s.x, 0.02, s.z);
-    _q.setFromAxisAngle(_up, s.yaw);
+  const per: Record<string, number> = {};
+  ACTIVE.length = 0;
+  for (let n = 0; n < near.length && ACTIVE.length < m * KINDS.length; n++) {
+    const sl = near[n][1];
+    if ((per[sl.kind] = (per[sl.kind] || 0) + 1) > m) continue;
+    ACTIVE.push(sl);
+  }
+}
+/** The parked cars near the player (updParked); drawParked draws those somebody can see. */
+const ACTIVE: Slot[] = [];
+/** Per frame, right before rendering: cars in view, or casting a shadow into it (high quality only). */
+export function drawParked() {
+  if (!MESH.sedan) return;
+  const casts = ENV.quality === 'high';
+  const n: Record<string, number> = {};
+  for (const k of KINDS) n[k] = 0;
+  for (const sl of ACTIVE) {
+    if (!seen(sl.x, 0.8, sl.z, sl.L / 2 + 0.5, casts)) continue;
+    const P = MESH[sl.kind]!;
+    const i = n[sl.kind]++;
+    _p.set(sl.x, 0.02, sl.z);
+    _q.setFromAxisAngle(_up, sl.yaw);
     _m.compose(_p, _q, _s);
-    for (const p in P) {
-      P[p as Part].setMatrixAt(i, _m);
-      P[p as Part].count = i + 1;
-    }
-    P.paint.setColorAt(i, _c.setHex(s.color));
+    for (const p in P) P[p as Part].setMatrixAt(i, _m);
+    P.paint.setColorAt(i, _c.setHex(sl.color));
   }
   for (const k of KINDS) {
     const P = MESH[k]!;
-    for (const p in P) P[p as Part].instanceMatrix.needsUpdate = true;
+    for (const p in P) {
+      P[p as Part].count = n[k];
+      P[p as Part].instanceMatrix.needsUpdate = true;
+    }
     if (P.paint.instanceColor) P.paint.instanceColor.needsUpdate = true;
   }
 }

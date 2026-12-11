@@ -19,7 +19,11 @@ import './world/furniture';
 import './world/billboards';
 import './world/filler';
 import './traffic/traffic';
-import { PARKED, initParked, planParking, updParked } from './world/parked';
+import { warmShaders } from './core/warmup';
+import { MergedBlocks } from './world/loTiles';
+import { setPrisonLighting } from './conflict/prison';
+import { updateCull } from './core/cull';
+import { PARKED, drawParked, initParked, planParking, updParked } from './world/parked';
 import './crowds/peds';
 import './navigation/nav';
 import './world/coreMarker';
@@ -47,7 +51,7 @@ import * as T from 'three';
 import { updCamera } from './camera/camera';
 import { fly, startFlyover } from './camera/flyover';
 import { pose } from './characters/pose';
-import { loadHumans } from './characters/humans';
+import { cullHumans, loadHumans } from './characters/humans';
 import { cleanSkin } from './characters/skins';
 import { resetBots } from './combat/ai';
 import { FAULT_C, updFlash, updParticles, updRings } from './combat/effects';
@@ -62,12 +66,12 @@ import { PEDS, initPeds, updPeds } from './crowds/peds';
 import { CW, initCityWar, updCityWar } from './conflict/citywar';
 import { BW, TS } from './data/nyc';
 import { ENV, QUAL, sky, stars, updEnv, updRain } from './environment/env';
-import { initLook, renderCity } from './environment/look';
+import { LOOK, initLook, renderCity } from './environment/look';
 import { DIST, buildDistrict, claimBuildings, loadDistrict, updDistrict } from './world/district';
 import { buildGlobe, gCam, gScene, setGlobeClock, updGlobe } from './globe/globe';
 import { indexNodes, initStaging } from './navigation/nav';
 import { netTick } from './net/multiplayer';
-import { CARS, initTraffic, updTraffic } from './traffic/traffic';
+import { CARS, drawTraffic, initTraffic, updTraffic } from './traffic/traffic';
 import { openCommand, pickFaction } from './ui/command';
 import { newRound, updHud } from './ui/hud';
 import { enterCity, loadProfile, refreshMenu } from './ui/menu';
@@ -140,16 +144,16 @@ async function boot() {
     0.42,
     'Raising the skyline beyond Midtown',
   );
+  // far versions of the game's own tiles, merged into large chunks (world/loTiles.ts)
+  const loTiles = new MergedBlocks('city:lo', TILE_ARR.length, 900);
   await chunked(
     TILE_ARR,
-    (t) => {
-      t.lo = buildBuildings(t.list, 'lo');
-      scene.add(t.lo);
-    },
+    (t) => (t.lo = loTiles.add(buildBuildings(t.list, 'lo'), t.cx, t.cz)),
     0.42,
     0.62,
     'Midtown at a distance',
   );
+  loTiles.finish(scene);
   const near = TILE_ARR.filter((t) => Math.hypot(t.cx - TS.x, t.cz - TS.z) < Math.min(700, QUAL[ENV.quality].R)).sort(
     (a, b) => Math.hypot(a.cx - TS.x, a.cz - TS.z) - Math.hypot(b.cx - TS.x, b.cz - TS.z),
   );
@@ -201,6 +205,16 @@ async function boot() {
   resetBots('h', 8, 8);
   initCityWar();
   buildGlobe();
+  // compile every shader now, behind the loading screen, instead of mid-game (see core/warmup.ts)
+  setProg(0.99, 'Preparing the graphics');
+  await nextFrame();
+  setPrisonLighting(false, DIST.rig ? DIST.rig.lights : []);
+  {
+    camera.position.set(TS.x, 30, TS.z - 60);
+    camera.lookAt(TS.x, 0, TS.z);
+    const ms = await warmShaders(scene, camera, () => renderCity(S.time), [[gScene, gCam]]);
+    console.info('Shaders compiled in ' + Math.round(ms) + ' ms (' + renderer.info.programs!.length + ' programs)');
+  }
   setProg(1, 'Ready');
   camera.position.set(TS.x - BW.x * 200, 140, TS.z - BW.z * 200);
   camera.lookAt(TS.x, 20, TS.z);
@@ -233,7 +247,14 @@ function frame(now) {
 }
 function render() {
   if (S.view === 'globe') renderer.render(gScene, gCam);
-  else renderCity(S.time);
+  else {
+    // draw only what somebody can see (core/cull.ts): after the camera has moved, right before rendering
+    updateCull();
+    cullHumans();
+    drawTraffic();
+    drawParked();
+    renderCity(S.time);
+  }
 }
 function update(dt) {
   updStats(dt);
@@ -312,6 +333,7 @@ function update(dt) {
   updDistrict(fx.x, fx.z, S.time, ENV.rain, (scene.fog as T.Fog).color);
   updParked(fx.x, fx.z);
   const inPr = player && player.inPrison && S.mode !== 'flyover';
+  setPrisonLighting(!!inPr, DIST.rig ? DIST.rig.lights : []);
   streamTiles(dt, inPr ? fx.x : (fx.x + camera.position.x) / 2, inPr ? fx.z : (fx.z + camera.position.z) / 2, S.mode === 'flyover' ? 14 : 7);
   sky.position.copy(camera.position);
   stars.position.copy(camera.position);
@@ -348,6 +370,9 @@ function update(dt) {
 import { FSTAT } from './street/facades';
 import { TSTAT } from './world/streaming';
 window.__fl = {
+  LOOK,
+  T,
+  renderCity,
   PARKED,
   TSTAT,
   FSTAT,

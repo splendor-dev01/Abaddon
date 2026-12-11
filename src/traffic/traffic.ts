@@ -7,6 +7,7 @@ import { ENV, QUAL, envHooks } from '../environment/env';
 import { VEHICLE_PAINTS, VehicleKind, vehicleTemplate } from '../street/traffic';
 import { AO_MAT, aoGeometry } from '../world/parked';
 import { _col, _o, sigPhase, updSignals } from '../world/furniture';
+import { seen } from '../core/cull';
 import { EDGES, NODES, edgePoint } from '../world/streets';
 
 /* ================= traffic ================= */
@@ -241,12 +242,35 @@ export function updTraffic(dt) {
     c.x = _ep.x + -tz * c.lane;
     c.z = _ep.z + tx * c.lane;
     c.yaw = Math.atan2(tx, tz);
+  }
+}
+/**
+ * Write the cars somebody can see into the instance buffers: those in view (headlight beams reach 30 m ahead) or
+ * casting a shadow into it. Called right before rendering, after the camera has moved.
+ */
+export function drawTraffic() {
+  const n: Record<string, number> = {};
+  for (const k in FLEET) n[k] = 0;
+  for (const c of CARS) {
+    const P = FLEET[c.vk];
+    if (!P) continue;
+    const fx = Math.sin(c.yaw),
+      fz = Math.cos(c.yaw);
+    // one sphere around the car and its beam: centre 10 m ahead, radius to cover body (bus 12 m) and beam
+    if (!seen(c.x + fx * 10, 1.5, c.z + fz * 10, 23, true)) continue;
     _o.position.set(c.x, 0, c.z);
     _o.rotation.set(0, c.yaw, 0);
     _o.scale.setScalar(1);
     _o.updateMatrix();
-    const P = FLEET[c.vk];
-    for (const part in P) P[part].setMatrixAt(c.idx, _o.matrix);
+    const i = n[c.vk]++;
+    for (const part in P) P[part].setMatrixAt(i, _o.matrix);
+    P.paint.setColorAt(i, _col.set(c.color));
   }
-  for (const k in FLEET) for (const part in FLEET[k]) FLEET[k][part].instanceMatrix.needsUpdate = true;
+  for (const k in FLEET)
+    for (const part in FLEET[k]) {
+      const m = FLEET[k][part];
+      m.count = n[k];
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    }
 }

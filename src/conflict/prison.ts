@@ -36,6 +36,20 @@ let group: T.Group | null = null;
 let backdoorMesh: T.Mesh, tunnelMesh: T.Mesh, grateMesh: T.Mesh;
 const cones: T.Mesh[] = [];
 
+/**
+ * The prison's lamps. They are switched on only while the player is inside: three lights every pixel with every
+ * light in the scene, wherever it is, so out in the city they would cost a lot and light nothing (see
+ * setPrisonLighting).
+ */
+export const PRISON_LIGHTS: T.Light[] = [];
+let prisonLit: boolean | null = null;
+/** Inside: prison lamps on, the city's street-lamp rig off; outside: the reverse. Both setups are compiled at load. */
+export function setPrisonLighting(inside: boolean, cityLights: T.Light[]) {
+  if (inside === prisonLit) return;
+  prisonLit = inside;
+  for (const l of PRISON_LIGHTS) l.visible = inside;
+  for (const l of cityLights) l.visible = !inside;
+}
 export function buildPrison(scene: T.Scene) {
   if (group) return group;
   const g = new T.Group();
@@ -144,6 +158,7 @@ export function buildPrison(scene: T.Scene) {
     strip.position.set(x, H - 0.04, 0);
     g.add(strip);
     const l = new T.PointLight('#eef3ff', 30, 16, 1.6);
+    PRISON_LIGHTS.push(l);
     l.position.set(x, H - 0.4, 0);
     g.add(l);
   }
@@ -172,6 +187,7 @@ export function buildPrison(scene: T.Scene) {
   exitSign.rotation.y = Math.PI / 2;
   g.add(exitSign);
   const cl = new T.PointLight('#ffe7c2', 10, 10, 1.8);
+  PRISON_LIGHTS.push(cl);
   cl.position.set(-21, 2.6, 0);
   g.add(cl);
   // the yard: high walls with wire on top, floodlights, a weight bench, a dumpster by the loose drain
@@ -207,6 +223,7 @@ export function buildPrison(scene: T.Scene) {
     head.position.set(x, YH - 0.5, z);
     g.add(head);
     const l = new T.SpotLight('#fff3dc', 200, 40, 0.9, 0.5, 1.4);
+    PRISON_LIGHTS.push(l);
     l.position.set(x, YH - 0.6, z);
     l.target.position.set(x * 0.3, 0, -18);
     g.add(l, l.target);

@@ -3,6 +3,7 @@
 // A whole character is drawn with one palette material: each vertex carries a material role (`_role`), and the
 // body carries a region (`_region`) so covered regions can be painted as suit/clothing or hidden.
 import * as T from 'three';
+import { seen } from '../core/cull';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 // pure-JavaScript meshopt decoder (meshoptimizer 1.3.0 reference decoder, MIT): slower, but it works in browsers where
@@ -416,6 +417,20 @@ function tintFor(c: T.Color, avg: number[], out: T.Color) {
   return out.setRGB(f(c.r, avg[0]), f(c.g, avg[1]), f(c.b, avg[2]));
 }
 
+/** Every character alive, for the per-frame visibility test (cullHumans). */
+const LIVE = new Set<Human>();
+/**
+ * Skip characters nobody can see: not in view and not casting a shadow into it. Their meshes have culling off
+ * (skinned bounds do not follow the animation), so without this every person in the city is skinned and drawn every
+ * frame, behind the camera too. Call right before rendering.
+ */
+export function cullHumans() {
+  for (const h of LIVE) {
+    const e = h.root.matrixWorld.elements;
+    const sc = h.model.scale.y || 1;
+    h.model.visible = seen(e[12], e[13] + 0.95 * sc, e[14], 1.6 * sc, h.shadow);
+  }
+}
 export class Human {
   root = new T.Group();
   model: T.Object3D;
@@ -431,6 +446,7 @@ export class Human {
   extras: T.Object3D[] = [];
   base: string;
   constructor(look: Look) {
+    LIVE.add(this);
     const B = BASES[look.base] || BASES.player_male;
     this.base = look.base;
     this.meta = B.meta;
@@ -605,6 +621,7 @@ const _pq = new T.Quaternion(),
 
 // dispose per-character materials (geometry and textures are shared with the loaded base)
 export function disposeHuman(h: Human) {
+  LIVE.delete(h);
   h.mixer.stopAllAction();
   h.pieceMat.dispose();
   h.bodyMat && h.bodyMat.dispose();
