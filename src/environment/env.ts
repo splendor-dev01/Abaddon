@@ -214,8 +214,9 @@ export const C_SKY = {
   dayHor: new T.Color('#c4dbf1'),
   setTop: new T.Color('#2f477f'),
   setHor: new T.Color('#ffa062'),
-  nightTop: new T.Color('#03050b'),
-  nightHor: new T.Color('#141d34'),
+  // Manhattan at night: no black sky; low cloud and haze lit orange-brown by the city
+  nightTop: new T.Color('#0a0e18'),
+  nightHor: new T.Color('#3a3034'),
   rainTop: new T.Color('#5d6672'),
   rainHor: new T.Color('#9ba4ae'),
 };
@@ -262,8 +263,10 @@ export function updEnv(dt, focus) {
     _c2.copy(C_SKY.rainHor).multiplyScalar(0.2 + 0.8 * day);
     _ch.lerp(_c2, 0.8);
   }
-  skyU.top.value.copy(_ct);
-  skyU.hor.value.copy(_ch);
+  // the sky shader writes these as linear light; by day they keep the values the look was tuned with, at night
+  // they are converted like the fog's, so the night sky is as dark as the haze the city fades into
+  skyU.top.value.copy(_ct).lerp(_c2.copy(_ct).convertSRGBToLinear(), night);
+  skyU.hor.value.copy(_ch).lerp(_c2.copy(_ch).convertSRGBToLinear(), night);
   skyU.sun.value.copy(SUNV);
   skyU.sunCol.value.setRGB(1, 0.62 + 0.3 * day, 0.35 + 0.5 * day);
   skyU.sunAmt.value = (ENV.rain ? 0.15 : 1) * smooth(-0.08, 0.02, el);
@@ -277,16 +280,20 @@ export function updEnv(dt, focus) {
     sun.color.set('#ffae66').lerp(_c2.set('#fff1dc'), smooth(0.02, 0.45, el));
     sun.position.copy(SUNV);
   } else {
-    sun.intensity = 0.32 * rainK * LEGACY_LIGHT;
-    sun.color.set('#8fa6d6');
+    // moonlight: faint and cool; the street is lit by lamps, windows and signs
+    sun.intensity = 0.09 * rainK * LEGACY_LIGHT;
+    sun.color.set('#9fb4dc');
     sun.position.copy(SUNV).multiplyScalar(-1);
     sun.position.y = Math.abs(sun.position.y) + 0.4;
   }
-  hemi.intensity = ((0.22 + 0.78 * day) * (ENV.rain ? 0.75 : 1) + 0.08) * LEGACY_LIGHT;
-  hemi.color.set('#cfe0ff').lerp(_c2.set('#4a5a80'), night);
-  hemi.groundColor.set('#8d7c6c').lerp(_c2.set('#1c1a22'), night);
-  renderer.toneMappingExposure = 1.4 + 0.35 * night;
-  stars.material.opacity = night * (ENV.rain ? 0 : 0.9);
+  hemi.intensity = ((0.05 + 0.95 * day) * (ENV.rain ? 0.75 : 1) + 0.025) * LEGACY_LIGHT;
+  // night fill: the sky glow above (city light reflected by haze), sodium and LED light bounced off the street below
+  hemi.color.set('#cfe0ff').lerp(_c2.set('#5a5468'), night);
+  hemi.groundColor.set('#8d7c6c').lerp(_c2.set('#3a2c20'), night);
+  // lower by day (the sun is many times brighter than the dusk the look was tuned at), higher at night
+  renderer.toneMappingExposure = 1.1 + 0.3 * (1 - day) + 0.12 * night;
+  // light pollution: only the brightest stars show over Manhattan
+  stars.material.opacity = night * (ENV.rain ? 0 : 0.22);
   for (const c of clouds) {
     c.material.color.copy(_ch).lerp(_c2.set('#ffffff'), day * 0.6);
     c.material.opacity = c.userData.base * (ENV.rain ? 1.6 : 1) * (0.35 + 0.65 * Math.max(day, sunset));

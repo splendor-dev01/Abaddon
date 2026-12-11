@@ -481,3 +481,100 @@ function bodyGeometry(kind: Kind) {
   geo.computeVertexNormals();
   return (_bodies[kind] = geo);
 }
+
+// ---------------------------------------------------------------- templates for instanced traffic (the game's cars)
+export type VehicleKind = Kind;
+export type VehicleTemplate = { paint: T.BufferGeometry; glass: T.BufferGeometry; trim: T.BufferGeometry; rubber: T.BufferGeometry; head: T.BufferGeometry; tail: T.BufferGeometry; L: number; W: number };
+const _templates: Partial<Record<Kind, VehicleTemplate>> = {};
+/**
+ * One vehicle of a kind, merged per material for instancing: paint (white; the instance colour paints it), glass,
+ * trim (bumpers, grille, pillars, underside: colours baked in), rubber (tyres and rims), head and tail lights.
+ */
+export function vehicleTemplate(kind: Kind): VehicleTemplate {
+  if (_templates[kind]) return _templates[kind]!;
+  const fake = Object.create(Traffic.prototype) as Traffic;
+  fake.mats = {
+    paint: null as any,
+    glass: new T.MeshStandardMaterial() as any,
+    rubber: new T.MeshStandardMaterial({ color: 0x0e0e0f, vertexColors: true }),
+    trim: new T.MeshStandardMaterial({ color: 0x222325, vertexColors: true }),
+    light: new T.MeshBasicMaterial({ vertexColors: true }),
+    trimDark: new T.MeshStandardMaterial({ color: 0x0c0c0d }),
+  };
+  const paintM = new T.MeshStandardMaterial();
+  fake.paintMat = () => paintM as any;
+  const g = fake.vehicle(kind, 0xffffff, true);
+  g.updateMatrixWorld(true);
+  const buckets: Record<string, T.BufferGeometry[]> = { paint: [], glass: [], trim: [], rubber: [], head: [], tail: [] };
+  const brake = g.userData.brake as T.Mesh | null;
+  g.traverse((o: any) => {
+    if (!o.isMesh || o === brake) return;
+    const mats: T.Material[] = Array.isArray(o.material) ? o.material : [o.material];
+    const groups = Array.isArray(o.material) ? o.geometry.groups : [{ start: 0, count: o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count, materialIndex: 0 }];
+    for (const gr of groups) {
+      const m = mats[gr.materialIndex] as any;
+      let sub = subGeometry(o.geometry, gr.start, gr.count);
+      sub.applyMatrix4(o.matrixWorld);
+      sub.deleteAttribute('uv');
+      const c = sub.attributes.color as T.BufferAttribute;
+      const tint = (k: T.Color, useVc: boolean) => {
+        for (let i = 0; i < c.count; i++) c.setXYZ(i, (useVc ? c.getX(i) : 1) * k.r, (useVc ? c.getY(i) : 1) * k.g, (useVc ? c.getZ(i) : 1) * k.b);
+      };
+      if (m === paintM) {
+        tint(new T.Color(1, 1, 1), false);
+        buckets.paint.push(sub);
+      } else if (m === fake.mats.glass) {
+        tint(new T.Color(1, 1, 1), false);
+        buckets.glass.push(sub);
+      } else if (m === fake.mats.trim || m === fake.mats.trimDark) {
+        tint(m.color, m.vertexColors);
+        buckets.trim.push(sub);
+      } else if (m === fake.mats.rubber) {
+        tint(m.color, true);
+        buckets.rubber.push(sub);
+      } else if (m === fake.mats.light) {
+        // split head (white, front) from tail (red, rear) by colour
+        const pos = sub.attributes.position as T.BufferAttribute;
+        const head: number[] = [],
+          tail: number[] = [];
+        const ix = sub.index!;
+        for (let t = 0; t < ix.count; t += 3) {
+          const v = ix.getX(t);
+          (c.getZ(v) > c.getX(v) * 0.5 ? head : tail).push(ix.getX(t), ix.getX(t + 1), ix.getX(t + 2));
+        }
+        void pos;
+        for (const [list, key] of [
+          [head, 'head'],
+          [tail, 'tail'],
+        ] as const) {
+          if (!list.length) continue;
+          const h = sub.clone();
+          h.setIndex(list);
+          buckets[key].push(h);
+        }
+      }
+    }
+  });
+  const merge = (l: T.BufferGeometry[]) => {
+    if (!l.length) {
+      const e = new T.BufferGeometry();
+      e.setAttribute('position', new T.Float32BufferAttribute([], 3));
+      return e;
+    }
+    const m = mergeGeometries(l, false)!;
+    m.computeBoundingSphere();
+    return m;
+  };
+  const sp = SPECS[kind];
+  return (_templates[kind] = {
+    paint: merge(buckets.paint),
+    glass: merge(buckets.glass),
+    trim: merge(buckets.trim),
+    rubber: merge(buckets.rubber),
+    head: merge(buckets.head),
+    tail: merge(buckets.tail),
+    L: sp.L,
+    W: sp.W,
+  });
+}
+export const VEHICLE_PAINTS = PAINTS;

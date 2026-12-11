@@ -44,6 +44,20 @@ export type Lights = { x: number; y: number; z: number; c: V3; i: number; r: num
 /** Optional hooks for the game, which builds many blocks: a fast "is this point street" test and shared materials. */
 export const FACADE_OPTS: { isStreet?: (x: number, z: number) => boolean; shareMaterials?: boolean } = {};
 let SHARED: Record<string, T.Material> | null = null;
+/** Time of day for the shader facades (0 day .. 1 night). */
+const FLAT_U = { uNightF: { value: 1 } };
+/**
+ * Day and night for the shared facade materials the game uses (the slice keeps its fixed dusk): rooms lit behind
+ * the glass and shop interiors (some show by day too), illuminated signs and neon.
+ */
+export function setStreetNight(night: number) {
+  FLAT_U.uNightF.value = night;
+  if (!SHARED) return;
+  const g = SHARED.glass as T.MeshStandardMaterial;
+  if (g.userData.u) g.userData.u.uNight.value = 0.1 + 0.9 * night;
+  (SHARED.sign as T.MeshStandardMaterial).emissiveIntensity = 0.15 + 1.05 * night;
+  (SHARED.neon as T.MeshBasicMaterial).color.setScalar(1.2 + 1.8 * night);
+}
 
 export function buildBuildings(data: StreetData, idx: BuildingIndex, lights: Lights) {
   const g = buildBuildingsSteps(data, idx, lights);
@@ -130,7 +144,8 @@ export function* buildBuildingsSteps(data: StreetData, idx: BuildingIndex, light
     const mesh = new T.Mesh(B[key].build(), m);
     FSTAT.build = Math.max(FSTAT.build, performance.now() - t0);
     mesh.name = 'bld:' + k;
-    mesh.castShadow = !k.startsWith('flat') && k !== 'neon' && k !== 'glass';
+    // every wall and window blocks the sun: buildings are solid, not shells with holes for windows
+    mesh.castShadow = k !== 'neon';
     mesh.receiveShadow = k !== 'neon';
     if (k === 'neon') mesh.renderOrder = 2;
     group.add(mesh);
@@ -582,6 +597,7 @@ function flatWall(B: (k: string, ex?: any) => MeshBuilder, e: Edge, st: Style, y
 /** Brick/stone material whose windows are drawn per pixel from aFac and the metric UVs. */
 function flatFacadeMaterial(m: T.MeshStandardMaterial) {
   m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, FLAT_U);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 aFac; varying vec4 vFac; varying vec2 vMUv;')
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvFac = aFac; vMUv = uv;');
@@ -589,7 +605,7 @@ function flatFacadeMaterial(m: T.MeshStandardMaterial) {
       .replace(
         '#include <common>',
         `#include <common>
-        varying vec4 vFac; varying vec2 vMUv;
+        varying vec4 vFac; varying vec2 vMUv; uniform float uNightF;
         float fh1(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`,
       )
       .replace(
@@ -605,7 +621,7 @@ function flatFacadeMaterial(m: T.MeshStandardMaterial) {
           float shopLit = step(0.25, fh1(vec2(floor(vMUv.x / 7.0), vFac.w * 17.0)));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03), glass);
           diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.08), vec3(0.5, 0.1, 0.08), fh1(vec2(floor(vMUv.x / 7.0), 3.0))), band);
-          winMask = glass; winCol = vec3(1.0, 0.92, 0.8) * 2.2 * shopLit;
+          winMask = glass; winCol = vec3(1.0, 0.92, 0.8) * 2.2 * shopLit * mix(0.15, 1.0, uNightF);
         }
         if (bayW > 0.0 && vMUv.y > vFac.z) {
           float fy = (vMUv.y - vFac.z) / vFac.x, fx = vMUv.x / bayW;
@@ -619,7 +635,7 @@ function flatFacadeMaterial(m: T.MeshStandardMaterial) {
           float lit = step(0.6, rnd);
           vec3 room = mix(vec3(0.015, 0.018, 0.024), mix(vec3(1.0, 0.68, 0.38), vec3(1.0, 0.82, 0.6), fh1(cell * 1.7)) * 1.6, lit);
           room *= 0.6 + 0.4 * smoothstep(wy0, wy1, f.y);
-          winMask = inside; winEdge = edge; winCol = room;
+          winMask = inside; winEdge = edge; winCol = room * mix(0.02, 1.0, uNightF);
           float sill = step(abs(f.x - 0.5), ww * 0.5 + 0.03) * step(abs(f.y - (wy0 - 0.02)), 0.02);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.58, 0.54), sill);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02), inside);

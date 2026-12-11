@@ -1,13 +1,14 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 import * as T from 'three';
 import { scene } from '../core/renderer';
-import { TAU, mulberry, pick } from '../core/util';
+import { TAU, mulberry } from '../core/util';
 import { AW, TS } from '../data/nyc';
-import { ENV, envHooks } from '../environment/env';
+import { ENV } from '../environment/env';
+import { boxFacadeMaterial, cityStyle } from './cityFacade';
 import { pip } from './collision';
 import { _col, _o } from './furniture';
 import { LAND, onLand } from './land';
-/* ---------- far shore placeholders (procedural, not real buildings) ---------- */
+/* ---------- far shore placeholders (procedural, not real buildings; drawn with the city facade shader) ---------- */
 export function buildFiller() {
   const pts = [];
   const r = mulberry(4242);
@@ -32,11 +33,14 @@ export function buildFiller() {
     if (!ok || onLand(x, z)) continue;
     pts.push([x, z, r()]);
   }
-  const m = new T.InstancedMesh(
-    new T.BoxGeometry(1, 1, 1).translate(0, 0.5, 0),
-    new T.MeshStandardMaterial({ color: 0xffffff }),
-    pts.length,
-  );
+  const geo = new T.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+  geo.setAttribute('aMUv', geo.attributes.uv);
+  // per building: construction type, floor height, bay, ground floor (city facade shader, cityFacade.ts)
+  const fac = new Float32Array(pts.length * 4),
+    sty = new Float32Array(pts.length * 4);
+  geo.setAttribute('aFac', new T.InstancedBufferAttribute(fac, 4));
+  geo.setAttribute('aSty', new T.InstancedBufferAttribute(sty, 4));
+  const m = new T.InstancedMesh(geo, boxFacadeMaterial(), pts.length);
   pts.forEach((p, i) => {
     const shore = Math.hypot(p[0] - TS.x, p[1] - TS.z) < 2600;
     const h = (shore ? 14 : 8) + p[2] * p[2] * (shore ? 55 : 26);
@@ -45,10 +49,10 @@ export function buildFiller() {
     _o.scale.set(14 + p[2] * 22, h, 14 + ((p[2] * 7) % 1) * 22);
     _o.updateMatrix();
     m.setMatrixAt(i, _o.matrix);
-    m.setColorAt(i, _col.set(pick(['#a49c8e', '#8f8a83', '#b9b2a3', '#7f8792', '#9c7f6e'])));
+    const st = cityStyle({ id: 500000 + i, h, v: h > 40 ? (p[2] < 0.5 ? 2 : 1) : p[2] < 0.55 ? 0 : 4 });
+    m.setColorAt(i, st.tint);
+    fac.set([st.fh, st.bay, st.gf, st.seed], i * 4);
+    sty.set([st.kind, h, st.wr, st.tsel], i * 4);
   });
   scene.add(m);
-  envHooks.push((day, night) => {
-    m.material.emissive.setRGB(0.07 * night, 0.06 * night, 0.04 * night);
-  });
 }

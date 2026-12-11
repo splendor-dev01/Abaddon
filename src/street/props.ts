@@ -144,6 +144,10 @@ const lampLast = { n: -1e9, s: -1e9 };
  */
 // one set of materials for every block the game streams in
 let CURB_MATS: Record<string, T.Material> | null = null;
+/** Street lamp heads in the game's blocks: lit lenses at night, a pale unlit lens by day (0..1). */
+export function setCurbLamps(on: number) {
+  if (CURB_MATS) (CURB_MATS.glow as T.MeshBasicMaterial).color.setScalar(0.16 + 0.84 * on);
+}
 
 export function buildCurbProps(data: StreetData, gi: GroundIndex, lights: Lights) {
   const group = new T.Group();

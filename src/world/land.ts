@@ -68,6 +68,11 @@ export function buildLand() {
       addDetail(
         new T.MeshStandardMaterial({
           color: col(L.name === 'Manhattan' ? '#8f908b' : L.name === 'New Jersey' ? '#6f7a66' : '#7f8279'),
+          // pushed back in depth: the street-level district's ground lies 2 cm above this plane, and without the
+          // offset the plane won the depth test far from the camera and showed through the roads
+          polygonOffset: true,
+          polygonOffsetFactor: 4,
+          polygonOffsetUnits: 8,
         }),
         { mode: 'world', id: 'concrete_pavement', strength: L.name === 'Manhattan' ? 1 : 0.4 },
       ),

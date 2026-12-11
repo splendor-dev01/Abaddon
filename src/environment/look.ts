@@ -118,7 +118,12 @@ export function renderCity(t: number) {
 envHooks.push((day, night) => {
   if (!LOOK.ready) return;
   const rain = ENV.rain ? 0.7 : 1;
-  (scene as any).environmentIntensity = (0.12 + 0.75 * day + 0.08 * (1 - night)) * rain;
+  (scene as any).environmentIntensity = (0.03 + 0.84 * day + 0.08 * (1 - night)) * rain;
+  // bloom is for light sources: by day sunlit paint and concrete pass the old threshold and haze the whole frame
+  if (LOOK.bloom) {
+    LOOK.bloom.threshold = 1.0 + 3.5 * day;
+    LOOK.bloom.strength = 0.12 + 0.22 * (1 - day);
+  }
   hemi.intensity *= 0.55;
   if (skyU && (skyU as any).uCloud) (skyU as any).uCloud.value = ENV.rain ? 0.5 : 1;
   void LEGACY_LIGHT;

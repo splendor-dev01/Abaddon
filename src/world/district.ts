@@ -17,8 +17,8 @@
 import * as T from 'three';
 import { BuildingIndex, StreetData } from '../street/data';
 import { GroundIndex, buildGround } from '../street/ground';
-import { DETAIL, FACADE_OPTS, HERO, Lights, buildBuildingsSteps } from '../street/facades';
-import { buildCurbProps } from '../street/props';
+import { DETAIL, FACADE_OPTS, HERO, Lights, buildBuildingsSteps, setStreetNight } from '../street/facades';
+import { buildCurbProps, setCurbLamps } from '../street/props';
 import { loadManifest, texturesReady } from '../street/materials';
 import { POOL, POOL_BOX, LightRig, bakeLightPool } from '../street/lightpool';
 import { WET } from '../street/wet';
@@ -188,7 +188,7 @@ export async function buildDistrict(scene: T.Scene, x: number, z: number, step?:
   // instead, a dim share of the haze colour that follows the time of day (updDistrict), plus the light pools
   WET.tLight.value = REFL;
   WET.tSoft.value = REFL;
-  WET.uWet.value = 0.7;
+  WET.uWet.value = 0.1;
   DIST.rig = new LightRig(scene, DIST.lights, 6);
   // far versions of every block, like the game's own tiles; then the detailed blocks around the start
   for (const c of DIST.cells.values()) {
@@ -320,6 +320,7 @@ function bakeAround(x: number, z: number) {
 const REFL = new T.DataTexture(new Uint8Array([8, 9, 12, 255]), 1, 1);
 REFL.needsUpdate = true;
 let reflT = 0,
+  wetT = 0,
   lastT = 0,
   streamT = 0;
 
@@ -351,9 +352,21 @@ export function updDistrict(x: number, z: number, t: number, rain: boolean, haze
     showCells(x, z);
     if (Math.hypot(x - poolAt.x, z - poolAt.z) > 90 || (lightsDirty && !best)) bakeAround(x, z);
   }
+  // the clock switches the street on: lamps from dusk, rooms and signs with the dark
+  const dark = 1 - ENV.day,
+    lampOn = Math.min(1, Math.max(0, (dark - 0.25) / 0.35));
+  setStreetNight(dark);
+  setCurbLamps(lampOn);
+  WET.uPoolK.value = 1.8 * (0.04 + 0.96 * lampOn);
+  DIST.rig!.scale = 0.1 + 0.9 * lampOn;
   DIST.rig!.update(x, z);
   WET.uTime.value = t;
   WET.uRain.value = rain ? 1 : 0;
+  // the street follows the weather: soaked within a minute of rain, drying over about ten minutes after it; a
+  // faint sheen when dry
+  const dtw = Math.min(0.1, Math.max(0, t - wetT));
+  wetT = t;
+  WET.uWet.value = rain ? Math.min(1, WET.uWet.value + dtw / 60) : Math.max(0.1, WET.uWet.value - dtw / 600);
   if (haze && Math.abs(t - reflT) > 0.5) {
     reflT = t;
     const a = REFL.image.data as Uint8Array;

@@ -47,8 +47,9 @@ export function buildRoads() {
   const A = gb(),
     M = gb();
   const asph = [col('#2a2d33'), col('#2f3238'), col('#33363c'), col('#2c2f35'), col('#b9ae95'), col('#3a3d42')];
-  const white = col('#e6e2d6'),
-    yellow = col('#e8c34a');
+  // worn thermoplastic: about half the light, not fresh paper white
+  const white = col('#c4c1b8'),
+    yellow = col('#c29e3c');
   const order = ROADS.slice().sort((a, b) => b.cls - a.cls);
   for (const r of order) {
     if (r.cls === 5 && !inPark(r.pts[0], r.pts[1]) && !r.inD) continue;
@@ -117,12 +118,17 @@ export function buildRoads() {
   scene.add(am);
   const mm = new T.Mesh(
     gbGeo(M),
-    new T.MeshStandardMaterial({
-      vertexColors: true,
-      polygonOffset: true,
-      polygonOffsetFactor: -4,
-      polygonOffsetUnits: -4,
-    }),
+    // the asphalt's grain shows through the paint, so markings look worn and part of the road
+    addDetail(
+      new T.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.75,
+        polygonOffset: true,
+        polygonOffsetFactor: -4,
+        polygonOffsetUnits: -4,
+      }),
+      { mode: 'world', id: 'asphalt_02', strength: 0.7 },
+    ),
   );
   mm.receiveShadow = true;
   scene.add(mm);

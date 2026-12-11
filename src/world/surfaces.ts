@@ -13,7 +13,7 @@ const SIZE_M: Record<string, number> = {
 };
 const cache: Record<string, { tex: T.Texture; ready: boolean; waiting: (() => void)[] }> = {};
 const loader = new T.TextureLoader();
-function detailTex(id: string, onReady: () => void) {
+export function detailTex(id: string, onReady: () => void) {
   let c = cache[id];
   if (!c) {
     c = cache[id] = { tex: null, ready: false, waiting: [] };

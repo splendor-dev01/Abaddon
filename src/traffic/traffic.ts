@@ -1,60 +1,16 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 import * as T from 'three';
-import { G, gb, gbAdd, gbGeo } from '../core/geom';
 import { scene } from '../core/renderer';
 import { player } from '../core/state';
 import { pick, rnd } from '../core/util';
-import { ENV, QUAL } from '../environment/env';
+import { ENV, QUAL, envHooks } from '../environment/env';
+import { VEHICLE_PAINTS, VehicleKind, vehicleTemplate } from '../street/traffic';
 import { _col, _o, sigPhase, updSignals } from '../world/furniture';
 import { EDGES, NODES, edgePoint } from '../world/streets';
 
 /* ================= traffic ================= */
 export const CARS = [];
 export const _ep = { x: 0, z: 0, tx: 0, tz: 0 };
-export function carGeo(kind) {
-  const b = gb();
-  const W = '#ffffff',
-    glass = '#1c2734',
-    tire = '#121317';
-  if (kind === 'bus') {
-    gbAdd(b, G.box, 0, 1.75, 0, W, { sx: 2.55, sy: 2.7, sz: 12 });
-    gbAdd(b, G.box, 0, 2.05, 0, glass, { sx: 2.58, sy: 0.9, sz: 11.2 });
-    gbAdd(b, G.box, 0, 0.9, 0, '#2b5fb8', { sx: 2.57, sy: 0.35, sz: 12.02 });
-    for (const z of [-4, 4])
-      for (const x of [-1.15, 1.15]) gbAdd(b, G.cyl, x, 0.5, z, tire, { sx: 0.5, sy: 0.35, sz: 0.5, rz: Math.PI / 2 });
-    gbAdd(b, G.box, 0, 3.0, 0, '#d8d8d8', { sx: 2.3, sy: 0.25, sz: 9 });
-    return gbGeo(b);
-  }
-  gbAdd(b, G.box, 0, 0.68, 0, W, { sx: 1.85, sy: 0.6, sz: 4.5 });
-  gbAdd(b, G.box, 0, 1.2, -0.25, glass, { sx: 1.68, sy: 0.55, sz: 2.4 });
-  gbAdd(b, G.box, 0, 1.48, -0.25, W, { sx: 1.7, sy: 0.08, sz: 2.2 });
-  for (const x of [-0.93, 0.93])
-    for (const z of [-1.45, 1.45]) gbAdd(b, G.cyl, x, 0.36, z, tire, { sx: 0.36, sy: 0.28, sz: 0.36, rz: Math.PI / 2 });
-  gbAdd(b, G.box, -0.6, 0.74, 2.26, '#fff6d8', { sx: 0.42, sy: 0.16, sz: 0.04 });
-  gbAdd(b, G.box, 0.6, 0.74, 2.26, '#fff6d8', { sx: 0.42, sy: 0.16, sz: 0.04 });
-  gbAdd(b, G.box, -0.62, 0.76, -2.26, '#ff2a20', { sx: 0.4, sy: 0.14, sz: 0.04 });
-  gbAdd(b, G.box, 0.62, 0.76, -2.26, '#ff2a20', { sx: 0.4, sy: 0.14, sz: 0.04 });
-  if (kind === 'taxi') {
-    gbAdd(b, G.box, 0, 1.62, -0.2, '#ffffff', { sx: 0.7, sy: 0.22, sz: 0.3 });
-    gbAdd(b, G.box, 0, 0.62, 0, '#1a1a1a', { sx: 1.87, sy: 0.06, sz: 3.2 });
-  }
-  return gbGeo(b);
-}
-export let carMesh = null,
-  taxiMesh = null,
-  busMesh = null;
-export const CAR_COLS = [
-  '#d94a3a',
-  '#3a7bd9',
-  '#efefef',
-  '#2b2f38',
-  '#4fa86a',
-  '#8b5fd0',
-  '#b5bcc8',
-  '#1d2a44',
-  '#6e2a2a',
-  '#c7c2b4',
-];
 export function carEdges() {
   return EDGES.filter((e) => e.cls <= 3 && e.inD && e.len > 18);
 }
@@ -85,21 +41,104 @@ export function setLane(c) {
     c.lane = -(e.w - 2) / 2 + 1.65 + li * 3.3;
   }
 }
+/* Vehicles: the street slice's procedural bodies (src/street/traffic.ts: lofted body, glasshouse, trim, wheels,
+   lights; generic shapes, no makes or liveries), one instanced mesh per kind and material. NYC paint colours
+   (mostly black, white, silver and grey). Head and tail lights follow the clock, and at night every car throws its
+   low beams on the road ahead. */
+type Part = 'paint' | 'glass' | 'trim' | 'rubber' | 'head' | 'tail' | 'beam';
+const KINDS: VehicleKind[] = ['sedan', 'suv', 'van', 'taxi', 'bus'];
+const FLEET: Record<string, Record<Part, T.InstancedMesh>> = {};
+const VMATS = {
+  paint: new T.MeshPhysicalMaterial({ roughness: 0.32, metalness: 0.45, clearcoat: 1, clearcoatRoughness: 0.08 }),
+  glass: new T.MeshPhysicalMaterial({ color: 0x0a0c0f, roughness: 0.05, metalness: 0.2, envMapIntensity: 1.4 }),
+  trim: new T.MeshStandardMaterial({ roughness: 0.55, metalness: 0.4, vertexColors: true }),
+  rubber: new T.MeshStandardMaterial({ roughness: 0.85, vertexColors: true }),
+  head: new T.MeshBasicMaterial({ vertexColors: true }),
+  tail: new T.MeshBasicMaterial({ vertexColors: true }),
+  // light on the road: the surface below is brightened in proportion to its own colour (dst * (1 + beam)), so the
+  // asphalt's texture shows in the beam instead of a grey haze being painted over it
+  beam: new T.MeshBasicMaterial({
+    map: beamTexture(),
+    color: 0x000000,
+    transparent: true,
+    fog: false,
+    depthWrite: false,
+    blending: T.CustomBlending,
+    blendEquation: T.AddEquation,
+    blendSrc: T.DstColorFactor,
+    blendDst: T.OneFactor,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+  }),
+};
+/** Low-beam footprint on the road (in the colour channels): bright 5 to 15 m ahead, fading out by about 30 m, wide
+ *  enough to light the lane and the next one, soft at the sides; two overlapping lamp lobes. */
+function beamTexture() {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 128;
+  const g = c.getContext('2d')!;
+  const img = g.createImageData(64, 128);
+  for (let y = 0; y < 128; y++)
+    for (let x = 0; x < 64; x++) {
+      const v = 1 - y / 127, // canvas rows are flipped on upload: v = 0 at the bumper .. 1 far ahead
+        u = (x / 63) * 2 - 1;
+      const spread = 0.22 + 0.78 * Math.sqrt(v);
+      const lobe = (o: number) => Math.exp(-(((u - o) / (spread * 0.55)) ** 2));
+      const side = Math.min(1, (lobe(-0.12) + lobe(0.12)) * 0.62);
+      const along = Math.min(1, v / 0.12) * Math.pow(1 - v, 1.3);
+      const a = Math.max(0, Math.min(1, side * along * 1.25));
+      const i = (y * 64 + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = Math.round(a * 255);
+      img.data[i + 3] = 255;
+    }
+  g.putImageData(img, 0, 0);
+  const t = new T.CanvasTexture(c);
+  t.colorSpace = T.NoColorSpace;
+  return t;
+}
+function beamGeometry(L: number, W: number) {
+  const len = 30,
+    wid = Math.max(8, W * 4.2);
+  const g = new T.PlaneGeometry(wid, len);
+  g.rotateX(-Math.PI / 2);
+  // plane's +v (uv.y = 1) at the far end: PlaneGeometry's top edge is -z after the rotation, so flip to +z forward
+  g.rotateY(Math.PI);
+  g.translate(0, 0.06, L / 2 + len / 2 - 0.3);
+  return g;
+}
 export function initTraffic() {
   const n = QUAL[ENV.quality].cars;
-  carMesh = new T.InstancedMesh(carGeo('car'), new T.MeshStandardMaterial({ vertexColors: true }), 260);
-  taxiMesh = new T.InstancedMesh(carGeo('taxi'), new T.MeshStandardMaterial({ vertexColors: true }), 160);
-  busMesh = new T.InstancedMesh(carGeo('bus'), new T.MeshStandardMaterial({ vertexColors: true }), 24);
-  for (const m of [carMesh, taxiMesh, busMesh]) {
-    m.castShadow = true;
-    m.count = 0;
-    scene.add(m);
-    m.frustumCulled = false;
+  const kinds: VehicleKind[] = [];
+  for (let i = 0; i < n; i++) {
+    const r = Math.random();
+    kinds.push(i < n * 0.07 ? 'bus' : i % 3 === 0 ? 'taxi' : r < 0.58 ? 'sedan' : r < 0.9 ? 'suv' : 'van');
+  }
+  const count: Record<string, number> = {};
+  for (const k of kinds) count[k] = (count[k] || 0) + 1;
+  for (const k of KINDS) {
+    if (!count[k]) continue;
+    const tp = vehicleTemplate(k);
+    const parts = {} as Record<Part, T.InstancedMesh>;
+    for (const part of ['paint', 'glass', 'trim', 'rubber', 'head', 'tail', 'beam'] as Part[]) {
+      const geo = part === 'beam' ? beamGeometry(tp.L, tp.W) : tp[part];
+      const m = new T.InstancedMesh(geo, VMATS[part], count[k]);
+      m.castShadow = part === 'paint' || part === 'trim' || part === 'rubber';
+      m.receiveShadow = part !== 'head' && part !== 'tail' && part !== 'beam';
+      m.frustumCulled = false;
+      m.count = 0;
+      if (part === 'beam') m.renderOrder = 1;
+      scene.add(m);
+      parts[part] = m;
+    }
+    FLEET[k] = parts;
   }
   for (let i = 0; i < n; i++) {
-    const kind = i < n * 0.07 ? 'bus' : i % 3 === 0 ? 'taxi' : 'car';
+    const kind = kinds[i];
     const c = {
-      kind,
+      kind: kind === 'bus' ? 'bus' : kind === 'taxi' ? 'taxi' : 'car',
+      vk: kind,
       e: 0,
       dir: 1,
       s: 0,
@@ -109,25 +148,29 @@ export function initTraffic() {
       x: 0,
       z: 0,
       yaw: 0,
-      color: kind === 'taxi' ? '#f2c21b' : kind === 'bus' ? '#ffffff' : pick(CAR_COLS),
+      idx: 0,
+      color: kind === 'taxi' ? '#f2b705' : kind === 'bus' ? '#e8e9ea' : '#' + pick(VEHICLE_PAINTS).toString(16).padStart(6, '0'),
     };
     placeCar(c);
     CARS.push(c);
   }
-  let ci = 0,
-    ti = 0,
-    bi = 0;
   for (const c of CARS) {
-    const m = c.kind === 'bus' ? busMesh : c.kind === 'taxi' ? taxiMesh : carMesh;
-    const idx = c.kind === 'bus' ? bi++ : c.kind === 'taxi' ? ti++ : ci++;
-    c.mesh = m;
-    c.idx = idx;
-    m.setColorAt(idx, _col.set(c.color));
+    const P = FLEET[c.vk];
+    c.idx = P.paint.count++;
+    for (const part in P) if (part !== 'paint') P[part].count = P.paint.count;
+    P.paint.setColorAt(c.idx, _col.set(c.color));
   }
-  carMesh.count = ci;
-  taxiMesh.count = ti;
-  busMesh.count = bi;
+  for (const k in FLEET) if (FLEET[k].paint.instanceColor) FLEET[k].paint.instanceColor.needsUpdate = true;
 }
+envHooks.push((day) => {
+  // lights on from dusk; by day a faint daytime-running glow
+  const on = Math.min(1, Math.max(0, (1 - day - 0.25) / 0.35));
+  VMATS.head.color.setScalar(0.04 + 0.96 * on);
+  VMATS.tail.color.setScalar(0.25 + 0.75 * on);
+  // warm-white low beams: up to about 3.5x the light the road gets from the street lamps alone
+  VMATS.beam.color.setRGB(3.5 * on, 3.3 * on, 2.9 * on);
+  VMATS.beam.visible = on > 0.02;
+});
 export let simClock = 0;
 export function updTraffic(dt) {
   simClock += dt;
@@ -199,7 +242,8 @@ export function updTraffic(dt) {
     _o.rotation.set(0, c.yaw, 0);
     _o.scale.setScalar(1);
     _o.updateMatrix();
-    c.mesh.setMatrixAt(c.idx, _o.matrix);
+    const P = FLEET[c.vk];
+    for (const part in P) P[part].setMatrixAt(c.idx, _o.matrix);
   }
-  carMesh.instanceMatrix.needsUpdate = taxiMesh.instanceMatrix.needsUpdate = busMesh.instanceMatrix.needsUpdate = true;
+  for (const k in FLEET) for (const part in FLEET[k]) FLEET[k][part].instanceMatrix.needsUpdate = true;
 }

@@ -48,6 +48,8 @@ export function bakeLightPool(lights: Lights) {
 /** A small set of real point lights that follow the light sources nearest the player. */
 export class LightRig {
   lights: T.PointLight[] = [];
+  /** 0 by day .. 1 at night: lamps and shop light switched on with the clock. */
+  scale = 1;
   constructor(scene: T.Scene, public sources: Lights, n = 6) {
     for (let i = 0; i < n; i++) {
       const l = new T.PointLight(0xffffff, 0, 9, 2);
@@ -72,7 +74,7 @@ export class LightRig {
       l.position.set(s.x, s.y, s.z);
       l.color.setRGB(s.c[0], s.c[1], s.c[2]);
       l.distance = s.r * 1.6;
-      l.intensity = s.i * (s.kind === 'lamp' ? 20 : 7);
+      l.intensity = s.i * (s.kind === 'lamp' ? 20 : 7) * this.scale;
     });
   }
 }
