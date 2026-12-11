@@ -66,7 +66,7 @@ export function buildLand() {
       g,
       // the open ground between buildings and kerbs is sidewalk: concrete slabs (Poly Haven CC0)
       addDetail(
-        new T.MeshLambertMaterial({
+        new T.MeshStandardMaterial({
           color: col(L.name === 'Manhattan' ? '#8f908b' : L.name === 'New Jersey' ? '#6f7a66' : '#7f8279'),
         }),
         { mode: 'world', id: 'concrete_pavement', strength: L.name === 'Manhattan' ? 1 : 0.4 },
@@ -97,7 +97,7 @@ export function buildLand() {
         }
       }
     }
-    const wm = new T.Mesh(gbGeo(b), new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }));
+    const wm = new T.Mesh(gbGeo(b), new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide }));
     scene.add(wm);
   }
   // parks
@@ -105,7 +105,7 @@ export function buildLand() {
     const s = new T.Shape(poly.map((p) => new T.Vector2(p[0], p[1])));
     const m = new T.Mesh(
       new T.ShapeGeometry(s),
-      new T.MeshLambertMaterial({
+      new T.MeshStandardMaterial({
         color: col('#476b35'),
         polygonOffset: true,
         polygonOffsetFactor: -1,

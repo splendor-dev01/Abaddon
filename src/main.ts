@@ -60,6 +60,7 @@ import { resize } from './core/viewport';
 import { PEDS, initPeds, updPeds } from './crowds/peds';
 import { BW, TS } from './data/nyc';
 import { ENV, QUAL, sky, stars, updEnv, updRain } from './environment/env';
+import { initLook, renderCity } from './environment/look';
 import { buildGlobe, gCam, gScene, setGlobeClock, updGlobe } from './globe/globe';
 import { indexNodes, initStaging } from './navigation/nav';
 import { netTick } from './net/multiplayer';
@@ -99,6 +100,8 @@ async function boot() {
   resize();
   applyQuality();
   loadProfile();
+  setProg(0.02, 'Lighting: dusk HDRI from Poly Haven');
+  await initLook();
   setProg(0.03, 'Reading NYC Open Data footprints for ' + BLD.length.toLocaleString() + ' Midtown buildings');
   await nextFrame();
   initFacades();
@@ -205,7 +208,7 @@ function frame(now) {
 }
 function render() {
   if (S.view === 'globe') renderer.render(gScene, gCam);
-  else renderer.render(scene, camera);
+  else renderCity(S.time);
 }
 function update(dt) {
   updStats(dt);

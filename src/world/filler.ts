@@ -34,7 +34,7 @@ export function buildFiller() {
   }
   const m = new T.InstancedMesh(
     new T.BoxGeometry(1, 1, 1).translate(0, 0.5, 0),
-    new T.MeshLambertMaterial({ color: 0xffffff }),
+    new T.MeshStandardMaterial({ color: 0xffffff }),
     pts.length,
   );
   pts.forEach((p, i) => {

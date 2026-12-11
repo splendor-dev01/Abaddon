@@ -138,3 +138,16 @@ script itself (original work).
 | Station panel "125 Street Station South" with routes "A C B D" (`src/street/props.ts`) | original canvas artwork | original work | plain white text since 2026-12-11; the earlier coloured circles copied MTA route colours and were removed. No MTA logo artwork used |
 | ABADDON banner/emblem, storefront sign atlas | original canvas artwork | original work | generic business names only, no real brands |
 | Street furniture P1 (`src/street/furniture.ts`): manhole covers, sidewalk cellar doors, one sidewalk shed, parking pay stations, a bus stop sign | original geometry and original canvas atlas (cover pattern, diamond plate, sign and kiosk faces) | original work | **Placed by rule, not from data**: no manhole, vault-door, shed, meter or bus-stop dataset was used. The bus routes on the sign (M60-SBS, Bx15, M100, M101) are from general knowledge, not MTA data; the sign uses an original layout with no MTA logo or colours |
+
+## Game districts at street level (`public/data/district_*.json`)
+
+Written by `scripts/data/build_district.py` from the same NYC Open Data layers as the W 125th St slice, but in the
+game's own frame (origin of `nyc-midtown.json`, x east, z south). The slice's generators build these districts inside
+the game.
+
+| File | Area | Contents | Sources | Licence |
+|---|---|---|---|---|
+| `district_times_square.json` | W 42nd to W 48th St, 6th to 8th Ave (lat 40.7555-40.7625, lon -73.9905 to -73.9800), fetched 2026-12-11 | 546 building footprints with roof height, ground elevation, year and BIN; 55 sidewalk, 111 roadbed and 54 median polygons; 285 curb lines; 349 live street trees (species, trunk diameter); 189 hydrants | NYC Open Data 5zhs-2jue, 52n9-sdep, i36f-5ih7, ees7-4ufv, 5xvt-8cbk, uvpi-gqnh, 5bgh-vtsn | NYC Open Data Terms of Use |
+
+The game's lighting now also uses the slice's two CC0 Poly Haven HDRIs (`public/assets/street/hdri/`, listed above):
+"Modern Evening Street" for image-based light and reflections, "Cedar Bridge Sunset 2" for cloud structure in the sky.

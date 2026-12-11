@@ -65,8 +65,9 @@ export function buildRoads() {
   const am = new T.Mesh(
     gbGeo(A),
     addDetail(
-      new T.MeshLambertMaterial({
+      new T.MeshStandardMaterial({
         vertexColors: true,
+        roughness: 0.62, // damp asphalt picks up the sky and lamp light
         polygonOffset: true,
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,
@@ -78,7 +79,7 @@ export function buildRoads() {
   scene.add(am);
   const mm = new T.Mesh(
     gbGeo(M),
-    new T.MeshLambertMaterial({
+    new T.MeshStandardMaterial({
       vertexColors: true,
       polygonOffset: true,
       polygonOffsetFactor: -4,

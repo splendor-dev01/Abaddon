@@ -264,11 +264,11 @@ const FAC_DETAIL: Record<number, [string, number]> = {
 };
 export let FACMAT = [],
   STOREMAT = null;
-export const ROOFMAT = new T.MeshLambertMaterial({ vertexColors: true });
-export const LOMAT = new T.MeshLambertMaterial({ vertexColors: true, emissive: 0x000000 });
+export const ROOFMAT = new T.MeshStandardMaterial({ vertexColors: true });
+export const LOMAT = new T.MeshStandardMaterial({ vertexColors: true, emissive: 0x000000 });
 export function initFacades() {
   FACMAT = FAC.map((P, v) => {
-    const m = new T.MeshLambertMaterial({
+    const m = new T.MeshStandardMaterial({
       map: facadeTex(v, false),
       emissiveMap: facadeTex(v, true),
       emissive: 0xffffff,
@@ -278,7 +278,7 @@ export function initFacades() {
     const d = FAC_DETAIL[v];
     return d ? addDetail(m, { mode: 'uv', id: d[0], strength: d[1], uvMetres: 16, wall: col(P.wall) }) : m;
   });
-  STOREMAT = new T.MeshLambertMaterial({
+  STOREMAT = new T.MeshStandardMaterial({
     map: storeTex(false),
     emissiveMap: storeTex(true),
     emissive: 0xffffff,

@@ -87,9 +87,9 @@ export function setLane(c) {
 }
 export function initTraffic() {
   const n = QUAL[ENV.quality].cars;
-  carMesh = new T.InstancedMesh(carGeo('car'), new T.MeshLambertMaterial({ vertexColors: true }), 260);
-  taxiMesh = new T.InstancedMesh(carGeo('taxi'), new T.MeshLambertMaterial({ vertexColors: true }), 160);
-  busMesh = new T.InstancedMesh(carGeo('bus'), new T.MeshLambertMaterial({ vertexColors: true }), 24);
+  carMesh = new T.InstancedMesh(carGeo('car'), new T.MeshStandardMaterial({ vertexColors: true }), 260);
+  taxiMesh = new T.InstancedMesh(carGeo('taxi'), new T.MeshStandardMaterial({ vertexColors: true }), 160);
+  busMesh = new T.InstancedMesh(carGeo('bus'), new T.MeshStandardMaterial({ vertexColors: true }), 24);
   for (const m of [carMesh, taxiMesh, busMesh]) {
     m.castShadow = true;
     m.count = 0;

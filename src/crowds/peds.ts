@@ -34,7 +34,7 @@ export function initPeds() {
   gbAdd(bH, G.ico, 0, 1.7, -0.02, '#2a2018', { sx: 0.14, sy: 0.09, sz: 0.15 });
   const bL = gb();
   gbAdd(bL, G.box, 0, -0.44, 0, '#2b2e36', { sx: 0.15, sy: 0.88, sz: 0.17 });
-  const M = () => new T.MeshLambertMaterial({ vertexColors: true });
+  const M = () => new T.MeshStandardMaterial({ vertexColors: true });
   pedTorso = new T.InstancedMesh(gbGeo(bT), M(), n);
   pedHead = new T.InstancedMesh(gbGeo(bH), M(), n);
   pedLegL = new T.InstancedMesh(gbGeo(bL), M(), n);

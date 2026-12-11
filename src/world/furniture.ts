@@ -189,7 +189,7 @@ export function buildFurniture() {
     }
   }
   const all = trees.concat(parkTrees);
-  FURN.trees = instanced(treeGeo, new T.MeshLambertMaterial({ vertexColors: true }), all.length);
+  FURN.trees = instanced(treeGeo, new T.MeshStandardMaterial({ vertexColors: true }), all.length);
   all.forEach((t, i) => {
     _o.position.set(t[0], 0, t[1]);
     _o.rotation.set(0, hash01(i) * TAU, 0);
@@ -202,7 +202,7 @@ export function buildFurniture() {
   FURN.trees.count = all.length;
   FURN.trees.castShadow = ENV.quality === 'high';
   FURN.trees.receiveShadow = true;
-  FURN.lamps = instanced(lampGeo, new T.MeshLambertMaterial({ vertexColors: true }), lamps.length);
+  FURN.lamps = instanced(lampGeo, new T.MeshStandardMaterial({ vertexColors: true }), lamps.length);
   FURN.glow = instanced(lampGlowGeo, new T.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), lamps.length);
   lamps.forEach((l, i) => {
     _o.position.set(l[0], 0, l[1]);
@@ -213,7 +213,7 @@ export function buildFurniture() {
     FURN.glow.setMatrixAt(i, _o.matrix);
   });
   FURN.lamps.count = FURN.glow.count = lamps.length;
-  FURN.hyd = instanced(hydGeo, new T.MeshLambertMaterial({ vertexColors: true }), hyd.length);
+  FURN.hyd = instanced(hydGeo, new T.MeshStandardMaterial({ vertexColors: true }), hyd.length);
   hyd.forEach((h, i) => {
     _o.position.set(h[0], 0, h[1]);
     _o.rotation.set(0, 0, 0);
@@ -242,7 +242,7 @@ export function buildFurniture() {
       poles.push([px, pz, toSt, 1]);
     }
   }
-  FURN.sig = instanced(sigPoleGeo, new T.MeshLambertMaterial({ vertexColors: true }), poles.length);
+  FURN.sig = instanced(sigPoleGeo, new T.MeshStandardMaterial({ vertexColors: true }), poles.length);
   FURN.sigL = instanced(sigLightGeo, new T.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), poles.length);
   poles.forEach((p, i) => {
     _o.position.set(p[0], 0, p[1]);

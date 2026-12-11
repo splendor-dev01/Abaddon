@@ -42,7 +42,7 @@ type Opts =
   | { mode: 'uv'; id: string; strength: number; uvMetres: number; wall: T.Color }; // facade UVs; only wall pixels
 
 /** Add a detail texture to a Lambert material. Strength 0..1 is how much of the photo's contrast shows. */
-export function addDetail(m: T.MeshLambertMaterial, o: Opts) {
+export function addDetail(m: T.MeshStandardMaterial, o: Opts) {
   const u = {
     uDetail: { value: null as T.Texture },
     uDetailK: { value: 0 }, // stays 0 until the image has loaded, so nothing renders black meanwhile

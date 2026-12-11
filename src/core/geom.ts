@@ -49,5 +49,5 @@ export function gbGeo(b) {
   g.computeBoundingSphere();
   return g;
 }
-export const MAT_LIT = new T.MeshLambertMaterial({ vertexColors: true });
+export const MAT_LIT = new T.MeshStandardMaterial({ vertexColors: true });
 export const MAT_GLOW = new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
