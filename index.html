@@ -86,6 +86,20 @@
     <div class="seg" id="segBuild"></div>
     <h3>Emblem</h3>
     <div class="seg" id="segEmb"></div>
+    <div id="acct" hidden>
+      <h3>Account</h3>
+      <div id="acctIn">
+        <input type="text" id="acctEmail" inputmode="email" autocomplete="username" placeholder="Email">
+        <input type="password" id="acctPass" autocomplete="current-password" placeholder="Password (8+ characters)">
+        <div class="seg acctBtns"><button type="button" id="acctSignIn">Sign in</button><button type="button" id="acctSignUp">Create account</button></div>
+        <p class="mnote">Optional. Signed in, your credits and stats are saved and you are the same player on any device. Without an account you play as a guest on this device.</p>
+      </div>
+      <div id="acctOut" hidden>
+        <p class="mnote">Signed in as <b id="acctWho"></b>. Your progress is saved to your account.</p>
+        <div class="seg acctBtns"><button type="button" id="acctSignOut">Sign out</button></div>
+      </div>
+      <p class="mnote" id="acctMsg" aria-live="polite"></p>
+    </div>
     <h3>Callsign</h3>
     <input type="text" id="callsign" maxlength="16" autocomplete="off" placeholder="Pick a name">
     <button class="go" id="goBtn" type="button">Enter the city</button>

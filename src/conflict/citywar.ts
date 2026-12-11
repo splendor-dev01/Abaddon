@@ -18,6 +18,7 @@ import { NODES } from '../world/streets';
 import { DANGER } from '../crowds/peds';
 import { CFG, EXTRACTS, GUARD_PATHS, INCIDENT_TYPES, PRECINCT, PRISON, SITES, Side, View, guardAt, guardSees, isOver } from './rules';
 import { Link, LocalLink, NetLink } from './link';
+import { cwServerUrl } from '../net/account';
 import { PRISON_O, PRISON_STATE, buildPrison, inPrisonArea, prisonSlide, updPrison } from './prison';
 import { CHAT, buildCwUi, chatPush, cwBanner, cwToast, updCwUi, updSkirmishHud } from './cwui';
 
@@ -144,13 +145,7 @@ function miniScreen(ctx: CanvasRenderingContext2D, px: number, pz: number, rot: 
   }
 }
 function connect() {
-  let url = params.get('server') || (import.meta.env.VITE_CITYWAR_SERVER as string) || '';
-  // served by the City War server itself (it marks the page): connect back to the same host
-  // (?server=off keeps a solo game there)
-  const mark = document.querySelector('meta[name="citywar-server"]');
-  if (!url && mark && mark.getAttribute('content') === 'same-origin')
-    url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
-  if (url === 'off') url = '';
+  const url = cwServerUrl();
   if (url) {
     const l = new NetLink(url, { name: S.name || 'Player', side: S.side as Side });
     l.onStatus = (s) => {
@@ -160,6 +155,8 @@ function connect() {
     l.onChat = (m) => chatPush(m.ch, m.from, m.text, m.side);
     CHAT.send = (ch, text) => l.chat(ch, text);
     CW.link = l;
+    // signing in or out in the menu reconnects as that identity
+    addEventListener('abaddon-account', () => l.reconnect());
     // on the server only real players fight: the local bots leave
     BOT_HOOK.off = true;
     for (const f of FIGHTERS.slice()) if (f.type === 'bot') removeFighter(f);
@@ -185,7 +182,8 @@ function onResult(c, r) {
       }
       player.vx = player.vz = 0;
     }
-    if (r.why && r.why !== 'rejected' && r.why !== 'not active') cwToast(r.why);
+    // a wall or the district edge: going back is the feedback, no message
+    if (r.why && !['rejected', 'not active', 'blocked', 'out of bounds'].includes(r.why)) cwToast(r.why);
     return;
   }
   if (c.t === 'join' && r.a && r.a.side && r.a.side !== S.side) {
@@ -196,6 +194,8 @@ function onResult(c, r) {
       attachRig(player);
     }
   }
+  // a hit the server did not count (behind a wall, facing away): the blow just does not land
+  if (c.t === 'hit' && ['no line of sight', 'not facing the target', 'facing unknown'].includes(r.why)) return;
   if (r.why && r.why !== 'duplicate' && r.why !== 'too fast') cwToast(r.why);
 }
 
@@ -493,7 +493,8 @@ function cwHit(att, tg, dmg: number) {
   }
   // server: only our own hits are ours to claim; the server's state brings the damage back
   if (att !== player) return false;
-  L.send({ t: 'hit', to: tg.cw, dmg });
+  // the server checks range, line of sight and (for melee) that the target is in front of this facing
+  L.send({ t: 'hit', to: tg.cw, dmg, k: att.atk ? att.atk.k : undefined, ry: +att.yaw.toFixed(2) });
   return true;
 }
 
@@ -505,7 +506,8 @@ function reportPositions() {
     const p = v.players[id];
     if (!p) return;
     if (p.st === 'IMPRISONED' && f.inPrison) L.send({ t: 'pos', x: +(f.x - PRISON_O.x).toFixed(2), z: +(f.z - PRISON_O.z).toFixed(2) }, id);
-    else if (p.st === 'ACTIVE' && !f.inPrison && p.tele === f.cwTele) L.send({ t: 'pos', x: +f.x.toFixed(2), z: +f.z.toFixed(2) }, id);
+    else if (p.st === 'ACTIVE' && !f.inPrison && p.tele === f.cwTele)
+      L.send({ t: 'pos', x: +f.x.toFixed(2), z: +f.z.toFixed(2), ry: +f.yaw.toFixed(2) }, id);
   };
   if (player && S.mode === 'play') send(player, L.me);
   if (local()) for (const f of FIGHTERS) if (f.type === 'bot' && f.cw) send(f, f.cw);

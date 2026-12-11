@@ -81,7 +81,60 @@ page. A game served anywhere else (Vite, the claude.ai artifact) stays solo unle
 The repository has a `Dockerfile` (builds the game, then runs the server on port 8080), a Render blueprint
 (`render.yaml`) and a Fly.io config (`fly.toml`). Everyone who opens the host's URL plays in the same city.
 
-#### Free setup (no payment): game files and server on separate hosts
+#### Cloudflare + Supabase (free, recommended)
+
+One Cloudflare Worker serves the game files and runs the City War server; Supabase Postgres keeps the city.
+
+- `cloudflare/worker.ts`: the Worker. Game files come from `dist/` as static assets (free and unlimited on
+  Cloudflare). `/ws` is the online game, `/status` a status JSON. The server is one Durable Object running the same
+  code as the Node server (`server/hub.ts` on top of `src/conflict/rules.ts`), so the rules have one implementation.
+  It runs only while someone is connected.
+- Saving: the Durable Object loads the city from Supabase when it starts, saves it every 5 s while players are on
+  and again when the last one leaves (table `citywar_state`, one row, `cloudflare/supabase.sql`). It uses nothing
+  else for storage. If loading fails (wrong key, project paused) it keeps running but does not save, so it can
+  never write an empty city over the saved one; `/status` then shows why under `saving`.
+- `wrangler.jsonc`: the Worker's config. `npm run build:cloudflare` builds the game so it connects to `/ws` on its
+  own host.
+
+**Supabase (about 3 minutes)**
+
+1. supabase.com → New project. Any name; pick the region nearest your players.
+2. SQL Editor → New query → paste all of `cloudflare/supabase.sql` → Run. It creates the table with Row Level
+   Security on and no policies, so the public key can neither read nor write it.
+3. Project Settings → API Keys: copy a **secret** key (`sb_secret_…`; the legacy `service_role` key also works).
+   Copy the **Project URL** too (`https://<id>.supabase.co`, shown on the project's Connect / Data API page).
+   The secret key goes only into Cloudflare (below), never into the game, chat or the repository.
+
+**Cloudflare (about 5 minutes)**
+
+1. dash.cloudflare.com → Workers & Pages → Create → **Import a repository** → GitHub → this repository.
+2. Build command: `npm run build:cloudflare`. Deploy command: `npx wrangler deploy`. Under build variables add
+   `NODE_VERSION` = `22`. Deploy. Every push to `main` redeploys.
+3. The Worker → Settings → Variables and Secrets → Add, type **Secret**: `SUPABASE_URL` (the Project URL) and
+   `SUPABASE_SERVICE_KEY` (the secret key). Saving them redeploys.
+4. Open `https://abaddon.<your-subdomain>.workers.dev/status`: `"saving":"supabase"` means it works. Share
+   `https://abaddon.<your-subdomain>.workers.dev/` with players.
+
+Free-plan limits (Cloudflare's docs; Supabase's pricing page):
+
+- **Cloudflare requests: 100,000 a day**, reset at 00:00 UTC; past it, new connections fail until the reset. Each
+  connection is one request and every 20 messages from players count as one; messages to players are free. The
+  game sends its position 5 times a second while moving and once every 10 s standing still, so one moving player
+  uses about 900 requests an hour: 30 players moving all the time ≈ 3.7 hours of play a day, more in practice since
+  players stop, sit in prison or watch. Workers → the Worker → Metrics shows the count.
+- **Cloudflare duration: 13,000 GB-s a day.** The server uses 128 MB while anyone is connected: up to 28 hours a
+  day, so this never runs out with one city.
+- **Supabase: 500 MB database, 5 GB egress a month**; the city is one row of a few hundred KB at most. A free project
+  **pauses after a week with no activity**: open the Supabase dashboard and restore it (the Worker keeps running
+  meanwhile but does not save; `/status` says so).
+- The Workers Paid plan ($5/month) lifts the request limit if testing grows.
+
+Tested locally: `npm run test:cloudflare` runs the network test below against the Worker in wrangler's local
+runtime with a stand-in for Supabase's REST API (`tests/mock-supabase.mjs`), including a restart that reloads the
+city; two browsers played through the local Worker. A real Cloudflare and Supabase account were not available to
+test from here, so the first deploy is the first run against the real services.
+
+#### Render + Cloudflare Pages (older free setup): game files and server on separate hosts
 
 The game is a ~35 MB download per player (browsers cache it after the first visit); the server only sends City War
 state. Free server plans have small traffic allowances (Render's Hobby workspace: 5 GB a month, shared by free
@@ -138,7 +191,8 @@ stripped. Crew chat reaches only your side.
 | --- | --- |
 | `npm run test:citywar` | Rules scenarios (81 checks): factions and balance, movement validation, a full robbery (incident, 911, police, heroes, capture, outcome), arrests, prison, bribe success and failure, dig and tunnel, distraction, takeover, concurrent incidents, side-switch exploits, persistence through `save()`. |
 | `npm run test:server` | Real WebSocket clients against the server, fast-forwarded ×10 (43 or 44 checks depending on the random bribe outcome, about 1 minute): validation and anti-exploit, two Destroyers captured by two Heroes, Hero victory, disconnect and reconnect, server restart keeping prisoners and the city, locked back door, bribe (success or failure, both handled), serving a sentence, a Destroyer victory and a Hero victory running at the same time. |
-| `npm run typecheck:server` | Typecheck of the server and the rules tests. |
+| `npm run test:cloudflare` | The same network test against the Cloudflare Worker in wrangler's local runtime, saving to a Supabase stand-in (needs `npm run build:cloudflare` first). |
+| `npm run typecheck:server` | Typecheck of the server and the rules tests. `npm run typecheck:worker` for the Worker. |
 
 Browser checks (headless Chromium, screenshots) were run in both modes.
 

@@ -3,6 +3,7 @@
 // - NetLink: the authority is the ABADDON City War server (server/citywar-server.ts). The page only sends intents
 //   and draws the state the server sends back, so captures, sentences, money and city control are decided there.
 import { Authority, Cmd, Result, Side, View, WorldState } from './rules';
+import { accessToken, refresh } from '../net/account';
 
 export interface Link {
   kind: 'local' | 'server';
@@ -71,7 +72,9 @@ export class NetLink implements Link {
   onStatus = (_s: string) => {};
   onChat = (_m: { ch: string; from: string; side: string; text: string }) => {};
   chat(ch: string, text: string) {
-    if (this.connected) this.ws.send(JSON.stringify({ t: 'chat', ch, text }));
+    if (!this.connected) return;
+    this.ws.send(JSON.stringify({ t: 'chat', ch, text }));
+    this.lastSend = performance.now();
   }
   constructor(
     public url: string,
@@ -92,18 +95,27 @@ export class NetLink implements Link {
     }
     return t;
   }
+  lastSend = 0;
+  pinger = 0;
   open() {
-    this.ws = new WebSocket(this.url);
-    this.ws.onopen = () => {
-      this.connected = true;
-      this.ws.send(JSON.stringify({ t: 'hello', token: this.token(), ...this.hello }));
-      this.onStatus('connected');
+    const ws = (this.ws = new WebSocket(this.url));
+    ws.onopen = async () => {
+      // signed in: the server checks the account's access token (server/auth.ts); otherwise a guest token
+      const jwt = await accessToken();
+      if (ws !== this.ws || ws.readyState !== 1) return;
+      ws.send(JSON.stringify({ t: 'hello', token: this.token(), ...(jwt ? { jwt } : {}), ...this.hello }));
+      this.lastSend = performance.now();
     };
-    this.ws.onclose = () => {
+    ws.onclose = (e) => {
+      if (ws !== this.ws) return;
+      const was = this.connected;
       this.connected = false;
-      this.onStatus('disconnected');
+      clearInterval(this.pinger);
+      if (was) this.onStatus('disconnected');
+      // the server did not accept the sign-in: refresh the session (or drop it and play as a guest), then reconnect
+      if (e.code === 4401) refresh().finally(() => this.open());
       // reconnect; the server keeps the player's state (and sentence) meanwhile
-      setTimeout(() => this.open(), 2000);
+      else setTimeout(() => this.open(), 2000);
     };
     this.ws.onmessage = (m) => {
       let d: any;
@@ -112,19 +124,36 @@ export class NetLink implements Link {
       } catch (e) {
         return;
       }
-      if (d.t === 'welcome') this.me = d.id;
-      else if (d.t === 'state') {
-        // between full states the server sends only what moves for players we already know: merge onto the last
-        // full details (server/citywar-server.ts)
+      if (d.t === 'welcome') {
+        this.me = d.id;
+        this.account = !!d.account;
+        this.connected = true;
+        this.lastPos = { x: NaN, z: NaN, t: -1e9 };
+        // the server closes connections that stay silent for 30 s (a player who is down or in transport sends no
+        // positions): a small ping every 15 s of silence
+        clearInterval(this.pinger);
+        this.pinger = setInterval(() => {
+          if (this.connected && performance.now() - this.lastSend > 14000) {
+            this.ws.send('{"t":"ping"}');
+            this.lastSend = performance.now();
+          }
+        }, 5000) as any;
+        this.onStatus('connected');
+      } else if (d.t === 'state') {
+        // Once a second a full state with everyone. In between, only players near us, and for players we already
+        // know only what moves: merge onto what we have; players not in it keep their last state
+        // (server/hub.ts tick).
         const v = d.v;
         if (v.lite && this.v) {
           const prev = this.v.players || {};
-          for (const id in v.players) v.players[id] = Object.assign({}, prev[id], v.players[id]);
+          const all = Object.assign({}, prev);
+          for (const id in v.players) all[id] = Object.assign({}, prev[id], v.players[id]);
+          v.players = all;
           delete v.lite;
         }
+        delete v.full;
         this.v = v;
-      }
-      else if (d.t === 'chat') this.onChat(d);
+      } else if (d.t === 'chat') this.onChat(d);
       else if (d.t === 'res') {
         const c = this.sent.get(d.n);
         this.sent.delete(d.n);
@@ -132,17 +161,41 @@ export class NetLink implements Link {
       }
     };
   }
+  // Positions go out at most 5 times a second and only when they changed, plus one every 10 s while standing still.
+  // The server checks speed against the time between reports, so a slower rate is still exact; it keeps a
+  // 30-player game inside the Cloudflare free plan (20 incoming messages count as one request, 100,000 a day).
+  lastPos = { x: NaN, z: NaN, t: -1e9 };
   send(c: Cmd) {
     if (!this.connected) return null;
+    if (c.t === 'pos') {
+      const t = performance.now(),
+        q = this.lastPos;
+      const moved = Math.abs(c.x - q.x) > 0.05 || Math.abs(c.z - q.z) > 0.05;
+      if (t - q.t < 190 || (!moved && t - q.t < 10000)) return null;
+      this.lastPos = { x: c.x, z: c.z, t };
+    }
     c.n = ++this.n;
     if (c.t !== 'pos') this.sent.set(c.n, c);
     else this.sent.set(c.n, c); // position refusals carry the authority's position back
     if (this.sent.size > 200) this.sent.delete(this.sent.keys().next().value);
     this.ws.send(JSON.stringify({ t: 'cmd', c }));
+    this.lastSend = performance.now();
     return null;
   }
+  /** Signed in or out: connect again as the new identity. */
+  reconnect() {
+    const old = this.ws;
+    this.connected = false;
+    clearInterval(this.pinger);
+    old.onclose = null;
+    old.close();
+    this.onStatus('disconnected');
+    this.open();
+  }
+  account = false;
   tick() {}
   close() {
+    clearInterval(this.pinger);
     this.ws.onclose = null;
     this.ws.close();
   }

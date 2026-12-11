@@ -16,7 +16,8 @@ npm start          # after a build: the game + City War server on one URL, http:
 ```
 
 **Online play:** `npm start` serves the built game and the City War server together; everyone on that URL plays in
-the same city. Deploy it with the `Dockerfile` (Render: `render.yaml`, Fly.io: `fly.toml`). See
+the same city. Free hosting: Cloudflare (game + server, `wrangler.jsonc`, `cloudflare/worker.ts`) with the city saved
+in Supabase (`cloudflare/supabase.sql`). Or the `Dockerfile` (Render: `render.yaml`, Fly.io: `fly.toml`). See
 `docs/CITY_WAR.md`, "Hosting it online".
 
 **W 125th St vertical slice:** `http://localhost:5173/street.html` is one street in Harlem, built from NYC data,
