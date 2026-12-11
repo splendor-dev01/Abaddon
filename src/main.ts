@@ -19,6 +19,7 @@ import './world/furniture';
 import './world/billboards';
 import './world/filler';
 import './traffic/traffic';
+import { PARKED, initParked, planParking, updParked } from './world/parked';
 import './crowds/peds';
 import './navigation/nav';
 import './world/coreMarker';
@@ -171,6 +172,12 @@ async function boot() {
     } catch (e) {
       console.error('Street-level district failed to build', e);
     }
+    try {
+      planParking();
+      initParked(scene);
+    } catch (e) {
+      console.error('Parked cars failed to build', e);
+    }
   }
   setProg(0.87, 'Loading people: MakeHuman bodies with motion-captured movement');
   await loadHumans((k) => setProg(0.87 + 0.01 * k, 'Loading people: MakeHuman bodies with motion-captured movement'));
@@ -303,6 +310,7 @@ function update(dt) {
   const fx = S.mode === 'flyover' ? { x: camera.position.x, z: camera.position.z } : player.inPrison ? CW.cityPos : player;
   updEnv(dt, player);
   updDistrict(fx.x, fx.z, S.time, ENV.rain, (scene.fog as T.Fog).color);
+  updParked(fx.x, fx.z);
   const inPr = player && player.inPrison && S.mode !== 'flyover';
   streamTiles(dt, inPr ? fx.x : (fx.x + camera.position.x) / 2, inPr ? fx.z : (fx.z + camera.position.z) / 2, S.mode === 'flyover' ? 14 : 7);
   sky.position.copy(camera.position);
@@ -340,6 +348,7 @@ function update(dt) {
 import { FSTAT } from './street/facades';
 import { TSTAT } from './world/streaming';
 window.__fl = {
+  PARKED,
   TSTAT,
   FSTAT,
   GOV,

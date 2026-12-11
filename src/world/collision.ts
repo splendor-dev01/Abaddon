@@ -151,6 +151,8 @@ export function forNear(x, z, r, fn) {
       if (l) for (const bi of l) fn(BLD[bi]);
     }
 }
+/** Other solid things fighters are pushed out of (parked cars): fn(f, r) moves f out. */
+export const PUSHERS: ((f: { x: number; z: number }, r: number) => void)[] = [];
 export function pushOut(f, r) {
   let seen = null;
   forNear(f.x, f.z, r, (b) => {
@@ -170,6 +172,7 @@ export function pushOut(f, r) {
       f.z = e.z + dz * r;
     }
   });
+  for (const p of PUSHERS) p(f, r);
 }
 export function buildingAt(x, z, y) {
   let hit = false;

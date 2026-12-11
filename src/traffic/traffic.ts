@@ -5,6 +5,7 @@ import { player } from '../core/state';
 import { pick, rnd } from '../core/util';
 import { ENV, QUAL, envHooks } from '../environment/env';
 import { VEHICLE_PAINTS, VehicleKind, vehicleTemplate } from '../street/traffic';
+import { AO_MAT, aoGeometry } from '../world/parked';
 import { _col, _o, sigPhase, updSignals } from '../world/furniture';
 import { EDGES, NODES, edgePoint } from '../world/streets';
 
@@ -36,16 +37,18 @@ export function setLane(c) {
   if (e.ow === 0) {
     c.lane = c.kind === 'bus' ? e.w / 4 : Math.max(1.8, e.w / 4 + rnd(-0.6, 0.6));
   } else {
-    const lanes = Math.max(1, Math.floor((e.w - 2) / 3.3));
+    // a 2.2 m parking lane along each curb (parked.ts), travel lanes in between
+    const tw = Math.max(3.3, e.w - 2 - 4.4);
+    const lanes = Math.max(1, Math.floor(tw / 3.3));
     const li = c.kind === 'bus' ? lanes - 1 : Math.floor(Math.random() * lanes);
-    c.lane = -(e.w - 2) / 2 + 1.65 + li * 3.3;
+    c.lane = -tw / 2 + 1.65 + li * 3.3;
   }
 }
 /* Vehicles: the street slice's procedural bodies (src/street/traffic.ts: lofted body, glasshouse, trim, wheels,
    lights; generic shapes, no makes or liveries), one instanced mesh per kind and material. NYC paint colours
    (mostly black, white, silver and grey). Head and tail lights follow the clock, and at night every car throws its
    low beams on the road ahead. */
-type Part = 'paint' | 'glass' | 'trim' | 'rubber' | 'head' | 'tail' | 'beam';
+type Part = 'paint' | 'glass' | 'trim' | 'rubber' | 'head' | 'tail' | 'beam' | 'ao';
 const KINDS: VehicleKind[] = ['sedan', 'suv', 'van', 'taxi', 'bus'];
 const FLEET: Record<string, Record<Part, T.InstancedMesh>> = {};
 const VMATS = {
@@ -121,14 +124,14 @@ export function initTraffic() {
     if (!count[k]) continue;
     const tp = vehicleTemplate(k);
     const parts = {} as Record<Part, T.InstancedMesh>;
-    for (const part of ['paint', 'glass', 'trim', 'rubber', 'head', 'tail', 'beam'] as Part[]) {
-      const geo = part === 'beam' ? beamGeometry(tp.L, tp.W) : tp[part];
-      const m = new T.InstancedMesh(geo, VMATS[part], count[k]);
+    for (const part of ['paint', 'glass', 'trim', 'rubber', 'head', 'tail', 'beam', 'ao'] as Part[]) {
+      const geo = part === 'beam' ? beamGeometry(tp.L, tp.W) : part === 'ao' ? aoGeometry(tp.L, tp.W) : tp[part];
+      const m = new T.InstancedMesh(geo, part === 'ao' ? AO_MAT : VMATS[part], count[k]);
       m.castShadow = part === 'paint' || part === 'trim' || part === 'rubber';
-      m.receiveShadow = part !== 'head' && part !== 'tail' && part !== 'beam';
+      m.receiveShadow = part !== 'head' && part !== 'tail' && part !== 'beam' && part !== 'ao';
       m.frustumCulled = false;
       m.count = 0;
-      if (part === 'beam') m.renderOrder = 1;
+      if (part === 'beam' || part === 'ao') m.renderOrder = 1;
       scene.add(m);
       parts[part] = m;
     }
