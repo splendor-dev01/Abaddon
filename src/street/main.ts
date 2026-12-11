@@ -29,9 +29,11 @@ const params = new URLSearchParams(location.search);
 const Q = {
   ao: params.get('ao') !== '0',
   refl: params.get('refl') !== '0',
-  rain: params.get('rain') !== '0',
+  rain: params.get('rain') !== '0' && params.get('look') !== 'clear',
   peds: params.get('peds') !== '0',
   cars: params.get('cars') !== '0',
+  // look=clear: the concept keyframe's mood (clear dusk after rain: lavender sky, low warm sun, wet ground, no rain)
+  clear: params.get('look') === 'clear',
 };
 
 async function boot() {
@@ -67,6 +69,17 @@ async function boot() {
   sun.color.setRGB(1.0, 0.64, 0.4);
   sun.intensity = 0.065 * Math.PI;
   sun.shadow.radius = 4;
+  if (Q.clear) {
+    const su = sky.userData.u;
+    su.uK.value = 0.36;
+    su.uTint.value.setRGB(0.76, 0.83, 1.25);
+    su.uHaze.value.setRGB(0.5, 0.4, 0.38); // peach at the horizon
+    hemi.color.setRGB(0.5, 0.5, 0.72);
+    hemi.intensity = 0.022 * Math.PI;
+    sun.color.setRGB(1.0, 0.56, 0.32);
+    sun.intensity = 0.13 * Math.PI;
+    (scene.fog as T.FogExp2).color.setRGB(0.075, 0.07, 0.085);
+  }
   renderer.toneMapping = T.AgXToneMapping;
   renderer.toneMappingExposure = Number(params.get('exp') || 1.28);
   camera.layers.enable(LAYER_GROUND);
@@ -151,7 +164,7 @@ async function boot() {
     followCamera(dt, lead, keys, (x, z, y) => world.solid(x, z, y));
     rig.update(lead.x, lead.z);
     // shadow camera follows the player
-    sun.position.set(lead.x - 60, 28, lead.z - 18);
+    sun.position.set(lead.x - 60, Q.clear ? 16 : 28, lead.z - 18); // lower sun = warm rim light in the clear look
     sun.target.position.set(lead.x, 0, lead.z);
     sky.position.copy(camera.position);
     WET.uTime.value = t;

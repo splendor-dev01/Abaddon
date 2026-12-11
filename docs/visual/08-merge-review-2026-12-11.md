@@ -74,3 +74,13 @@ lavender.
 `SKILL.md`. It is not a scan: it is built from NYC Open Data (building footprints, planimetric sidewalk, roadbed,
 median and curbs, the street tree census, DEP hydrants) and TIGER/Line 2024 by `scripts/data/build_w125.py`. The three
 lines now say so.
+
+## 8.6 Added after the review: the clear-dusk look (`street.html?look=clear`)
+
+This is the concept keyframe's mood. There is no rain (no streaks, no ripples), but the ground stays wet. The sky is
+tinted toward lavender (`uTint` in `src/street/sky.ts`) with a peach haze at the horizon, and a lower, warmer and
+stronger sun puts rim light on the players. The default look (dusk after rain) is unchanged. The sky now measures
+`#cacbd2` / `#bcbfc9` / `#a3a6b4` (median cut), against `#cacde2` / `#9e9fae` in the concept. Still different: the
+sidewalk is paler and reflects less than in the concept, and the crowd is much thinner.
+
+![Concept (left) and the clear-dusk look (right)](img/concept-vs-slice-clear-dusk.jpg)

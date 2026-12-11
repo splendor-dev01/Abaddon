@@ -71,17 +71,18 @@ export function skyDome(manifest: any) {
     uK: { value: 0.35 },
     uRot: { value: 0 },
     uHaze: { value: new T.Color(0.32, 0.36, 0.44) },
+    uTint: { value: new T.Color(1, 1, 1) }, // colour balance of the sky (lavender for the clear-dusk look)
   };
   const m = new T.ShaderMaterial({
     uniforms: u,
     vertexShader: `varying vec3 vDir; void main(){ vDir = normalize((modelMatrix * vec4(position, 0.0)).xyz);
       vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`,
-    fragmentShader: `uniform sampler2D tSky; uniform float uScale, uK, uRot; uniform vec3 uHaze; varying vec3 vDir;
+    fragmentShader: `uniform sampler2D tSky; uniform float uScale, uK, uRot; uniform vec3 uHaze, uTint; varying vec3 vDir;
       void main(){
         vec3 d = normalize(vDir);
         float u = atan(d.z, d.x) * 0.15915494 + 0.5 + uRot;
         float v = asin(clamp(d.y, 0.0, 1.0)) / 1.5707963;
-        vec3 c = texture2D(tSky, vec2(u, max(v, 0.004))).rgb * uScale * uK;
+        vec3 c = texture2D(tSky, vec2(u, max(v, 0.004))).rgb * uScale * uK * uTint;
         // atmospheric haze near the horizon and below it (the street canyon hides the ground anyway)
         float hz = 1.0 - smoothstep(0.0, 0.12, d.y);
         c = mix(c, uHaze * uK * 2.2, hz * 0.6);
