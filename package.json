@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write src",
-    "shots": "node scripts/screenshots.mjs"
+    "shots": "node scripts/screenshots.mjs",
+    "test:citywar": "node --experimental-strip-types tests/citywar-rules.test.ts"
   },
   "dependencies": {
     "meshoptimizer": "^1.3.0",
