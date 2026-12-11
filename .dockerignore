@@ -1,0 +1,12 @@
+node_modules
+dist
+shots
+reference
+assets-src
+fault-line.bundle
+server/data
+.git
+.venv-blender
+.venv-tools
+**/__pycache__
+*.log

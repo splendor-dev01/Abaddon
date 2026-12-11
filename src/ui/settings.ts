@@ -1,5 +1,6 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 import { renderer, scene, sun } from '../core/renderer';
+import { GOV, pixelRatio } from '../core/governor';
 import { player } from '../core/state';
 import { $ } from '../core/util';
 import { resize } from '../core/viewport';
@@ -11,7 +12,7 @@ import { nearestRoad } from '../world/streets';
 /* ================= settings, stats, location ================= */
 export function applyQuality() {
   const q = QUAL[ENV.quality];
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pr));
+  renderer.setPixelRatio(pixelRatio());
   const sh = q.shadow;
   if (renderer.shadowMap.enabled !== sh) {
     renderer.shadowMap.enabled = sh;
@@ -33,6 +34,7 @@ export function syncSettings() {
   $('sTodL').textContent = fmtTime(ENV.tod);
   $('sAuto').checked = ENV.auto;
   $('sStats').checked = ENV.stats;
+  $('sAdapt').checked = GOV.on;
   for (const b of $('sWeather').children)
     b.setAttribute('aria-pressed', (b.dataset.v === 'rain') === ENV.rain ? 'true' : 'false');
   for (const b of $('sQual').children) b.setAttribute('aria-pressed', b.dataset.v === ENV.quality ? 'true' : 'false');
@@ -49,6 +51,17 @@ $('sTod').addEventListener('input', (e) => {
 $('sAuto').addEventListener('change', (e) => {
   ENV.auto = e.target.checked;
 });
+$('sAdapt').addEventListener('change', (e) => {
+  GOV.on = e.target.checked;
+  if (!GOV.on) {
+    GOV.scale = 1;
+    applyQuality();
+  }
+});
+GOV.onQuality = () => {
+  applyQuality();
+  syncSettings();
+};
 $('sStats').addEventListener('change', (e) => {
   ENV.stats = e.target.checked;
   $('stats').hidden = !ENV.stats;
@@ -61,6 +74,9 @@ for (const b of $('sWeather').children)
 for (const b of $('sQual').children)
   b.addEventListener('click', () => {
     ENV.quality = b.dataset.v;
+    // a preset picked by hand is kept: the governor stops changing it
+    GOV.on = false;
+    GOV.scale = 1;
     applyQuality();
     syncSettings();
   });
@@ -76,13 +92,16 @@ $('sClose').addEventListener('click', () => {
 export let fpsN = 0,
   fpsT = 0,
   fps = 0;
-export function updStats(dt) {
+let fpsAt = performance.now();
+export function updStats(_dt) {
+  // real time, not the game's step (which is capped at 50 ms and would overstate the frame rate on slow machines)
   fpsN++;
-  fpsT += dt;
+  const now = performance.now();
+  fpsT = (now - fpsAt) / 1000;
   if (fpsT < 0.5) return;
   fps = fpsN / fpsT;
   fpsN = 0;
-  fpsT = 0;
+  fpsAt = now;
   if (!ENV.stats) return;
   const i = renderer.info;
   const hiN = TILE_ARR.filter((t) => t.hi).length;
@@ -105,7 +124,8 @@ export function updStats(dt) {
     '\nJS heap ' +
     mem +
     '\nQuality ' +
-    ENV.quality;
+    ENV.quality +
+    (GOV.on ? ' (auto) · resolution ' + Math.round(GOV.scale * 100) + '%' : '');
 }
 export let locT = 0;
 export function updLocation(dt) {

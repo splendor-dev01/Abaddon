@@ -143,7 +143,13 @@ function miniScreen(ctx: CanvasRenderingContext2D, px: number, pz: number, rot: 
   }
 }
 function connect() {
-  const url = params.get('server') || (import.meta.env.VITE_CITYWAR_SERVER as string) || '';
+  let url = params.get('server') || (import.meta.env.VITE_CITYWAR_SERVER as string) || '';
+  // served by the City War server itself (it marks the page): connect back to the same host
+  // (?server=off keeps a solo game there)
+  const mark = document.querySelector('meta[name="citywar-server"]');
+  if (!url && mark && mark.getAttribute('content') === 'same-origin')
+    url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
+  if (url === 'off') url = '';
   if (url) {
     const l = new NetLink(url, { name: S.name || 'Player', side: S.side as Side });
     l.onStatus = (s) => {

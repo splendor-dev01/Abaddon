@@ -117,7 +117,9 @@ browser with meshoptimizer 1.3.0 (MIT, Arseny Kapoulkine, npm `meshoptimizer`).
 ## Characters (human bodies and animation)
 
 Built by `tools/characters/build_humans.py` (headless Blender, pip package `bpy` 5.3.1) into
-`public/assets/characters/*.glb`. The script reads the files below as data only.
+`public/assets/characters/*.glb`, then compressed by `tools/characters/compress.sh` with the glTF-Transform CLI
+4.5.1 (npm `@gltf-transform/cli`, MIT, Don McCurdy; dedup, texture resize and WebP, meshopt). The compression changes
+encodings only, not content. The script reads the files below as data only.
 
 | Input (in `assets-src/`) | Content | Upstream | License |
 |---|---|---|---|

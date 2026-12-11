@@ -4,6 +4,7 @@
 // body carries a region (`_region`) so covered regions can be painted as suit/clothing or hidden.
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { renderer } from '../core/renderer';
@@ -105,7 +106,8 @@ const BASES: Record<string, Base> = {};
 let envTex: T.Texture = null;
 
 export async function loadHumans(onProgress?: (k: number) => void, only?: string[]) {
-  const loader = new GLTFLoader();
+  // the character files are quantized and meshopt-compressed (tools/characters/compress.sh)
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const names = only || [...PLAYER_BASES, ...STREET_BASES, ...CIV_BASES];
   let done = 0;
   await Promise.all(
@@ -509,6 +511,8 @@ export class Human {
       if (!o.isMesh) return;
       if (!o.userData.g0) o.userData.g0 = o.geometry;
       o.geometry = on ? LOD.get(o.userData.g0) || o.userData.g0 : o.userData.g0;
+      // eyebrows and eyelashes are a few pixels beyond LOD distance: skip their draw calls there
+      if (/brows|lashes/.test(o.name)) o.visible = !on;
     });
   }
   shadow = true;

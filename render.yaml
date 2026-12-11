@@ -1,0 +1,17 @@
+# Render blueprint: https://render.com/docs/blueprint-spec
+# Free plan: the service sleeps after 15 idle minutes (first visit then takes about a minute) and has no disk,
+# so City War state (control, prisoners, money) resets on every restart or deploy. For persistent state use a
+# paid plan with the disk below uncommented, or Fly.io with a volume (fly.toml).
+services:
+  - type: web
+    name: abaddon
+    runtime: docker
+    plan: free
+    healthCheckPath: /status
+    envVars:
+      - key: CITYWAR_DATA
+        value: /data/citywar-state.json
+    # disk:
+    #   name: citywar
+    #   mountPath: /data
+    #   sizeGB: 1

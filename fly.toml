@@ -1,0 +1,33 @@
+# Fly.io: fly launch --copy-config --no-deploy ; fly volumes create citywar --size 1 ; fly deploy
+app = "abaddon-citywar"
+primary_region = "ewr"
+
+[build]
+
+[env]
+  PORT = "8080"
+  CITYWAR_DATA = "/data/citywar-state.json"
+
+[mounts]
+  source = "citywar"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # one machine holds the whole city state: keep it running and never start a second one
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "20s"
+    method = "GET"
+    path = "/status"
+
+[[vm]]
+  memory = "512mb"
+  cpu_kind = "shared"
+  cpus = 1

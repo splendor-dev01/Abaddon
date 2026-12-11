@@ -17,7 +17,7 @@
 import * as T from 'three';
 import { BuildingIndex, StreetData } from '../street/data';
 import { GroundIndex, buildGround } from '../street/ground';
-import { DETAIL, FACADE_OPTS, HERO, Lights, buildBuildings as streetBuildings } from '../street/facades';
+import { DETAIL, FACADE_OPTS, HERO, Lights, buildBuildingsSteps } from '../street/facades';
 import { buildCurbProps } from '../street/props';
 import { loadManifest, texturesReady } from '../street/materials';
 import { POOL, POOL_BOX, LightRig, bakeLightPool } from '../street/lightpool';
@@ -54,7 +54,7 @@ export const DIST = {
   scene: null as T.Scene | null,
   rig: null as LightRig | null,
   lights: [] as Lights,
-  stats: { detail: 0, built: 0, ms: 0 },
+  stats: { detail: 0, built: 0, ms: 0, times: [] as number[], bakeMs: [] as number[], stepMax: 0, showMax: 0, dropMax: 0 },
 };
 // how far the district reaches past the game's district rectangle (the data keeps 60 m)
 const MARGIN = 40;
@@ -210,24 +210,61 @@ export async function buildDistrict(scene: T.Scene, x: number, z: number, step?:
   await Promise.race([texturesReady(), new Promise((r) => setTimeout(r, 8000))]);
 }
 
-function buildDetail(c: Cell) {
-  const t0 = performance.now();
+/** Building a detailed block, in steps (one building or one finished mesh per step). */
+type Job = { c: Cell; it: Generator<void, void, void>; ms: number };
+let job: Job | null = null;
+function* detailSteps(c: Cell): Generator<void, void, void> {
   const d = DIST.data!;
   const lights: Lights = [];
   const grp = new T.Group();
   grp.name = 'block ' + c.k;
-  if (c.blds.length) grp.add(streetBuildings({ ...d, buildings: c.blds }, DIST.bi!, lights));
+  if (c.blds.length) grp.add(yield* buildBuildingsSteps({ ...d, buildings: c.blds }, DIST.bi!, lights));
   if (c.trees.length || c.hydrants.length || c.curbs.length)
     grp.add(buildCurbProps({ ...d, trees: c.trees, hydrants: c.hydrants, curbs: c.curbs }, DIST.gi!, lights));
   DIST.group!.add(grp);
   c.detail = grp;
   c.lights = lights;
   DIST.stats.built++;
-  DIST.stats.ms = performance.now() - t0;
   relight();
 }
+/** Advance the block being built for at most `budget` ms; true when it is finished. */
+function stepJob(budget: number) {
+  if (!job) return true;
+  const t0 = performance.now();
+  for (;;) {
+    const ts = performance.now();
+    const done = job.it.next().done;
+    DIST.stats.stepMax = Math.max(DIST.stats.stepMax, performance.now() - ts);
+    if (done) {
+      job.ms += performance.now() - t0;
+      DIST.stats.ms = job.ms;
+      DIST.stats.times.push(job.ms);
+      if (DIST.stats.times.length > 60) DIST.stats.times.shift();
+      job = null;
+      return true;
+    }
+    if (performance.now() - t0 >= budget) break;
+  }
+  job.ms += performance.now() - t0;
+  return false;
+}
+/** Build a whole block now (used while the loading screen is up). */
+function buildDetail(c: Cell) {
+  job = { c, it: detailSteps(c), ms: 0 };
+  stepJob(1e9);
+}
+/** Milliseconds of block building allowed per frame: small enough not to show as a hitch. */
+const BUDGET = () => (ENV.quality === 'low' ? 3 : ENV.quality === 'medium' ? 4 : 6);
 function dropDetail(c: Cell) {
   if (!c.detail) return;
+  const ts = performance.now();
+  try {
+    dropDetail0(c);
+  } finally {
+    DIST.stats.dropMax = Math.max(DIST.stats.dropMax, performance.now() - ts);
+  }
+}
+function dropDetail0(c: Cell) {
   disposeGroup(c.detail); // geometry only: the materials are shared by every block
   c.detail = null;
   c.lights = [];
@@ -240,12 +277,20 @@ function relight() {
   lightsDirty = true;
 }
 function showCells(x: number, z: number) {
+  const ts = performance.now();
+  showCells0(x, z);
+  DIST.stats.showMax = Math.max(DIST.stats.showMax, performance.now() - ts);
+}
+function showCells0(x: number, z: number) {
   const R = QUAL[ENV.quality].R;
-  let n = 0;
+  let n = 0,
+    made = 0;
   for (const c of DIST.cells.values()) {
     const dist = Math.hypot(c.cx - x, c.cz - z);
     if (c.detail) n++;
-    if (c.game.length && !c.detail && !c.hi && dist < R) {
+    // at most one new mid-distance block per pass (they are built synchronously); the far version shows meanwhile
+    if (c.game.length && !c.detail && !c.hi && dist < R && made < 1) {
+      made++;
       c.hi = gameBuildings(c.game, 'hi');
       DIST.scene!.add(c.hi);
     } else if (c.hi && dist > R + 380) {
@@ -263,7 +308,10 @@ function bakeAround(x: number, z: number) {
   const h = DR() + 60;
   Object.assign(POOL_BOX, { x0: Math.round(x - h), x1: Math.round(x + h), z0: Math.round(z - h), z1: Math.round(z + h) });
   const old = WET.tPool.value;
+  const t0 = performance.now();
   bakeLightPool(DIST.lights);
+  DIST.stats.bakeMs.push(performance.now() - t0);
+  if (DIST.stats.bakeMs.length > 20) DIST.stats.bakeMs.shift();
   if (old && old !== WET.tPool.value) old.dispose();
   poolAt = { x, z };
   lightsDirty = false;
@@ -280,10 +328,16 @@ export function updDistrict(x: number, z: number, t: number, rain: boolean, haze
   if (!DIST.group) return;
   streamT -= Math.min(0.1, Math.max(0, t - lastT));
   lastT = t;
-  if (streamT <= 0) {
+  // the block under construction advances a few milliseconds every frame
+  let finished = false;
+  if (job) {
+    finished = stepJob(BUDGET());
+    if (finished) showCells(x, z);
+  }
+  if (streamT <= 0 && !job) {
     streamT = 0.2;
     const dr = DR();
-    // one block per step, the nearest one missing
+    // the nearest missing block is started next
     let best: Cell | null = null,
       bd = dr;
     for (const c of DIST.cells.values()) {
@@ -293,7 +347,7 @@ export function updDistrict(x: number, z: number, t: number, rain: boolean, haze
         bd = dist;
       } else if (c.detail && dist > dr + 120) dropDetail(c);
     }
-    if (best) buildDetail(best);
+    if (best) job = { c: best, it: detailSteps(best), ms: 0 };
     showCells(x, z);
     if (Math.hypot(x - poolAt.x, z - poolAt.z) > 90 || (lightsDirty && !best)) bakeAround(x, z);
   }

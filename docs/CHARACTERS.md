@@ -41,6 +41,9 @@ python3 -m venv .venv-blender && .venv-blender/bin/pip install bpy   # Blender a
      shoes, short hair);
    * rigid parts: modelled primitives bound to bones (pauldrons, helmets, horns, hood, halo, wings, skirts, capes).
 6. **Export**: glTF binary with skins, actions, custom attributes and extras.
+7. **Compression** (`tools/characters/compress.sh <in> <out>`, run on the export): duplicate data removed, eye
+   textures to 256 px, textures to WebP (quality 88), vertex data quantized and meshopt-compressed. The ten files went
+   from 48.4 MB to 19.1 MB. The game decodes them with three's `MeshoptDecoder`; every current browser reads WebP.
 
 ## Runtime (`src/characters/humans.ts`)
 

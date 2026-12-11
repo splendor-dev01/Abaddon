@@ -70,11 +70,31 @@ commands (`pos`, `start`, `hit`, `arrest`, `bribe`, `dig`, `distract`, `join`, `
 npm run citywar-server
 ```
 
-Then open the game with `?server=ws://localhost:8787`, or build with `VITE_CITYWAR_SERVER=wss://your.host`.
+If `dist/` exists (`npm run build`), the server also serves the game on the same port, and pages it serves connect
+back to it on their own: `http://localhost:8787/` is then the online game, with no URL parameters. It sends built
+assets gzipped with long cache headers (their names carry a content hash). `?server=off` gives a solo game on that
+page. A game served anywhere else (Vite, the claude.ai artifact) stays solo unless opened with
+`?server=ws://localhost:8787`, or built with `VITE_CITYWAR_SERVER=wss://your.host`.
+
+### Hosting it online
+
+The repository has a `Dockerfile` (builds the game, then runs the server on port 8080), a Render blueprint
+(`render.yaml`) and a Fly.io config (`fly.toml`). Everyone who opens the host's URL plays in the same city.
+
+- **Render**: on render.com, New → Blueprint, pick this repository. Or use the deploy button:
+  `https://render.com/deploy?repo=https://github.com/splendor-dev01/Abaddon`. The free plan sleeps after 15 idle
+  minutes (the next visit waits about a minute) and has no disk, so the city's state resets on every restart. A paid
+  plan with the disk in `render.yaml` keeps it.
+- **Fly.io**: `fly launch --copy-config --no-deploy`, `fly volumes create citywar --size 1`, `fly deploy`. The volume
+  keeps the state. Keep one machine: the server holds the whole city in memory.
+
+The claude.ai artifact cannot be the online game: its content security policy blocks WebSocket connections to other
+hosts, so it stays solo.
 
 | Env | Default | |
 | --- | --- | --- |
-| `PORT` | 8787 | HTTP + WebSocket port. `GET /` returns a JSON status (city control, players online, live incidents). |
+| `PORT` | 8787 | HTTP + WebSocket port. `GET /status` returns a JSON status (city control, players online, live incidents); so does `/` when no game folder is served. |
+| `CITYWAR_STATIC` | `dist/` | The built game to serve. Nothing is served if it has no `index.html`. |
 | `CITYWAR_DATA` | `server/data/citywar-state.json` | World state and player tokens. Written every 2 s and on shutdown, atomically (temp file + rename). |
 | `CITYWAR_SENTENCE` | 240 | Prison sentence in seconds (minimum 30). |
 | `CITYWAR_TIME_SCALE` | 1 | Testing only: game seconds per real second. |

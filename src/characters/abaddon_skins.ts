@@ -40,7 +40,7 @@ export const HERO_SKINS: SkinDef[] = [
     category: 'Standard Vanguard', silhouette: 'Slim tactical defender with silver trim',
     armorType: 'Light plate with high mobility',
     colors: { primary: '#e7e9f2', secondary: '#5db5ff', accent: '#ffd25e', glow: '#9dff7a' },
-    textureRefs: ['assets/abaddon/vanguard_female_portrait.jpg'],
+    textureRefs: [], // no portrait for this skin yet (the file was never added)
     headgear: ['Helmet', 'Hood', 'Mask'], build: 'Slim', emblem: 'Star',
   },
   {

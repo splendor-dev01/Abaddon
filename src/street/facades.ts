@@ -46,6 +46,16 @@ export const FACADE_OPTS: { isStreet?: (x: number, z: number) => boolean; shareM
 let SHARED: Record<string, T.Material> | null = null;
 
 export function buildBuildings(data: StreetData, idx: BuildingIndex, lights: Lights) {
+  const g = buildBuildingsSteps(data, idx, lights);
+  for (;;) {
+    const r = g.next();
+    if (r.done) return r.value;
+  }
+}
+/** The same build in steps: it yields after each building and each finished mesh, so the game can spread a block's
+ *  construction over several frames instead of stalling one. */
+export const FSTAT = { hero: 0, build: 0 };
+export function* buildBuildingsSteps(data: StreetData, idx: BuildingIndex, lights: Lights): Generator<void, T.Group, void> {
   const group = new T.Group();
   group.name = 'buildings';
   const B: Record<string, MeshBuilder> = {};
@@ -100,10 +110,14 @@ export function buildBuildings(data: StreetData, idx: BuildingIndex, lights: Lig
       }
       const front = isStreet(px, pz) || isStreet(mx + nx * 3, mz + nz * 3);
       const hero = front && mx > HERO.x0 && mx < HERO.x1 && mz > HERO.z0 && mz < HERO.z1 && L >= 2.5;
-      if (hero) heroFacade(mb, e, st, b, lights);
-      else flatWall(mb, e, st, 0, st.top, front);
+      if (hero) {
+        // a detailed facade is the costliest piece: it yields every few floors
+        yield* heroFacade(mb, e, st, b, lights);
+        yield;
+      } else flatWall(mb, e, st, 0, st.top, front);
     }
     roof(mb, b, st, area);
+    yield;
   }
 
   // materials (one draw call each, shared by every building)
@@ -112,12 +126,15 @@ export function buildBuildings(data: StreetData, idx: BuildingIndex, lights: Lig
     const k = key.slice(key.indexOf('|') + 1);
     const m = mats[k];
     if (!m) throw new Error('no material ' + k);
+    const t0 = performance.now();
     const mesh = new T.Mesh(B[key].build(), m);
+    FSTAT.build = Math.max(FSTAT.build, performance.now() - t0);
     mesh.name = 'bld:' + k;
     mesh.castShadow = !k.startsWith('flat') && k !== 'neon' && k !== 'glass';
     mesh.receiveShadow = k !== 'neon';
     if (k === 'neon') mesh.renderOrder = 2;
     group.add(mesh);
+    yield;
   }
   group.userData.mats = mats;
   return group;
@@ -243,7 +260,7 @@ function opening(B: (k: string, ex?: any) => MeshBuilder, e: Edge, st: Style, wa
 }
 
 // ---------------------------------------------------------------- hero facade (full geometry)
-function heroFacade(B: (k: string, ex?: any) => MeshBuilder, e: Edge, st: Style, b: Building, lights: Lights) {
+function* heroFacade(B: (k: string, ex?: any) => MeshBuilder, e: Edge, st: Style, b: Building, lights: Lights): Generator<void, void, void> {
   const r = st.rnd;
   const wk = st.modern ? 'stone' : 'brick:' + st.brick;
   const wm = B(wk);
@@ -268,7 +285,7 @@ function heroFacade(B: (k: string, ex?: any) => MeshBuilder, e: Edge, st: Style,
     flatWall(B, e, st, gf + capF * st.fh, Math.max(fullTop, st.top), true);
   }
   const yTop = gf + st.floors * st.fh;
-  if (st.modern) return modernFacade(B, e, st, gf, yTop);
+  if (st.modern) return yield* modernFacade(B, e, st, gf, yTop);
   // ---- upper floors: punched windows in bays
   const nb = Math.max(1, Math.floor((L - 0.5) / (st.old ? 2.15 : 2.6)));
   const bw = L / nb;
@@ -304,6 +321,7 @@ function heroFacade(B: (k: string, ex?: any) => MeshBuilder, e: Edge, st: Style,
         fbox(B('ac'), e, x, Math.min(0.66, ww - 0.12), y0, 0.42, -D + 0.05, 0.34, lin(0xd8d6cf));
       }
     });
+    if (f % 3 === 2) yield;
   }
   // ---- cornice (a belt course instead where the tower continues above the detailed floors)
   if (capped) fbox(B('stone'), e, L / 2, L + 0.06, yTop - 0.05, 0.3, -0.04, 0.1, st.stone);
@@ -319,7 +337,7 @@ function fireBays(nb: number, r: () => number): number[] {
   return [a, a + 1];
 }
 
-function modernFacade(B: (k: string, ex?: any) => MeshBuilder, e: Edge, st: Style, gf: number, yTop: number) {
+function* modernFacade(B: (k: string, ex?: any) => MeshBuilder, e: Edge, st: Style, gf: number, yTop: number): Generator<void, void, void> {
   // curtain wall: vision glass and dark spandrels per floor, aluminium mullions every ~1.5 m
   const L = e.L;
   const nm = Math.max(1, Math.round(L / 1.5));
@@ -341,6 +359,7 @@ function modernFacade(B: (k: string, ex?: any) => MeshBuilder, e: Edge, st: Styl
         aRight: [e.tx, 0, e.tz],
       }, { aWuv: [[0, 0], [1, 0], [1, 1], [0, 1]] });
     }
+    if (f % 4 === 3) yield;
   }
   for (let k = 0; k <= nm; k++) fbox(B('metal'), e, k * mw, 0.07, gf + 0.33, yTop - gf - 0.33, -0.05, 0.08, lin(0x8d939a));
   fbox(B('metal'), e, L / 2, L + 0.1, yTop, 0.4, -0.1, 0.1, lin(0x6d7278));

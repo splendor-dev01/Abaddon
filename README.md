@@ -12,7 +12,12 @@ npm install
 npm run dev        # http://localhost:5173
 npm run build      # typecheck + production build into dist/
 npm run preview    # serve dist/
+npm start          # after a build: the game + City War server on one URL, http://localhost:8787/
 ```
+
+**Online play:** `npm start` serves the built game and the City War server together; everyone on that URL plays in
+the same city. Deploy it with the `Dockerfile` (Render: `render.yaml`, Fly.io: `fly.toml`). See
+`docs/CITY_WAR.md`, "Hosting it online".
 
 **W 125th St vertical slice:** `http://localhost:5173/street.html` is one street in Harlem, built from NYC data,
 with the two streetwear player characters (Tab switches) seen through the game's follow camera. Controls: WASD,

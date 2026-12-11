@@ -9,10 +9,14 @@
 // Env:  PORT (default 8787), CITYWAR_DATA (state file, default server/data/citywar-state.json),
 //       CITYWAR_SENTENCE (seconds, default 240),
 //       CITYWAR_TIME_SCALE (testing only: game seconds per real second, default 1; the network test runs at 10)
-// The game connects with ?server=ws://host:port (or VITE_CITYWAR_SERVER at build time).
+//       CITYWAR_STATIC (folder of the built game, default dist/ when it exists): the server then also serves the
+//       game, and pages it serves connect back to it on their own (same origin), so one URL is the online game.
+// The game connects with ?server=ws://host:port (or VITE_CITYWAR_SERVER at build time), or on its own when this
+// server serves it. The status JSON is at /status (and at / when no game folder is served).
 import { createServer } from 'node:http';
-import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, statSync, createReadStream } from 'node:fs';
+import { dirname, resolve, extname, sep } from 'node:path';
+import { createGzip } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { Authority, CFG } from '../src/conflict/rules.ts';
@@ -62,20 +66,98 @@ type Client = { ws: WebSocket; id: string; chatAt: number };
 const clients = new Set<Client>();
 const COMMANDS = new Set(['pos', 'start', 'hit', 'arrest', 'bribe', 'dig', 'distract', 'join', 'leave']);
 
-const http = createServer((req, res) => {
-  // a small status page for operators and health checks
-  res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' });
+function status() {
   const c = A.s.city;
-  res.end(
-    JSON.stringify({
-      game: 'ABADDON City War',
-      city: c.name,
-      control: c.control,
-      status: c.status,
-      online: [...clients].length,
-      incidents: Object.values(A.s.incidents).filter((i: any) => !['COMPLETED', 'FAILED', 'CANCELLED'].includes(i.st)).length,
-    }),
-  );
+  return JSON.stringify({
+    game: 'ABADDON City War',
+    city: c.name,
+    control: c.control,
+    status: c.status,
+    online: [...clients].length,
+    incidents: Object.values(A.s.incidents).filter((i: any) => !['COMPLETED', 'FAILED', 'CANCELLED'].includes(i.st)).length,
+  });
+}
+/* ---------------------------------------------------------------- the built game, same origin */
+const STATIC = resolve(process.env.CITYWAR_STATIC || resolve(HERE, '../dist'));
+const SERVE = existsSync(resolve(STATIC, 'index.html'));
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ktx2': 'image/ktx2',
+  '.hdr': 'application/octet-stream',
+  '.bin': 'application/octet-stream',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg',
+  '.wav': 'audio/wav',
+  '.txt': 'text/plain; charset=utf-8',
+};
+const ZIP = new Set(['.html', '.js', '.css', '.json', '.gltf', '.svg', '.txt', '.hdr', '.bin']);
+// pages served here connect back to this server for online play
+const MARK = '<meta name="citywar-server" content="same-origin">';
+let indexHtml = '';
+function serveFile(req: any, res: any, path: string) {
+  let file = resolve(STATIC, '.' + decodeURIComponent(path));
+  if (file !== STATIC && !file.startsWith(STATIC + sep)) return false; // no leaving the game folder
+  try {
+    if (statSync(file).isDirectory()) file = resolve(file, 'index.html');
+  } catch (e) {
+    return false;
+  }
+  if (!existsSync(file)) return false;
+  const ext = extname(file).toLowerCase();
+  const head: Record<string, string> = { 'content-type': MIME[ext] || 'application/octet-stream' };
+  // Vite puts a content hash in every built asset name under /assets/, so those never change
+  head['cache-control'] = /\/assets\/[^/]*-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/.test(path)
+    ? 'public, max-age=31536000, immutable'
+    : ext === '.html'
+      ? 'no-cache'
+      : 'public, max-age=3600';
+  const gz = ZIP.has(ext) && /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
+  if (gz) {
+    head['content-encoding'] = 'gzip';
+    head['vary'] = 'accept-encoding';
+  }
+  if (file.endsWith(sep + 'index.html') && file === resolve(STATIC, 'index.html')) {
+    if (!indexHtml) indexHtml = readFileSync(file, 'utf8').replace('<head>', '<head>' + MARK);
+    res.writeHead(200, head);
+    if (gz) {
+      const z = createGzip();
+      z.pipe(res);
+      z.end(indexHtml);
+    } else res.end(indexHtml);
+    return true;
+  }
+  res.writeHead(200, head);
+  if (req.method === 'HEAD') return res.end(), true;
+  const src = createReadStream(file);
+  if (gz) src.pipe(createGzip({ level: 6 })).pipe(res);
+  else src.pipe(res);
+  return true;
+}
+const http = createServer((req, res) => {
+  const path = (req.url || '/').split('?')[0];
+  if (path === '/status' || (!SERVE && path === '/')) {
+    // a small status page for operators and health checks
+    res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'no-store' });
+    return res.end(status());
+  }
+  if (path === '/favicon.ico') return res.writeHead(204), res.end();
+  if (SERVE && (req.method === 'GET' || req.method === 'HEAD')) {
+    if (serveFile(req, res, path)) return;
+  }
+  res.writeHead(404, { 'content-type': 'text/plain' });
+  res.end('not found');
 });
 const wss = new WebSocketServer({ server: http, maxPayload: 4096 });
 
@@ -167,4 +249,9 @@ for (const sig of ['SIGINT', 'SIGTERM'] as const)
     process.exit(0);
   });
 
-http.listen(PORT, () => console.log(`[citywar] ABADDON City War server on ws://localhost:${PORT}  state: ${DATA}`));
+http.listen(PORT, () =>
+  console.log(
+    `[citywar] ABADDON City War server on ws://localhost:${PORT}  state: ${DATA}` +
+      (SERVE ? `  game: http://localhost:${PORT}/ (from ${STATIC})` : '  (no built game folder: status JSON at /)'),
+  ),
+);

@@ -1,5 +1,6 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 import * as T from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { scene } from '../core/renderer';
 import { TAU, canvasEl, hash01 } from '../core/util';
 import { AW, BW, TS } from '../data/nyc';
@@ -20,9 +21,35 @@ export const ADS = [
 export function adTex(i, wide) {
   const W = wide ? 512 : 256,
     H = wide ? 256 : 512,
-    c = canvasEl(W, H),
-    g = c.getContext('2d'),
-    A = ADS[i % ADS.length];
+    c = canvasEl(W, H);
+  drawAd(c.getContext('2d'), i, wide, W, H);
+  const t = new T.CanvasTexture(c);
+  t.colorSpace = T.SRGBColorSpace;
+  return t;
+}
+/** Every ad of one shape on one canvas, stacked (wide ads in a column, tall ads in a row). */
+function adAtlas(wide) {
+  const W = wide ? 512 : 256,
+    H = wide ? 256 : 512,
+    n = ADS.length;
+  const c = canvasEl(wide ? W : W * n, wide ? H * n : H),
+    g = c.getContext('2d');
+  for (let i = 0; i < n; i++) {
+    g.save();
+    g.translate(wide ? 0 : i * W, wide ? i * H : 0);
+    g.beginPath();
+    g.rect(0, 0, W, H);
+    g.clip();
+    drawAd(g, i, wide, W, H);
+    g.restore();
+  }
+  const t = new T.CanvasTexture(c);
+  t.colorSpace = T.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+function drawAd(g, i, wide, W, H) {
+  const A = ADS[i % ADS.length];
   const gr = g.createLinearGradient(0, 0, W, H);
   gr.addColorStop(0, A[2]);
   gr.addColorStop(1, '#05070d');
@@ -46,15 +73,32 @@ export function adTex(i, wide) {
   g.fillStyle = '#ffffff';
   g.font = '600 ' + (wide ? 22 : 18) + 'px Arial,sans-serif';
   g.fillText(A[1], W / 2, H * (wide ? 0.82 : 0.78));
-  const t = new T.CanvasTexture(c);
-  t.colorSpace = T.SRGBColorSpace;
-  return t;
 }
+// All billboards are two meshes (wide and tall ads), each drawn in one call from an atlas of every ad; changing
+// the ad on a board moves its four UVs to another cell of the atlas.
 export const BILLBOARDS = [];
+const BB = { mats: [] as T.MeshBasicMaterial[], uv: { w: null as T.BufferAttribute | null, t: null as T.BufferAttribute | null } };
+function setAdUV(b) {
+  const a = b.wide ? BB.uv.w : BB.uv.t;
+  const n = ADS.length,
+    k = b.i;
+  // plane vertex order: top-left, top-right, bottom-left, bottom-right
+  const u0 = b.wide ? 0 : k / n,
+    u1 = b.wide ? 1 : (k + 1) / n,
+    v1 = b.wide ? 1 - k / n : 1,
+    v0 = b.wide ? 1 - (k + 1) / n : 0;
+  const o = b.v;
+  a.setXY(o, u0, v1);
+  a.setXY(o + 1, u1, v1);
+  a.setXY(o + 2, u0, v0);
+  a.setXY(o + 3, u1, v0);
+  a.needsUpdate = true;
+}
 export function buildBillboards() {
-  const texW = ADS.map((_, i) => adTex(i, true)),
-    texT = ADS.map((_, i) => adTex(i, false));
+  const parts = { w: [] as T.BufferGeometry[], t: [] as T.BufferGeometry[] };
+  const counts = { w: 0, t: 0 };
   let n = 0;
+  const done = () => finishBillboards(parts);
   for (const b of BLD) {
     if (Math.hypot(b.cx - TS.x, b.cz - TS.z) > 300 || b.h < 12) continue;
     const ring = b.rings[0],
@@ -90,20 +134,33 @@ export function buildBillboards() {
         const y = yb + h / 2;
         yb += h + 1.5;
         if (y + h / 2 > b.h - 1) break;
-        const mat = new T.MeshBasicMaterial({
-          map: (wide ? texW : texT)[(n + st * 3) % ADS.length],
-          toneMapped: false,
-        });
-        const pl = new T.Mesh(new T.PlaneGeometry(w, h), mat);
-        pl.position.set(mx + nx * 0.35, y, mz + nz * 0.35);
-        pl.rotation.y = Math.atan2(nx, nz);
-        scene.add(pl);
-        BILLBOARDS.push({ m: pl, wide, i: (n + st * 3) % ADS.length, t: hash01(n) * 6, texW, texT });
+        const geo = new T.PlaneGeometry(w, h);
+        geo.rotateY(Math.atan2(nx, nz));
+        geo.translate(mx + nx * 0.35, y, mz + nz * 0.35);
+        const key = wide ? 'w' : 't';
+        parts[key].push(geo);
+        BILLBOARDS.push({ wide, i: (n + st * 3) % ADS.length, t: hash01(n) * 6, v: counts[key] });
+        counts[key] += 4;
         n++;
       }
-      if (n > 180) return;
+      if (n > 180) return done();
     }
   }
+  done();
+}
+function finishBillboards(parts) {
+  for (const key of ['w', 't']) {
+    if (!parts[key].length) continue;
+    const geo = mergeGeometries(parts[key]);
+    parts[key].forEach((g) => g.dispose());
+    const mat = new T.MeshBasicMaterial({ map: adAtlas(key === 'w'), toneMapped: false });
+    BB.mats.push(mat);
+    BB.uv[key] = geo.attributes.uv as T.BufferAttribute;
+    const m = new T.Mesh(geo, mat);
+    m.name = 'billboards';
+    scene.add(m);
+  }
+  for (const b of BILLBOARDS) setAdUV(b);
 }
 export function updBillboards(dt, night) {
   for (const b of BILLBOARDS) {
@@ -111,8 +168,8 @@ export function updBillboards(dt, night) {
     if (b.t <= 0) {
       b.t = 5 + Math.random() * 4;
       b.i = (b.i + 1) % ADS.length;
-      b.m.material.map = (b.wide ? b.texW : b.texT)[b.i];
+      setAdUV(b);
     }
-    b.m.material.color.setScalar(0.75 + 0.25 * night);
   }
+  for (const m of BB.mats) m.color.setScalar(0.75 + 0.25 * night);
 }

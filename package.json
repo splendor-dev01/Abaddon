@@ -13,7 +13,8 @@
     "test:citywar": "node --experimental-strip-types tests/citywar-rules.test.ts",
     "test:server": "node tests/citywar-server.test.mjs",
     "citywar-server": "node --experimental-strip-types server/citywar-server.ts",
-    "typecheck:server": "tsc -p tsconfig.server.json"
+    "typecheck:server": "tsc -p tsconfig.server.json",
+    "start": "node --experimental-strip-types server/citywar-server.ts"
   },
   "dependencies": {
     "meshoptimizer": "^1.3.0",

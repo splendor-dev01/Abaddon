@@ -19,6 +19,7 @@ BLD.forEach((b) => {
 });
 export const TILE_ARR = [...TILES.values()];
 export let streamT = 0;
+export const TSTAT = { max: 0, n: 0, sum: 0 };
 export function streamTiles(dt, fx, fz, budgetMs) {
   streamT -= dt;
   const R = QUAL[ENV.quality].R;
@@ -28,7 +29,12 @@ export function streamTiles(dt, fx, fz, budgetMs) {
   );
   for (const t of want) {
     if (performance.now() - t0 > budgetMs) break;
+    const ts = performance.now();
     t.hi = buildBuildings(t.list, 'hi');
+    const ms = performance.now() - ts;
+    TSTAT.max = Math.max(TSTAT.max, ms);
+    TSTAT.n++;
+    TSTAT.sum += ms;
     scene.add(t.hi);
     if (t.lo) t.lo.visible = false;
   }

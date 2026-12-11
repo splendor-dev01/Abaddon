@@ -5,43 +5,103 @@ import * as T from 'three';
 export type V3 = [number, number, number];
 export type Extra = Record<string, number[]>; // attribute name -> per-vertex value (same for the 4 corners)
 
+/** A growable typed array: far cheaper than pushing numbers into a JS array and converting at the end. */
+class Grow<A extends Float32Array | Uint32Array> {
+  n = 0;
+  constructor(public a: A) {}
+  room(k: number) {
+    if (this.n + k <= this.a.length) return;
+    let len = this.a.length * 2 || 64;
+    while (len < this.n + k) len *= 2;
+    const b = new (this.a.constructor as any)(len) as A;
+    b.set(this.a.subarray(0, this.n));
+    this.a = b;
+  }
+  view() {
+    return this.a.subarray(0, this.n) as A;
+  }
+}
+const f32 = (n = 256) => new Grow(new Float32Array(n));
+
 export class MeshBuilder {
-  pos: number[] = [];
-  nor: number[] = [];
-  uv: number[] = [];
-  col: number[] = [];
-  idx: number[] = [];
-  extra: Record<string, { size: number; data: number[] }> = {};
+  pos = f32(768);
+  nor = f32(768);
+  uv = f32(512);
+  col = f32(768);
+  idx = new Grow(new Uint32Array(384));
+  extra: Record<string, { size: number; data: Grow<Float32Array> }> = {};
+  ek: string[] = [];
   constructor(extra: Record<string, number> = {}) {
-    for (const k in extra) this.extra[k] = { size: extra[k], data: [] };
+    for (const k in extra) this.extra[k] = { size: extra[k], data: f32() };
+    this.ek = Object.keys(this.extra);
   }
   get count() {
-    return this.pos.length / 3;
+    return this.pos.n / 3;
   }
   vert(p: V3, n: V3, u: number, v: number, c: V3, ex?: Extra, exUV?: Record<string, number[]>) {
-    this.pos.push(p[0], p[1], p[2]);
-    this.nor.push(n[0], n[1], n[2]);
-    this.uv.push(u, v);
-    this.col.push(c[0], c[1], c[2]);
-    for (const k in this.extra) {
+    const P = this.pos,
+      N = this.nor,
+      U = this.uv,
+      C = this.col;
+    P.room(3);
+    N.room(3);
+    U.room(2);
+    C.room(3);
+    let i = P.n;
+    P.a[i] = p[0];
+    P.a[i + 1] = p[1];
+    P.a[i + 2] = p[2];
+    P.n = i + 3;
+    i = N.n;
+    N.a[i] = n[0];
+    N.a[i + 1] = n[1];
+    N.a[i + 2] = n[2];
+    N.n = i + 3;
+    i = U.n;
+    U.a[i] = u;
+    U.a[i + 1] = v;
+    U.n = i + 2;
+    i = C.n;
+    C.a[i] = c[0];
+    C.a[i + 1] = c[1];
+    C.a[i + 2] = c[2];
+    C.n = i + 3;
+    for (let j = 0; j < this.ek.length; j++) {
+      const k = this.ek[j];
       const e = this.extra[k];
       const val = (exUV && exUV[k]) || (ex && ex[k]);
-      for (let i = 0; i < e.size; i++) e.data.push(val ? val[i] : 0);
+      const D = e.data;
+      D.room(e.size);
+      for (let q = 0; q < e.size; q++) D.a[D.n + q] = val ? val[q] : 0;
+      D.n += e.size;
     }
+  }
+  private tri3(a: number, b: number, c: number) {
+    const I = this.idx;
+    I.room(3);
+    I.a[I.n] = a;
+    I.a[I.n + 1] = b;
+    I.a[I.n + 2] = c;
+    I.n += 3;
   }
   /** Quad p0 p1 p2 p3 counter-clockwise seen from the front (bottom-left, bottom-right, top-right, top-left). */
   quad(p0: V3, p1: V3, p2: V3, p3: V3, n: V3, uvs: number[], c: V3, ex?: Extra, perVert?: Record<string, number[][]>) {
     const b = this.count;
-    const P = [p0, p1, p2, p3];
-    for (let i = 0; i < 4; i++) {
-      let pv: Record<string, number[]> | undefined;
-      if (perVert) {
-        pv = {};
+    if (perVert) {
+      const P = [p0, p1, p2, p3];
+      for (let i = 0; i < 4; i++) {
+        const pv: Record<string, number[]> = {};
         for (const k in perVert) pv[k] = perVert[k][i];
+        this.vert(P[i], n, uvs[2 * i], uvs[2 * i + 1], c, ex, pv);
       }
-      this.vert(P[i], n, uvs[2 * i], uvs[2 * i + 1], c, ex, pv);
+    } else {
+      this.vert(p0, n, uvs[0], uvs[1], c, ex);
+      this.vert(p1, n, uvs[2], uvs[3], c, ex);
+      this.vert(p2, n, uvs[4], uvs[5], c, ex);
+      this.vert(p3, n, uvs[6], uvs[7], c, ex);
     }
-    this.idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    this.tri3(b, b + 1, b + 2);
+    this.tri3(b, b + 2, b + 3);
   }
   /** Triangle with explicit vertices (used for polygon caps). */
   tri(p0: V3, p1: V3, p2: V3, n: V3, uvs: number[], c: V3) {
@@ -49,7 +109,7 @@ export class MeshBuilder {
     this.vert(p0, n, uvs[0], uvs[1], c);
     this.vert(p1, n, uvs[2], uvs[3], c);
     this.vert(p2, n, uvs[4], uvs[5], c);
-    this.idx.push(b, b + 1, b + 2);
+    this.tri3(b, b + 1, b + 2);
   }
   /**
    * Oriented box. o = centre of the bottom face; t = unit right axis (horizontal), n = unit outward axis (horizontal);
@@ -101,25 +161,36 @@ export class MeshBuilder {
   /** Append another builder's geometry. */
   merge(o: MeshBuilder) {
     const b = this.count;
-    this.pos.push(...o.pos);
-    this.nor.push(...o.nor);
-    this.uv.push(...o.uv);
-    this.col.push(...o.col);
-    for (const i of o.idx) this.idx.push(i + b);
+    const cat = (d: Grow<Float32Array>, s: Float32Array) => {
+      d.room(s.length);
+      d.a.set(s, d.n);
+      d.n += s.length;
+    };
+    cat(this.pos, o.pos.view());
+    cat(this.nor, o.nor.view());
+    cat(this.uv, o.uv.view());
+    cat(this.col, o.col.view());
+    const oi = o.idx.view();
+    this.idx.room(oi.length);
+    for (let i = 0; i < oi.length; i++) this.idx.a[this.idx.n + i] = oi[i] + b;
+    this.idx.n += oi.length;
     for (const k in this.extra) {
       const src = o.extra[k];
-      if (src) this.extra[k].data.push(...src.data);
-      else for (let i = 0; i < o.count * this.extra[k].size; i++) this.extra[k].data.push(0);
+      const n = o.count * this.extra[k].size;
+      if (src) cat(this.extra[k].data, src.data.view());
+      else cat(this.extra[k].data, new Float32Array(n));
     }
   }
   build(): T.BufferGeometry {
     const g = new T.BufferGeometry();
-    g.setAttribute('position', new T.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute('normal', new T.Float32BufferAttribute(this.nor, 3));
-    g.setAttribute('uv', new T.Float32BufferAttribute(this.uv, 2));
-    g.setAttribute('color', new T.Float32BufferAttribute(this.col, 3));
-    for (const k in this.extra) g.setAttribute(k, new T.Float32BufferAttribute(this.extra[k].data, this.extra[k].size));
-    g.setIndex(this.count > 65535 ? new T.Uint32BufferAttribute(this.idx, 1) : new T.Uint16BufferAttribute(this.idx, 1));
+    // exact-size copies (slice), so the GPU upload and memory hold no unused capacity
+    g.setAttribute('position', new T.BufferAttribute(this.pos.view().slice(), 3));
+    g.setAttribute('normal', new T.BufferAttribute(this.nor.view().slice(), 3));
+    g.setAttribute('uv', new T.BufferAttribute(this.uv.view().slice(), 2));
+    g.setAttribute('color', new T.BufferAttribute(this.col.view().slice(), 3));
+    for (const k in this.extra) g.setAttribute(k, new T.BufferAttribute(this.extra[k].data.view().slice(), this.extra[k].size));
+    const ix = this.idx.view();
+    g.setIndex(new T.BufferAttribute(this.count > 65535 ? ix.slice() : Uint16Array.from(ix), 1));
     g.computeBoundingSphere();
     g.computeBoundingBox();
     return g;

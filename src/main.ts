@@ -72,6 +72,7 @@ import { newRound, updHud } from './ui/hud';
 import { enterCity, loadProfile, refreshMenu } from './ui/menu';
 import { drawMini } from './ui/minimap';
 import { applyQuality, updLocation, updStats } from './ui/settings';
+import { GOV, govern } from './core/governor';
 import { buildBillboards, updBillboards } from './world/billboards';
 import { buildBuildings, initFacades } from './world/buildings';
 import { BLD, LODB } from './world/collision';
@@ -217,6 +218,7 @@ let last = performance.now(),
   miniT = 0;
 function frame(now) {
   requestAnimationFrame(frame);
+  govern(now - last);
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   update(dt);
@@ -269,6 +271,13 @@ function update(dt) {
       !(f.dead > 0 && f.deadT > 3.2) && !(f === player && S.mode === 'flyover' && fly && fly.t < fly.dur * 0.8);
   }
   for (const f of FIGHTERS) {
+    // fighters far from the camera use the reduced meshes and skip the shadow pass, like the crowd
+    const h = f.rig && f.rig.human;
+    if (h && f !== player) {
+      const d = Math.hypot(f.x - camera.position.x, f.z - camera.position.z);
+      h.setLod(d > 28);
+      h.setShadow(d < 45);
+    }
     const show =
       f.active &&
       f.dead <= 0 &&
@@ -328,7 +337,12 @@ function update(dt) {
   }
   updLocation(dt);
 }
+import { FSTAT } from './street/facades';
+import { TSTAT } from './world/streaming';
 window.__fl = {
+  TSTAT,
+  FSTAT,
+  GOV,
   DIST,
   update,
   S,
