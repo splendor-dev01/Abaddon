@@ -20,7 +20,7 @@ export function drawMini() {
   const big = !!miniEl()?.classList.contains('big');
   const W = 280,
     cx = 140,
-    sc = big ? 0.15 : 0.85;
+    sc = big ? 0.105 : 0.85;
   const px = player.x,
     pz = player.z;
   mctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -38,7 +38,7 @@ export function drawMini() {
   mctx.rotate(rot);
   mctx.scale(sc, sc);
   mctx.translate(-px, -pz);
-  const R = big ? 960 : 180;
+  const R = big ? 1340 : 180;
   const seen = new Set();
   mctx.lineCap = 'round';
   for (let i = Math.floor((px - R) / RG); i <= Math.floor((px + R) / RG); i++)
