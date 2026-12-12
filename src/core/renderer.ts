@@ -12,7 +12,8 @@ export const LEGACY_LIGHT = Math.PI;
 export const cv = $('view') as HTMLCanvasElement;
 export function createRenderer() {
   try {
-    return new T.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' });
+    // phones: no multisample antialiasing (a large share of a phone GPU's frame at native resolution)
+    return new T.WebGLRenderer({ canvas: cv, antialias: !isTouch, powerPreference: 'high-performance' });
   } catch (e) {
     fail('This browser couldn’t start 3D graphics. Try another browser or device.');
     throw e;

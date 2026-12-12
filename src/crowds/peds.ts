@@ -11,6 +11,11 @@ import { ENV, QUAL } from '../environment/env';
 import { _ep } from '../traffic/traffic';
 import { _col, _o } from '../world/furniture';
 import { EDGES, NODES, edgePoint } from '../world/streets';
+import { pushOut } from '../world/collision';
+import { bloodBurst, bloodPool, popup, sparkBurst } from '../combat/effects';
+import { ease } from '../characters/pose';
+import { CW_HOOK, hit } from '../combat/attacks';
+import { feedLine } from '../ui/hud';
 /* ================= sidewalk crowds =================
    Every pedestrian is simulated here. Far away they are drawn as lightweight instanced figures; the ones nearest
    the camera are drawn as full skinned people (MakeHuman bodies, everyday clothes, motion-captured walk/run)
@@ -98,6 +103,7 @@ export function initPeds() {
       x: 0,
       z: 0,
       yaw: 0,
+      ...PED_LIFE,
     };
     PEDS.push(p);
     pedTorso.setColorAt(i, _col.set(pick(shirts)));
@@ -106,6 +112,223 @@ export function initPeds() {
   pedTorso.count = pedHead.count = pedLegL.count = pedLegR.count = n;
   initPeople(QUAL[ENV.quality].people || 0);
 }
+/* ---- people on the street can be hurt (by the player's own blows): they bleed, run or fight back, and can die */
+const PED_HP = 45;
+const PED_LIFE = {
+  hp: PED_HP,
+  max: PED_HP,
+  hurtT: 0,
+  deadT: 0,
+  free: false, // off their sidewalk path: fighting, knocked about, fleeing, or walking back to it
+  fight: null as any,
+  brave: -1, // decided at the first blow: 1 fights back, 0 runs
+  atkT: 0,
+  atkCd: 0,
+  atkSeq: 0,
+  atkDone: false,
+  kbx: 0,
+  kbz: 0,
+  barT: 0,
+  fleeT: 0,
+  pool: null as any,
+};
+/** The player's blow (`att` facing att.yaw) lands on pedestrians within `rng` and in front (arc < 0: all round). */
+export function hitPeds(att, dmg: number, rng: number, arc: number, kn: number, strong: boolean) {
+  const fx = Math.sin(att.yaw),
+    fz = Math.cos(att.yaw);
+  let n = 0;
+  for (const p of PEDS) {
+    if (p.deadT > 0 || p.hid) continue;
+    const dx = p.x - att.x,
+      dz = p.z - att.z;
+    if (Math.abs(dx) > rng || Math.abs(dz) > rng) continue;
+    const d = Math.hypot(dx, dz);
+    if (d > rng || d < 0.001) continue;
+    if (arc >= 0 && (dx * fx + dz * fz) / d < arc) continue;
+    hitPed(p, att, dmg, dx / d, dz / d, kn, strong);
+    if (++n >= 3) break;
+  }
+}
+function hitPed(p, att, dmg: number, kx: number, kz: number, kn: number, strong: boolean) {
+  p.hp -= dmg;
+  p.hurtT = strong ? 0.4 : 0.28;
+  p.barT = 10;
+  p.free = true;
+  p.kbx += kx * kn * 0.7;
+  p.kbz += kz * kn * 0.7;
+  p.atkT = 0; // a blow interrupts their own swing
+  const gy = groundAt(p.x, p.z);
+  sparkBurst(p.x, gy + 1.4, p.z, '#d9d2c4', strong ? 6 : 4, 3);
+  bloodBurst(p.x, gy + 1.45, p.z, kx, kz, strong ? 12 : 6);
+  popup(p.x, gy + 2.2, p.z, String(Math.round(dmg)), '#ffffff');
+  Object.assign(lastFight, { x: p.x, z: p.z, t: performance.now() / 1000 });
+  if (p.hp <= 0) {
+    p.hp = 0;
+    p.deadT = 1e-4;
+    p.fight = null;
+    bloodBurst(p.x, gy + 1.2, p.z, kx, kz, 24);
+    DANGER.push({ x: p.x, z: p.z, r: 30, until: nowS + 10 });
+    feedLine((att.name || 'Someone') + ' beat a passer-by to death', att.side);
+    return;
+  }
+  if (p.brave < 0) p.brave = Math.random() < 0.35 ? 1 : 0;
+  if (p.brave === 1 && p.hp > p.max * 0.3) p.fight = att;
+  else {
+    p.fight = null;
+    p.fleeT = 7 + Math.random() * 4;
+    p.fx = att.x;
+    p.fz = att.z;
+  }
+}
+let nowS = 0;
+const _civ = { type: 'civ', side: 'c', name: 'A passer-by', x: 0, z: 0, yaw: 0, cw: '' };
+/** Fighting, fleeing, knocked about, walking back to the sidewalk path, or dead. Returns true while off the path. */
+function pedCombat(p, i: number, dt: number, pathX: number, pathZ: number) {
+  if (p.deadT > 0) {
+    p.deadT += dt;
+    p.cv = 0;
+    if (p.deadT > 0.8 && !p.pool) p.pool = bloodPool(p.x, groundAt(p.x, p.z), p.z, 0.75 + Math.random() * 0.35, 60);
+    // the body stays for a minute, then the passer-by is replaced by someone new (out of sight when possible)
+    const far = Math.hypot(p.x - camera.position.x, p.z - camera.position.z) > 70;
+    if ((p.deadT > 60 && far) || p.deadT > 120) Object.assign(p, PED_LIFE, { look: null, pool: null });
+    return true;
+  }
+  p.hurtT = Math.max(0, p.hurtT - dt);
+  p.barT = Math.max(0, p.barT - dt);
+  p.atkCd -= dt;
+  // knock-back
+  p.x += p.kbx * dt;
+  p.z += p.kbz * dt;
+  const kd = Math.exp(-dt * 6);
+  p.kbx *= kd;
+  p.kbz *= kd;
+  let mx = 0,
+    mz = 0,
+    sp = 0;
+  const f = p.fight;
+  if (f) {
+    const dx = f.x - p.x,
+      dz = f.z - p.z,
+      d = Math.hypot(dx, dz);
+    if (f.dead > 0 || !f.active || d > 18 || p.hp < p.max * 0.3) {
+      // the attacker is gone, too far, or the fight is lost: run
+      p.fight = null;
+      p.fleeT = 6;
+      p.fx = f.x;
+      p.fz = f.z;
+    } else {
+      p.yaw = Math.atan2(dx, dz);
+      if (p.atkT > 0) {
+        p.atkT += dt;
+        if (!p.atkDone && p.atkT > 0.2) {
+          p.atkDone = true;
+          const fwd = (dx * Math.sin(p.yaw) + dz * Math.cos(p.yaw)) / (d || 1);
+          if (d < 1.7 && fwd > 0.5) punchBack(p, f, dx / (d || 1), dz / (d || 1));
+        }
+        if (p.atkT > 0.45) p.atkT = 0;
+      } else if (d > 1.15) {
+        mx = dx / d;
+        mz = dz / d;
+        sp = 3.4;
+      } else if (p.atkCd <= 0 && p.hurtT <= 0) {
+        p.atkT = 1e-4;
+        p.atkDone = false;
+        p.atkSeq++;
+        p.atkCd = 0.9 + Math.random() * 0.7;
+      }
+      if (d < 0.75) {
+        mx = -dx / (d || 1);
+        mz = -dz / (d || 1);
+        sp = 1.5;
+      }
+    }
+  } else if (p.fleeT > 0) {
+    p.fleeT -= dt;
+    const dx = p.x - p.fx,
+      dz = p.z - p.fz,
+      d = Math.hypot(dx, dz) || 1;
+    mx = dx / d;
+    mz = dz / d;
+    sp = 5;
+    p.yaw = Math.atan2(mx, mz);
+  } else {
+    // calm again: walk back to the sidewalk path, then carry on
+    const dx = pathX - p.x,
+      dz = pathZ - p.z,
+      d = Math.hypot(dx, dz);
+    if (d < 0.5 && Math.hypot(p.kbx, p.kbz) < 0.3) {
+      p.free = false;
+      return false;
+    }
+    mx = dx / (d || 1);
+    mz = dz / (d || 1);
+    sp = 1.6;
+    p.yaw = Math.atan2(mx, mz);
+  }
+  if (p.hurtT > 0) sp *= 0.3;
+  p.x += mx * sp * dt;
+  p.z += mz * sp * dt;
+  pushOut(p, 0.35);
+  p.cv = sp;
+  return true;
+}
+function punchBack(p, f, kx: number, kz: number) {
+  const dmg = 5 + Math.floor(Math.random() * 4);
+  if (f.type === 'player' && CW_HOOK.on() && CW_HOOK.hurt) {
+    // City War: the player's health belongs to the authority; report the blow against ourselves
+    if (f.inv > 0) return popup(f.x, 2.2, f.z, 'Dodged', '#d6c8ff');
+    CW_HOOK.hurt(f, dmg);
+    f.hurt = 0.22;
+    f.vx += kx * 2.2;
+    f.vz += kz * 2.2;
+    bloodBurst(f.x, 1.45, f.z, kx, kz, 3);
+    popup(f.x, 2.3, f.z, '-' + dmg, '#ff6b5a');
+    return;
+  }
+  _civ.x = p.x;
+  _civ.z = p.z;
+  _civ.yaw = p.yaw;
+  hit(_civ, f, dmg, kx, kz, 2.2, false);
+}
+/* bars over hurt passers-by (pooled, like the fighters' bars) */
+const BARS: T.Group[] = [];
+function pedBars() {
+  if (!BARS.length)
+    for (let i = 0; i < 8; i++) {
+      const g = new T.Group();
+      const bk = new T.Mesh(
+        new T.PlaneGeometry(0.9, 0.1),
+        new T.MeshBasicMaterial({ color: 0x05070d, transparent: true, opacity: 0.7, depthTest: false, toneMapped: false }),
+      );
+      const fl = new T.Mesh(new T.PlaneGeometry(0.84, 0.065), new T.MeshBasicMaterial({ color: 0xffffff, depthTest: false, toneMapped: false }));
+      fl.position.z = 0.001;
+      bk.renderOrder = 20;
+      fl.renderOrder = 21;
+      g.add(bk, fl);
+      g.userData.fill = fl;
+      g.visible = false;
+      scene.add(g);
+      BARS.push(g);
+    }
+  let k = 0;
+  const cx = camera.position.x,
+    cz = camera.position.z;
+  for (const p of PEDS) {
+    if (k >= BARS.length) break;
+    if (p.barT <= 0 || p.deadT > 0 || p.hid || Math.hypot(p.x - cx, p.z - cz) > 35) continue;
+    const g = BARS[k++],
+      w = Math.max(0.001, p.hp / p.max);
+    g.visible = true;
+    g.position.set(p.x, groundAt(p.x, p.z) + 2.05, p.z);
+    g.quaternion.copy(camera.quaternion);
+    const fl = g.userData.fill;
+    fl.scale.x = w;
+    fl.position.x = -(1 - w) * 0.42;
+    fl.material.color.setHSL(0.33 * w, 0.75, 0.5);
+  }
+  for (; k < BARS.length; k++) BARS[k].visible = false;
+}
+
 /* ---- near pedestrians as skinned people */
 const PEOPLE: { h: Human; base: string; ped: number }[] = [];
 let PEOPLE_RANGE = 70;
@@ -116,6 +339,7 @@ const _fr = new T.Frustum(),
   _sp = new T.Sphere(new T.Vector3(), 2.2);
 let peopleT = 0;
 const HIDDEN = new T.Matrix4().makeScale(0, 0, 0);
+const _lat = new T.Vector3();
 function initPeople(k) {
   PEOPLE_RANGE = QUAL[ENV.quality].peopleR || 70;
   for (let i = 0; i < k; i++) {
@@ -198,10 +422,24 @@ function updPeople(dt) {
       h.root.visible = false;
       continue;
     }
-    h.blend(v < 0.1 ? { idle: 1 } : run ? { run: 1 } : { walk: 1 }, { walk: v / (cs.walk || 1.6), run: v / (cs.run || 3.5) });
+    const idle = p.fight && p.deadT <= 0 ? 'guard' : 'idle';
+    h.blend(v < 0.1 ? { [idle]: 1 } : run ? { run: 1 } : { walk: 1 }, { walk: v / (cs.walk || 1.6), run: v / (cs.run || 3.5) });
+    if (p.atkSeq !== (s as any).seq) {
+      (s as any).seq = p.atkSeq;
+      if (p.atkT > 0) h.playOnce(p.atkSeq % 2 ? 'punch' : 'punch_l', 0.45);
+    }
     h.mixer.update(dt);
-    h.root.position.set(p.x, groundAt(p.x, p.z), p.z);
+    const dead = p.deadT > 0 ? ease(Math.min(1, p.deadT / 0.6)) : 0;
+    h.root.position.set(p.x, groundAt(p.x, p.z) + dead * 0.12, p.z);
     h.root.rotation.y = p.yaw;
+    h.root.rotation.x = -dead * (Math.PI / 2);
+    if (p.hurtT > 0 && !dead) {
+      h.root.updateMatrixWorld();
+      _lat.set(Math.cos(p.yaw), 0, -Math.sin(p.yaw));
+      const k = p.hurtT / 0.4;
+      h.addWorldRot('Spine', _lat, -0.4 * k);
+      h.addWorldRot('Neck', _lat, 0.35 * k);
+    }
     h.setShadow(d < 35);
     h.setLod(d > LOD_NEAR);
   }
@@ -246,6 +484,8 @@ function recycle() {
       p.s = rnd(0, e.len);
       p.dir = Math.random() < 0.5 ? 1 : -1;
       p.panic = 0;
+      // someone new walks here: a body or a brawl left far behind does not travel with them
+      if (p.deadT > 0 || p.free) Object.assign(p, PED_LIFE, { look: null, pool: null });
       break;
     }
   }
@@ -255,6 +495,7 @@ const _dir = new T.Vector3();
 export let lastFight = { x: 0, z: 0, t: -99 };
 export function updPeds(dt, now) {
   if (!pedTorso) return;
+  nowS = now;
   const n = pedTorso.count;
   recycleT -= dt;
   if (recycleT <= 0 || Math.hypot(camera.position.x - lastCx, camera.position.z - lastCz) > 250) {
@@ -296,6 +537,12 @@ export function updPeds(dt, now) {
         p.hid = 0;
         p.off = 2.1 + (i % 5) * 0.35;
       }
+    }
+    if (p.free || p.deadT > 0) {
+      // off the path: the path point is where they go back to once it is over
+      edgePoint(e, p.dir > 0 ? p.s : e.len - p.s, _ep);
+      const o = (e.w / 2 + p.off) * p.side;
+      if (pedCombat(p, i, dt, _ep.x + -_ep.tz * o, _ep.z + _ep.tx * o)) continue;
     }
     const watching = p.panic > 0 && p.react === 2 && threatD > 32;
     const v = p.hid ? 0 : watching ? 0 : p.panic > 0 ? (p.react === 1 ? 2.6 : 4.6) : p.v;
@@ -344,6 +591,7 @@ export function updPeds(dt, now) {
     _o.rotation.order = 'XYZ';
   }
   updPeople(dt);
+  pedBars();
   pedTorso.instanceMatrix.needsUpdate =
     pedHead.instanceMatrix.needsUpdate =
     pedLegL.instanceMatrix.needsUpdate =

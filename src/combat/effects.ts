@@ -127,3 +127,120 @@ export function updFlash(dt) {
     if (flashT <= 0) $('flash').classList.remove('on');
   }
 }
+
+/* ---- blood: droplets (normal blending, so they read as liquid, not light) and pools on the ground */
+const BN = 180;
+const bPos = new Float32Array(BN * 3),
+  bVel = new Float32Array(BN * 3),
+  bLife = new Float32Array(BN);
+let bHead = 0;
+const bGeo = new T.BufferGeometry();
+bGeo.setAttribute('position', new T.BufferAttribute(bPos, 3));
+const bPts = new T.Points(
+  bGeo,
+  new T.PointsMaterial({ size: 0.07, color: 0x6e0000, transparent: true, opacity: 0.95, depthWrite: false }),
+);
+bPts.frustumCulled = false;
+scene.add(bPts);
+for (let i = 0; i < BN; i++) bPos[i * 3 + 1] = -50;
+/** Blood sprayed from a blow at (x,y,z), mostly along the blow's direction (kx,kz). */
+export function bloodBurst(x, y, z, kx, kz, n) {
+  for (let k = 0; k < n; k++) {
+    const i = bHead;
+    bHead = (bHead + 1) % BN;
+    bPos[i * 3] = x + (Math.random() - 0.5) * 0.15;
+    bPos[i * 3 + 1] = y + (Math.random() - 0.5) * 0.15;
+    bPos[i * 3 + 2] = z + (Math.random() - 0.5) * 0.15;
+    const sp = 1.2 + Math.random() * 2.4,
+      a = (Math.random() - 0.5) * 1.6;
+    const ca = Math.cos(a),
+      sa = Math.sin(a);
+    bVel[i * 3] = (kx * ca - kz * sa) * sp;
+    bVel[i * 3 + 1] = Math.random() * 1.6 + 0.4;
+    bVel[i * 3 + 2] = (kx * sa + kz * ca) * sp;
+    bLife[i] = 0.6 + Math.random() * 0.5;
+  }
+}
+const POOLS: { m: T.Mesh; t: number; r: number; x: number; z: number; life: number }[] = [];
+{
+  // a soft irregular stain (radial texture drawn once)
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  for (let k = 0; k < 9; k++) {
+    const x = 64 + (Math.random() - 0.5) * 50,
+      y = 64 + (Math.random() - 0.5) * 50,
+      r = 18 + Math.random() * 30;
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(70,0,0,0.95)');
+    gr.addColorStop(0.7, 'rgba(60,0,0,0.85)');
+    gr.addColorStop(1, 'rgba(50,0,0,0)');
+    g.fillStyle = gr;
+    g.beginPath();
+    g.arc(x, y, r, 0, TAU);
+    g.fill();
+  }
+  const tex = new T.CanvasTexture(c);
+  tex.colorSpace = T.SRGBColorSpace;
+  const geo = new T.PlaneGeometry(1, 1);
+  for (let i = 0; i < 12; i++) {
+    const m = new T.Mesh(
+      geo,
+      new T.MeshStandardMaterial({
+        map: tex,
+        transparent: true,
+        depthWrite: false,
+        roughness: 0.15,
+        metalness: 0,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+      }),
+    );
+    m.rotation.x = -Math.PI / 2;
+    m.visible = false;
+    m.renderOrder = 2;
+    scene.add(m);
+    POOLS.push({ m, t: 0, r: 0, x: 0, z: 0, life: 0 });
+  }
+}
+/** A pool of blood spreading on the ground at (x, y, z) up to radius r, gone after `life` seconds. */
+export function bloodPool(x, y, z, r = 0.9, life = 40) {
+  const o = POOLS.reduce((a, b) => (b.life < a.life ? b : a), POOLS[0]);
+  o.t = 0;
+  o.r = r;
+  o.life = life;
+  o.m.position.set(x, y + 0.02, z);
+  o.m.rotation.z = Math.random() * TAU;
+  o.m.scale.set(0.01, 0.01, 1);
+  (o.m.material as T.MeshStandardMaterial).opacity = 1;
+  o.m.visible = true;
+  return o;
+}
+export function updBlood(dt) {
+  for (let i = 0; i < BN; i++) {
+    if (bLife[i] <= 0) {
+      bPos[i * 3 + 1] = -50;
+      continue;
+    }
+    bLife[i] -= dt;
+    bVel[i * 3 + 1] -= 9.8 * dt;
+    bPos[i * 3] += bVel[i * 3] * dt;
+    bPos[i * 3 + 1] += bVel[i * 3 + 1] * dt;
+    bPos[i * 3 + 2] += bVel[i * 3 + 2] * dt;
+    if (bPos[i * 3 + 1] < 0.03) {
+      bPos[i * 3 + 1] = 0.03;
+      bVel[i * 3] = bVel[i * 3 + 1] = bVel[i * 3 + 2] = 0;
+    }
+  }
+  bGeo.attributes.position.needsUpdate = true;
+  for (const o of POOLS) {
+    if (!o.m.visible) continue;
+    o.t += dt;
+    o.life -= dt;
+    // spreads over ~6 s, fades out over the last 5 s
+    const s = o.r * 2 * Math.min(1, Math.sqrt(o.t / 6));
+    o.m.scale.set(s, s, 1);
+    (o.m.material as T.MeshStandardMaterial).opacity = Math.min(1, o.life / 5);
+    if (o.life <= 0) o.m.visible = false;
+  }
+}

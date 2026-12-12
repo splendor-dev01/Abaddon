@@ -18,6 +18,9 @@ export const QUAL = {
   medium: { R: 750, fog: 2500, shadow: true, peds: 800, people: 32, peopleR: 95, cars: 190, pr: 1.5, trees: 1800 },
   high: { R: 1100, fog: 3400, shadow: true, peds: 1100, people: 64, peopleR: 140, cars: 250, pr: 2, trees: 3200 },
 };
+// Phones: the low preset is lighter still (shorter view, fewer people and cars rendered as full bodies), so the game
+// runs on ordinary handsets; the frame-rate governor lowers resolution further if needed.
+if (isTouch) Object.assign(QUAL.low, { R: 520, fog: 1100, peds: 260, people: 12, peopleR: 55, cars: 70, trees: 380 });
 export const skyU = {
   top: { value: new T.Color() },
   hor: { value: new T.Color() },

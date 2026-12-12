@@ -7,6 +7,7 @@
 import { ENV, QUAL } from '../environment/env';
 import { renderer } from './renderer';
 import { resize } from './viewport';
+import { isTouch } from './util';
 
 const params = new URLSearchParams(location.search);
 export const GOV = {
@@ -26,7 +27,7 @@ let acc = 0,
   n = 0,
   good = 0,
   hold = 0;
-const MIN_SCALE = 0.55;
+const MIN_SCALE = isTouch ? 0.45 : 0.55;
 export function pixelRatio() {
   const base = Math.min(window.devicePixelRatio || 1, QUAL[ENV.quality].pr);
   return Math.max(0.5, base * GOV.scale);

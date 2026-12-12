@@ -4,6 +4,7 @@ import { TAU, isTouch } from '../core/util';
 import { turn } from './ai';
 import { hostile, startAttack } from './attacks';
 import { FIGHTERS } from './fighters';
+import { PEDS } from '../crowds/peds';
 /* player */
 export const keys: Record<string, boolean> = {};
 export const joy = { x: 0, y: 0 };
@@ -90,6 +91,22 @@ export function autoAim(f) {
     if (ang < 1.6 || d < 2.5) {
       bd = d;
       best = g;
+    }
+  }
+  if (!best) {
+    // nobody to fight nearby: turn to the passer-by right in front, if any
+    bd = 2.6;
+    for (const p of PEDS) {
+      if (p.deadT > 0 || p.hid) continue;
+      const dx = p.x - f.x,
+        dz = p.z - f.z;
+      if (Math.abs(dx) > bd || Math.abs(dz) > bd) continue;
+      const d = Math.hypot(dx, dz);
+      const ang = Math.abs(((((Math.atan2(dx, dz) - f.yaw + Math.PI) % TAU) + TAU) % TAU) - Math.PI);
+      if (d < bd && ang < 1.1) {
+        bd = d;
+        best = p;
+      }
     }
   }
   if (best) f.yaw = Math.atan2(best.x - f.x, best.z - f.z);

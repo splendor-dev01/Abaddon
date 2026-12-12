@@ -9,7 +9,7 @@ import { camera, scene } from '../core/renderer';
 import { HERO_BASE, VILL_BASE } from '../data/nyc';
 import { groundAt } from '../world/district';
 import { FIGHTERS, botSkin, mkFighter, removeFighter, attachRig } from '../combat/fighters';
-import { CW_HOOK, hostile } from '../combat/attacks';
+import { ACODE, CW_HOOK, KFROM, hostile, startAttack } from '../combat/attacks';
 import { BOT_HOOK } from '../combat/ai';
 import { MINI_HOOK } from '../ui/minimap';
 import { feedLine } from '../ui/hud';
@@ -74,6 +74,12 @@ export function initCityWar() {
   CW_HOOK.hit = cwHit;
   CW_HOOK.on = () => CW.on;
   CW_HOOK.slide = cwSlide;
+  CW_HOOK.hurt = (f, dmg) => {
+    const L = CW.link;
+    if (!L || f !== player || !player.cw) return;
+    if (local()) L.send({ t: 'hurt', dmg }, player.cw);
+    else L.send({ t: 'hurt', dmg });
+  };
   BOT_HOOK.goal = botGoal;
   BOT_HOOK.prison = prisonBot;
   MINI_HOOK.world = miniWorld;
@@ -304,6 +310,15 @@ function syncFighters(v: View, dt: number) {
         f.z = at.z;
       }
       f.ty = 0;
+      // their latest move, played here as it is reported (damage is the server's business)
+      const atk = (p as any).atk || 0;
+      if (atk !== f.cwAtk) {
+        if (f.cwAtk !== undefined && atk && p.st === 'ACTIVE') {
+          f.yaw = Number.isFinite((p as any).ry) ? (p as any).ry : f.yaw;
+          startAttack(f, KFROM[atk % 8] || 'p1', true);
+        }
+        f.cwAtk = atk;
+      }
       const mv = Math.hypot(f.tx - f.px, f.tz - f.pz);
       if (mv > 0.05) f.tyaw = Math.atan2(f.tx - f.px, f.tz - f.pz);
     }
@@ -499,6 +514,14 @@ function cwHit(att, tg, dmg: number) {
 }
 
 /* ---------------------------------------------------------------- positions */
+/** The player's latest attack as count * 8 + kind (attacks.ts ACODE), sent with positions for other players to see. */
+function atkCode(f) {
+  if (f.atk && f.seq !== f.cwSeq) {
+    f.cwSeq = f.seq;
+    f.cwAtk = (f.seq % 1e6) * 8 + (ACODE[f.atk.k] || 1);
+  }
+  return f.cwAtk || 0;
+}
 function reportPositions() {
   const L = CW.link,
     v = CW.v;
@@ -507,7 +530,7 @@ function reportPositions() {
     if (!p) return;
     if (p.st === 'IMPRISONED' && f.inPrison) L.send({ t: 'pos', x: +(f.x - PRISON_O.x).toFixed(2), z: +(f.z - PRISON_O.z).toFixed(2) }, id);
     else if (p.st === 'ACTIVE' && !f.inPrison && p.tele === f.cwTele)
-      L.send({ t: 'pos', x: +f.x.toFixed(2), z: +f.z.toFixed(2), ry: +f.yaw.toFixed(2) }, id);
+      L.send({ t: 'pos', x: +f.x.toFixed(2), z: +f.z.toFixed(2), ry: +f.yaw.toFixed(2), ...(f === player ? { a: atkCode(f) } : {}) }, id);
   };
   if (player && S.mode === 'play') send(player, L.me);
   if (local()) for (const f of FIGHTERS) if (f.type === 'bot' && f.cw) send(f, f.cw);

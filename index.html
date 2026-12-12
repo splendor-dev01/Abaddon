@@ -5,6 +5,10 @@
 <title>ABADDON: THE FINAL CONFLICT: New York</title>
 <meta name="claude:search" content="ABADDON: THE FINAL CONFLICT: New York is a browser 3D action game prototype set in a real-data Midtown Manhattan built from NYC Open Data building footprints and US Census street centerlines. It opens on a cinematic Earth, asks you to join Team Save the World or Team Destroy the World, then drops you into Midtown with traffic, crowds, Times Square billboards, a day and night cycle and rain. Heroes and villains fight for Times Square, like an open-world superhero brawler.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/manifest.webmanifest">
 <meta name="color-scheme" content="dark">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -36,18 +40,24 @@
     <div class="lbl"><span id="hpTxt" class="num"></span><span id="skTxt">Skill ready</span></div>
     <div class="bar sk"><i id="skBar"></i></div>
   </div>
-  <p id="hint">W A S D move · Shift run · Space jump · J punch · K kick · E skill · Q dodge · drag to look</p>
+  <p id="hint">W A S D move · Shift run · Space jump · J punch · K kick · L elbow · H headbutt · E skill · Q dodge · drag to look</p>
   <div class="banner" id="banner" hidden><h2 id="bTitle"></h2><p id="bSub"></p></div>
   <div id="downMsg" hidden>Down. Back in a moment.</div>
 </div>
 <div class="flash" id="flash"></div>
 
+<div id="rotate" aria-live="polite">
+  <svg viewBox="0 0 64 64" width="72" height="72" aria-hidden="true"><rect x="20" y="6" width="24" height="44" rx="4" fill="none" stroke="currentColor" stroke-width="3"/><path d="M14 54c8 6 28 6 36 0" fill="none" stroke="currentColor" stroke-width="3"/><path d="M46 50l4 4-5 2" fill="none" stroke="currentColor" stroke-width="3"/></svg>
+  <p>Turn your phone sideways to play</p>
+</div>
 <div id="touch" hidden>
   <div id="lookZone"></div>
   <div id="joyZone"><div id="joyBase"><div id="joyKnob"></div></div></div>
   <button class="tb" id="bA" type="button">Punch</button>
   <button class="tb" id="bB" type="button">Kick</button>
   <button class="tb" id="bC" type="button">Skill</button>
+  <button class="tb" id="bF" type="button">Elbow</button>
+  <button class="tb" id="bG" type="button">Head</button>
   <button class="tb" id="bD" type="button">Jump</button>
   <button class="tb" id="bE" type="button">Dodge</button>
 </div>

@@ -54,7 +54,7 @@ import { pose } from './characters/pose';
 import { cullHumans, loadHumans } from './characters/humans';
 import { cleanSkin } from './characters/skins';
 import { resetBots } from './combat/ai';
-import { FAULT_C, updFlash, updParticles, updRings } from './combat/effects';
+import { FAULT_C, updBlood, updFlash, updParticles, updRings } from './combat/effects';
 import { FIGHTERS, mkFighter } from './combat/fighters';
 import { keys } from './combat/player';
 import { separate, updFighter } from './combat/simulate';
@@ -293,6 +293,7 @@ function update(dt) {
   updTraffic(sdt);
   updPeds(sdt, S.time);
   updParticles(sdt);
+  updBlood(sdt);
   updRings(sdt);
   updRain(dt);
   updBillboards(dt, ENV.night);

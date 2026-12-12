@@ -64,11 +64,20 @@ h1,h2,h3,p,ul{margin:0;padding:0} ul{list-style:none}
 #joyBase{position:absolute;width:120px;height:120px;border-radius:50%;border:2px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);display:none;transform:translate(-50%,-50%)}
 #joyKnob{position:absolute;left:50%;top:50%;width:54px;height:54px;border-radius:50%;background:rgba(255,255,255,.3);transform:translate(-50%,-50%)}
 .tb{position:absolute;pointer-events:auto;border-radius:50%;border:2px solid rgba(255,255,255,.35);background:rgba(10,16,30,.6);font-weight:700;font-size:13px;touch-action:none;display:grid;place-items:center;color:var(--bone)}
-#bA{right:22px;bottom:34px;width:84px;height:84px;font-size:15px;border-color:var(--hero)}
-#bB{right:116px;bottom:22px;width:64px;height:64px}
-#bC{right:100px;bottom:104px;width:64px;height:64px}
-#bD{right:20px;bottom:128px;width:60px;height:60px}
-#bE{right:182px;bottom:76px;width:54px;height:54px}
+/* fight pad (phone held sideways): punch biggest under the thumb, the other strikes around it */
+#bA{right:calc(22px + env(safe-area-inset-right));bottom:26px;width:80px;height:80px;font-size:15px;border-color:var(--hero)}
+#bB{right:calc(112px + env(safe-area-inset-right));bottom:14px;width:62px;height:62px}
+#bF{right:calc(186px + env(safe-area-inset-right));bottom:30px;width:58px;height:58px;font-size:12px}
+#bG{right:calc(118px + env(safe-area-inset-right));bottom:88px;width:58px;height:58px;font-size:12px}
+#bC{right:calc(28px + env(safe-area-inset-right));bottom:118px;width:56px;height:56px;font-size:12px}
+#bD{right:calc(190px + env(safe-area-inset-right));bottom:102px;width:52px;height:52px;font-size:12px}
+#bE{right:calc(40px + env(safe-area-inset-right));bottom:186px;width:50px;height:50px;font-size:12px}
+.tb:active{background:rgba(255,255,255,.22);transform:scale(.94)}
+/* the game is played sideways on phones */
+#rotate{display:none;position:fixed;inset:0;z-index:100;background:#05070d;color:var(--bone);flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;font-weight:700;font-size:18px}
+#rotate svg{animation:rot 1.6s ease-in-out infinite}
+@keyframes rot{0%,20%{transform:rotate(0)}60%,100%{transform:rotate(-90deg)}}
+@media (pointer:coarse) and (orientation:portrait){#rotate{display:flex}}
 body.vil #bA{border-color:var(--vill)}
 
 /* menu */
@@ -218,3 +227,23 @@ body.vil .go2{background:var(--vill)}
 .cw-on .kf{display:none}
 .skirm .abaddon-hud .hud-bl{display:none}
 .skirm .kf{top:214px}
+/* ---- phones held sideways: compact HUD on the left and top, joystick bottom-left, fight pad bottom-right */
+@media (pointer:coarse) and (max-height:520px) and (orientation:landscape){
+  .abaddon-hud .hud-tl{transform:scale(.62);transform-origin:top left}
+  .abaddon-hud .quest-sub{display:none}
+  .abaddon-hud .hud-bl{top:122px!important;bottom:auto!important;transform:scale(.62);transform-origin:top left}
+  .abaddon-hud .hud-br{top:122px!important;bottom:auto!important;right:auto!important;left:226px;transform:scale(.72);transform-origin:top left}
+  .cw-city{top:178px!important;transform:scale(.7);transform-origin:top left}
+  #mini{width:96px!important;height:96px!important}
+  .loc{font-size:11px;max-width:160px}
+  .mm .btns{margin-top:4px}
+  .mm .sbtn{padding:4px 7px;font-size:11px}
+  #joyZone{width:40%;height:52%}
+  #bA{right:calc(22px + env(safe-area-inset-right));bottom:20px;width:74px;height:74px}
+  #bB{right:calc(106px + env(safe-area-inset-right));bottom:10px;width:58px;height:58px}
+  #bF{right:calc(174px + env(safe-area-inset-right));bottom:22px;width:54px;height:54px}
+  #bG{right:calc(106px + env(safe-area-inset-right));bottom:78px;width:54px;height:54px}
+  #bC{right:calc(26px + env(safe-area-inset-right));bottom:104px;width:52px;height:52px}
+  #bE{right:calc(172px + env(safe-area-inset-right));bottom:88px;width:48px;height:48px}
+  #bD{right:calc(240px + env(safe-area-inset-right));bottom:36px;width:50px;height:50px}
+}

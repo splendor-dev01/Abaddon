@@ -321,5 +321,21 @@ section('concurrent incidents');
   ok(Object.keys(F.s.incidents).length === 2, 'two incidents live');
 }
 
+section('street crowd: self-reported blows and attack sync');
+{
+  const G = mk(11);
+  G.cmd('a', { t: 'join', name: 'A', side: 'v' });
+  G.cmd('b', { t: 'join', name: 'B', side: 'h' });
+  const hp0 = G.s.players.a.hp;
+  ok(G.cmd('a', { t: 'hurt', dmg: 50 }).ok && G.s.players.a.hp === hp0 - 10, 'a passer-by blow is capped at 10');
+  ok(!G.cmd('a', { t: 'hurt', dmg: 5 }).ok, 'a second blow within 0.5 s is refused');
+  G.tick(G.s.now + 0.6);
+  ok(!G.cmd('a', { t: 'hurt', dmg: -5 }).ok && !G.cmd('a', { t: 'hurt', dmg: NaN as any }).ok, 'bad damage refused');
+  ok(G.s.players.b.hp === G.s.players.b.max, 'a player can only hurt themselves');
+  const p = G.s.players.a;
+  G.cmd('a', { t: 'pos', x: p.x, z: p.z, ry: 1, a: 41 });
+  ok(G.view('b').players.a.atk === 41, 'the attack code reaches the other players');
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

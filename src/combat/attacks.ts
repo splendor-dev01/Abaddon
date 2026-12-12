@@ -1,14 +1,14 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 import { S, shake } from '../core/state';
 import { $, HERO, VILL } from '../core/util';
-import { lastFight } from '../crowds/peds';
+import { hitPeds, lastFight } from '../crowds/peds';
 import { TS, inDist } from '../data/nyc';
 import { netHit } from '../net/multiplayer';
 import { feedLine } from '../ui/hud';
 import { pushOut } from '../world/collision';
 import { MON_R } from '../world/coreMarker';
 import { onLand } from '../world/land';
-import { FAULT_C, flashHurt, popup, ring, sparkBurst } from './effects';
+import { FAULT_C, bloodBurst, flashHurt, popup, ring, sparkBurst } from './effects';
 import { FIGHTERS } from './fighters';
 /* attacks */
 export const ATK = {
@@ -18,9 +18,12 @@ export const ATK = {
   s: { dur: 0.64, hit: 0.26, dmg: 18, rad: 7.5, kn: 10, lunge: 0 },
   b1: { dur: 0.66, hit: 0.36, dmg: 7, rng: 2.1, arc: 0.3, kn: 2.6, lunge: 1.4 },
   b2: { dur: 0.74, hit: 0.4, dmg: 10, rng: 2.3, arc: 0.3, kn: 4.4, lunge: 2 },
+  // close-range strikes: an elbow (short, hard, inside a punch's reach) and a headbutt (closest, hardest)
+  e: { dur: 0.44, hit: 0.17, dmg: 16, rng: 1.75, arc: 0.4, kn: 4.2, lunge: 2.0 },
+  h: { dur: 0.52, hit: 0.24, dmg: 22, rng: 1.45, arc: 0.5, kn: 5.2, lunge: 2.4 },
 };
-export const ACODE = { p1: 1, p2: 2, k: 3, s: 4, b1: 1, b2: 3 },
-  KFROM = [null, 'p1', 'p2', 'k', 's'];
+export const ACODE = { p1: 1, p2: 2, k: 3, s: 4, b1: 1, b2: 3, e: 5, h: 6 },
+  KFROM = [null, 'p1', 'p2', 'k', 's', 'e', 'h'];
 export function startAttack(f, k, visualOnly?) {
   const d = ATK[k];
   Object.assign(lastFight, { x: f.x, z: f.z, t: S.time });
@@ -36,6 +39,8 @@ export const CW_HOOK = {
   on: () => false,
   hit: null as null | ((att, tg, dmg: number) => boolean),
   slide: null as null | ((f, dx: number, dz: number) => boolean),
+  /** a blow from someone the authority does not know (a passer-by fighting back) against our own player */
+  hurt: null as null | ((f, dmg: number) => void),
 };
 export function hostile(a, b) {
   if (b === a || !b.active || b.dead > 0 || b.type === 'civ') return false;
@@ -63,6 +68,8 @@ export function resolveAttack(f) {
         any = true;
       }
     }
+    // people on the street are hurt by the player's own blows only (each player's crowd is their own)
+    if (f.type === 'player') hitPeds(f, d.dmg * 0.8, d.rad * 0.5, -1, d.kn, true);
     return;
   }
   const fx = Math.sin(f.yaw),
@@ -75,10 +82,11 @@ export function resolveAttack(f) {
       dist = Math.hypot(dx, dz);
     if (dist > d.rng + 0.4 || dist < 0.001) continue;
     if ((dx * fx + dz * fz) / dist < d.arc) continue;
-    hit(f, g, d.dmg, dx / dist, dz / dist, d.kn, a.k === 'k');
+    hit(f, g, d.dmg, dx / dist, dz / dist, d.kn, a.k === 'k' || a.k === 'h');
     n++;
     if (n >= 3) break;
   }
+  if (f.type === 'player' && n < 3) hitPeds(f, d.dmg, d.rng + 0.4, d.arc, d.kn, a.k === 'k' || a.k === 'h');
 }
 export function hit(att, tg, dmg, kx, kz, kn, strong) {
   if (tg.inv > 0) {
@@ -93,7 +101,7 @@ export function hit(att, tg, dmg, kx, kz, kn, strong) {
     tg.hurt = 0.25;
     tg.kbx = kx * kn;
     tg.kbz = kz * kn;
-    sparkBurst(tg.x, 1.3, tg.z, '#ffffff', 10, 5);
+    bloodBurst(tg.x, 1.45, tg.z, kx, kz, strong ? 10 : 5);
     popup(tg.x, 2.3, tg.z, String(dmg), '#ffffff');
     if (att.type === 'player') S.hitstop = 0.05;
     return;
@@ -102,7 +110,9 @@ export function hit(att, tg, dmg, kx, kz, kn, strong) {
   tg.combat = 4;
   tg.vx += kx * kn;
   tg.vz += kz * kn;
-  sparkBurst(tg.x, 1.3, tg.z, tg.side === 'h' ? '#9fdcff' : '#ffb08a', strong ? 16 : 9, 5);
+  // a real blow: a puff of dust/sweat and, on hard hits, blood
+  sparkBurst(tg.x, 1.4, tg.z, '#d9d2c4', strong ? 6 : 4, 3);
+  bloodBurst(tg.x, 1.45, tg.z, kx, kz, strong ? 10 : 4);
   if (tg.hurtImm <= 0) {
     tg.hurt = strong ? 0.34 : 0.22;
     tg.hurtImm = 0.55;

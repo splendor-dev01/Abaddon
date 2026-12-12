@@ -164,15 +164,17 @@ export class NetLink implements Link {
   // Positions go out at most 5 times a second and only when they changed, plus one every 10 s while standing still.
   // The server checks speed against the time between reports, so a slower rate is still exact; it keeps a
   // 30-player game inside the Cloudflare free plan (20 incoming messages count as one request, 100,000 a day).
-  lastPos = { x: NaN, z: NaN, t: -1e9 };
+  lastPos: { x: number; z: number; t: number; a?: number } = { x: NaN, z: NaN, t: -1e9 };
   send(c: Cmd) {
     if (!this.connected) return null;
     if (c.t === 'pos') {
       const t = performance.now(),
         q = this.lastPos;
       const moved = Math.abs(c.x - q.x) > 0.05 || Math.abs(c.z - q.z) > 0.05;
-      if (t - q.t < 190 || (!moved && t - q.t < 10000)) return null;
-      this.lastPos = { x: c.x, z: c.z, t };
+      // a new attack goes out at once, so other players see the swing as it happens
+      const swung = c.a !== undefined && c.a !== q.a;
+      if (!swung && (t - q.t < 190 || (!moved && t - q.t < 10000))) return null;
+      this.lastPos = { x: c.x, z: c.z, t, a: c.a };
     }
     c.n = ++this.n;
     if (c.t !== 'pos') this.sent.set(c.n, c);

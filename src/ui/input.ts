@@ -12,6 +12,8 @@ window.addEventListener('keydown', (e) => {
   if (S.mode === 'play') {
     if (e.code === 'KeyJ' && !e.repeat) input.aim = 'p';
     if (e.code === 'KeyK' && !e.repeat) input.aim = 'k';
+    if (e.code === 'KeyL' && !e.repeat) input.aim = 'e';
+    if (e.code === 'KeyH' && !e.repeat) input.aim = 'h';
     if (e.code === 'KeyE' && !e.repeat) input.aim = 's';
     if (e.code === 'KeyC' && !e.repeat) openWardrobe();
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
@@ -86,6 +88,18 @@ document.addEventListener('pointerlockchange', () => {
 // touch
 (function () {
   if (!isTouch) return;
+  const landscape = () => {
+    const d: any = document.documentElement;
+    const o: any = screen.orientation;
+    try {
+      const fs = !document.fullscreenElement && d.requestFullscreen ? d.requestFullscreen({ navigationUI: 'hide' }) : null;
+      Promise.resolve(fs)
+        .then(() => o && o.lock && o.lock('landscape'))
+        .catch(() => {});
+    } catch (_) {}
+  };
+  window.addEventListener('pointerup', landscape, { once: true });
+  window.addEventListener('touchend', landscape, { once: true });
   $('touch').hidden = false;
   $('hint').hidden = true;
   const zone = $('joyZone'),
@@ -163,6 +177,12 @@ document.addEventListener('pointerlockchange', () => {
   });
   bind('bC', () => {
     input.aim = 's';
+  });
+  bind('bF', () => {
+    input.aim = 'e';
+  });
+  bind('bG', () => {
+    input.aim = 'h';
   });
   bind('bD', () => {
     touchBtn.d = true;

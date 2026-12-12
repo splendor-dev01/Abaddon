@@ -208,6 +208,8 @@ export type Player = {
   tele: number; // bumped when the authority moves the player (respawn, release, escape)
   stats: Stats;
   ry?: number; // facing (yaw) the client last reported; forward is (sin ry, cos ry)
+  atk?: number; // the client's latest attack (count * 8 + kind), so other players see the swing; no game effect
+  lastSelfHurt?: number;
 };
 export type Officer = {
   id: string;
@@ -271,7 +273,8 @@ export type WorldState = {
 };
 export type Cmd =
   | { t: 'join'; name: string; side: Side; bot?: boolean; n?: number }
-  | { t: 'pos'; x: number; z: number; ry?: number; n?: number }
+  | { t: 'pos'; x: number; z: number; ry?: number; a?: number; n?: number }
+  | { t: 'hurt'; dmg: number; n?: number }
   | { t: 'start'; site: string; n?: number }
   | { t: 'hit'; to: string; dmg: number; k?: string; ry?: number; n?: number }
   | { t: 'arrest'; to: string; n?: number }
@@ -347,7 +350,9 @@ export class Authority {
     }
     switch (c.t) {
       case 'pos':
-        return this.pos(p, c.x, c.z, c.ry);
+        return this.pos(p, c.x, c.z, c.ry, c.a);
+      case 'hurt':
+        return this.selfHurt(p, c.dmg);
       case 'start':
         return this.start(p, c.site);
       case 'hit':
@@ -437,9 +442,11 @@ export class Authority {
     p.pt = this.s.now;
     p.tele++;
   }
-  pos(p: Player, x: number, z: number, ry?: number): Result {
+  pos(p: Player, x: number, z: number, ry?: number, a?: number): Result {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return { ok: false, why: 'bad position' };
     const s = this.s;
+    // purely visual (which move the player is swinging); damage still goes through hit()
+    if (p.st === 'ACTIVE' && Number.isInteger(a) && a >= 0 && a < 1e8) p.atk = a;
     if (p.st === 'IMPRISONED') {
       // inside the prison, local coordinates; the walls are the bounds
       const dt = Math.max(0.05, s.now - p.pt);
@@ -534,6 +541,18 @@ export class Authority {
     // within 1 m anything counts (the two positions are a few hundred ms apart)
     if (d > 1 && (Math.sin(yaw) * dx + Math.cos(yaw) * dz) / d < CFG.facingCos) return 'not facing the target';
     return '';
+  }
+  /**
+   * A blow the authority cannot see (a passer-by in the player's own street crowd fighting back) reported by the
+   * player against themselves. It can only ever hurt the sender: capped and rate-limited.
+   */
+  selfHurt(p: Player, dmg: number): Result {
+    if (p.st !== 'ACTIVE') return { ok: false, why: 'not active' };
+    if (!(dmg > 0)) return { ok: false, why: 'bad damage' };
+    if (this.s.now - (p.lastSelfHurt || -99) < 0.5) return { ok: false, why: 'too fast' };
+    p.lastSelfHurt = this.s.now;
+    this.damage(p, Math.min(10, dmg), '');
+    return { ok: true, a: { hp: p.hp } };
   }
   hit(a: Player, to: string, dmg: number, k?: string, ry?: number): Result {
     const s = this.s;
@@ -1042,6 +1061,8 @@ export class Authority {
         downAt: p.downAt,
         arrestBy: p.arrestBy,
         tele: p.tele,
+        atk: p.atk || 0,
+        ry: p.ry,
         stats: p.stats,
         ...(own || p.bot
           ? {

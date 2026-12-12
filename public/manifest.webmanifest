@@ -1,0 +1,9 @@
+{
+  "name": "ABADDON: THE FINAL CONFLICT",
+  "short_name": "ABADDON",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#05070d",
+  "theme_color": "#05070d"
+}

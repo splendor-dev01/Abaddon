@@ -236,6 +236,26 @@ returns the same player, with the same sentence, money and stats. Messages are c
 per connection. Chat is limited to one message per 1.5 s and 140 characters, with control characters and markup
 stripped. Crew chat reaches only your side.
 
+## Street fighting and phones
+
+**Controls.** WASD/joystick move, J punch, K kick, L elbow, H headbutt, E skill, Q dodge, Space jump. On a phone the
+same moves are on-screen buttons (Punch, Kick, Elbow, Head, Skill, Dodge, Jump) with the joystick on the left; the
+game asks for fullscreen and locks to landscape on the first tap, and shows "turn your phone sideways" in portrait.
+
+**Passers-by.** Any blow hits pedestrians as well as opponents. A pedestrian who is hit gets a health bar over their head,
+and then either runs away or fights back (about a third fight, until they drop below 30% health). Pedestrians bleed when
+hit; one beaten to death falls, a blood pool spreads under them and the people around run. Bodies are cleared after a
+minute once the player is far away.
+
+**Who decides.** The street crowd is simulated on each player's device, so other players do not see your crowd. A
+pedestrian punching you back is reported with the `hurt` command: it can only hurt the sender, is capped at 10 and is
+rate-limited to one blow per 0.5 s. Your attacks go to the others in the position message (`a`, a sequence number and
+the move), so they see you punch, kick, elbow or headbutt; damage between players still goes through `hit` on the
+authority.
+
+**Phones.** On touch devices the game uses the low preset with fewer pedestrians, cars and trees, a shorter draw
+distance, no antialiasing, and lets the frame governor drop the resolution further (to 45%).
+
 ## Tests
 
 | Command | What it covers |
@@ -256,6 +276,9 @@ Browser checks (headless Chromium, screenshots) were run in both modes.
   by then, so sentence persistence across reconnects is shown by `npm run test:server`, not by this browser run.
 
 ## Limitations
+
+- Teammates cannot hit each other; the street crowd is local to each player; the elbow and headbutt are procedural
+  poses layered on the punch and guard clips (there are no motion-captured clips for them).
 
 - Hits are reported by the attacker's client. The server checks range, rate, a damage cap, line of sight through
   buildings and which way the attacker faces, but it does not simulate the swing itself.
