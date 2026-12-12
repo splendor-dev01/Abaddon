@@ -27,7 +27,9 @@ if (q === 'low' || q === 'medium' || q === 'high') ENV.quality = q;
  * Shadows: the shadow map is redrawn every `every` frames (2 on desktop, 3 on phones; the governor raises it when frames
  * are slow). Between redraws the shadow camera stays where it was, so the shadows do not slide.
  */
-export const SHADOW = { every: isTouch ? 3 : 2, base: isTouch ? 3 : 2, n: 0 };
+// Phones draw only people into the shadow map (core/cull.ts phoneCasters), which is cheap enough for every frame: a
+// heavy shadow frame every third frame shows as a regular stutter.
+export const SHADOW = { every: isTouch ? 1 : 2, base: isTouch ? 1 : 2, n: 0 };
 /** Call once per frame before rendering: true when this frame redraws the shadow map. */
 export function shadowFrame() {
   if (!renderer.shadowMap.enabled) return false;
@@ -56,7 +58,7 @@ export function govern(frameMs: number) {
   if (!GOV.on || document.hidden || frameMs > 500) return; // tab switches and stalls say nothing about speed
   acc += frameMs;
   n++;
-  if (acc < 1500) return;
+  if (acc < (isTouch ? 800 : 1500)) return; // phones: judge sooner, so a slow spell is short
   const avg = acc / n;
   GOV.ms = avg;
   acc = n = 0;
@@ -64,7 +66,7 @@ export function govern(frameMs: number) {
     hold--; // let a change settle (shaders compile, blocks stream) before judging it
     return;
   }
-  if (avg > 21) {
+  if (avg > (isTouch ? 19 : 21)) {
     good = 0;
     // never a preset change mid-run: switching shadows or detail recompiles every material (a freeze of a second or
     // more). Resolution first (the biggest GPU cost, free to change), then how often the shadows are redrawn.

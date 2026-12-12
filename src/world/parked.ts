@@ -20,11 +20,16 @@ const gkey = (x: number, z: number) => Math.floor(x / GC) * 65536 + Math.floor(z
 type Part = 'paint' | 'glass' | 'trim' | 'rubber' | 'ao';
 const KINDS: VehicleKind[] = ['sedan', 'suv', 'van', 'taxi'];
 const MESH: Partial<Record<VehicleKind, Record<Part, T.InstancedMesh>>> = {};
-const MAX = () => (ENV.quality === 'low' ? 140 : ENV.quality === 'medium' ? 260 : isTouch ? 200 : 320);
+const MAX = () => (isTouch ? (ENV.quality === 'low' ? 50 : 80) : ENV.quality === 'low' ? 140 : ENV.quality === 'medium' ? 260 : 320);
 
 const PMATS = {
-  paint: new T.MeshPhysicalMaterial({ roughness: 0.34, metalness: 0.45, clearcoat: 1, clearcoatRoughness: 0.1 }),
-  glass: new T.MeshPhysicalMaterial({ color: 0x0a0c0f, roughness: 0.05, metalness: 0.2, envMapIntensity: 1.4 }),
+  // phones: the standard model (clearcoat shades every paint pixel twice)
+  paint: isTouch
+    ? new T.MeshStandardMaterial({ roughness: 0.26, metalness: 0.5 })
+    : new T.MeshPhysicalMaterial({ roughness: 0.34, metalness: 0.45, clearcoat: 1, clearcoatRoughness: 0.1 }),
+  glass: isTouch
+    ? new T.MeshStandardMaterial({ color: 0x0a0c0f, roughness: 0.05, metalness: 0.2, envMapIntensity: 1.4 })
+    : new T.MeshPhysicalMaterial({ color: 0x0a0c0f, roughness: 0.05, metalness: 0.2, envMapIntensity: 1.4 }),
   trim: new T.MeshStandardMaterial({ roughness: 0.55, metalness: 0.4, vertexColors: true }),
   rubber: new T.MeshStandardMaterial({ roughness: 0.85, vertexColors: true }),
 };
@@ -214,7 +219,7 @@ export function updParked(x: number, z: number) {
   if (!SLOTS.length || !MESH.sedan) return;
   if ((x - at.x) ** 2 + (z - at.z) ** 2 < 15 * 15) return;
   at = { x, z };
-  const R = ENV.quality === 'low' ? 160 : ENV.quality === 'medium' ? 220 : 300;
+  const R = isTouch ? 150 : ENV.quality === 'low' ? 160 : ENV.quality === 'medium' ? 220 : 300;
   const near: [number, Slot][] = [];
   for (let i = Math.floor((x - R) / GC); i <= Math.floor((x + R) / GC); i++)
     for (let j = Math.floor((z - R) / GC); j <= Math.floor((z + R) / GC); j++) {
@@ -236,7 +241,7 @@ const ACTIVE: Slot[] = [];
 /** Per frame, right before rendering: cars in view, or casting a shadow into it (high quality only). */
 export function drawParked() {
   if (!MESH.sedan) return;
-  const casts = ENV.quality === 'high';
+  const casts = ENV.quality === 'high' && !isTouch;
   const n: Record<string, number> = {};
   for (const k of KINDS) n[k] = 0;
   let nb = 0;

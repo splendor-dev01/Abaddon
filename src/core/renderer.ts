@@ -69,10 +69,12 @@ sun.castShadow = true;
 sun.shadow.mapSize.set(isTouch ? 1024 : 2048, isTouch ? 1024 : 2048);
 {
   const sc = sun.shadow.camera;
-  sc.left = -90;
-  sc.right = 90;
-  sc.top = 90;
-  sc.bottom = -90;
+  // phones only draw people into the shadow map (core/cull.ts phoneCasters), so a tighter box: sharper and cheaper
+  const e = isTouch ? 32 : 90;
+  sc.left = -e;
+  sc.right = e;
+  sc.top = e;
+  sc.bottom = -e;
   sc.near = 1;
   sc.far = 900;
   sun.shadow.bias = -0.0006;

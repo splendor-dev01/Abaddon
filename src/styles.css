@@ -167,7 +167,13 @@ body.vil .go2{background:var(--vill)}
 .city.live{background:var(--raised);border:1px solid var(--fault)}.city.live span{color:var(--fault)}
 .cnote{font-size:13px;color:var(--dim);margin-bottom:8px}
 .flyhint{position:fixed;bottom:calc(24px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);z-index:15;color:var(--bone);background:rgba(5,7,13,.6);padding:7px 14px;border-radius:6px;font-size:13px;pointer-events:none}
-.settings{position:fixed;right:14px;top:calc(14px + env(safe-area-inset-top,0px));z-index:40;width:min(320px,calc(100% - 28px));background:rgba(8,12,22,.95);border:1px solid var(--line2);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+.settings{position:fixed;right:calc(14px + env(safe-area-inset-right,0px));top:calc(14px + env(safe-area-inset-top,0px));z-index:40;width:min(320px,calc(100% - 28px));background:rgba(8,12,22,.95);border:1px solid var(--line2);border-radius:10px;padding:0 16px 14px;display:flex;flex-direction:column;gap:8px;
+  /* never taller than the screen: it scrolls inside (phones held sideways are under 400 px tall) */
+  max-height:calc(100% - 28px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;user-select:none}
+.shead{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;margin:0 -16px;padding:10px 8px 8px 16px;background:rgba(8,12,22,.98);border-bottom:1px solid var(--line2)}
+.shead b{font-size:15px}
+.sx{width:44px;height:44px;border-radius:50%;border:1px solid var(--line2);background:var(--raised);color:var(--bone);font:400 26px/1 system-ui;display:grid;place-items:center;cursor:pointer}
+.sx:active{background:#17223a}
 .srow{display:flex;justify-content:space-between;font-size:13.5px;margin-top:4px}.srow span{color:var(--dim)}
 .settings input[type=range]{width:100%}
 .chk{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--dim)}

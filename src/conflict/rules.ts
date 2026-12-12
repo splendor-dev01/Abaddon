@@ -14,7 +14,7 @@ export type CityStatus = 'HERO_CONTROLLED' | 'DESTROYER_CONTROLLED' | 'CONTESTED
 
 /** Balancing. All times in seconds, distances in metres, money in ABADDON credits (in-game only, never real money). */
 /** Bumped when the rules change in a way worth checking on a live server (shown in /status). */
-export const RULES_VERSION = 2;
+export const RULES_VERSION = 3;
 
 export const CFG = {
   sentence: 240, // 4 minutes behind bars
@@ -30,6 +30,12 @@ export const CFG = {
   maxSpeed: 15,
   /** Players enter the city at a random clear street spot within this many metres of their team's base. */
   spawnR: 150,
+  /**
+   * When opponents are in the city, a player enters (or comes back) this far from one of them: close enough to reach
+   * on foot within about a minute (250 m in a straight line is about 300 m along the streets: a minute's run at
+   * 5.2 m/s, 35 s sprinting), not so close that the fight starts on arrival.
+   */
+  spawnNear: [50, 250] as [number, number],
   wallSlack: 0.3, // server: how deep (m) a reported position may be inside a footprint (rounding)
   wallCut: 0.8, // server: how deep the straight line between two reports may cut a building corner
   facingCos: 0.17, // server: melee target within about 80 degrees of the attacker's facing
@@ -394,7 +400,7 @@ export class Authority {
           return { ok: false, why: 'That side is full. Join the other side to keep the teams fair.', a: { side: p.side } };
         p.side = c.side;
         p.sideLock = s.now + CFG.sideLock;
-        this.place(p, this.spawnPoint(p.side), 0);
+        this.place(p, this.spawnPoint(p.side, p.id), 0);
       }
       return { ok: true, a: { side: p.side } };
     }
@@ -445,9 +451,31 @@ export class Authority {
    * join together are spread out (and never stand inside each other). With the building footprints (server), the spot
    * is outside every building with room around it; without them (solo), a few metres around the base.
    */
-  spawnPoint(side: Side): { x: number; z: number } {
+  spawnPoint(side: Side, self = ''): { x: number; z: number } {
     const b = this.bases[side],
       w = this.walls;
+    const clear = (x: number, z: number) =>
+      w!.inDistrict(x, z, 0) &&
+      w!.depth(x, z) <= 0 && w!.depth(x + 1.5, z) <= 0 && w!.depth(x - 1.5, z) <= 0 && w!.depth(x, z + 1.5) <= 0 && w!.depth(x, z - 1.5) <= 0;
+    // near the opponents: a random clear spot within a minute of one of them (real players first, then bots)
+    const foes = Object.values(this.s.players).filter((q) => q.id !== self && q.side !== side && q.online && q.st === 'ACTIVE');
+    const real = foes.filter((q) => !q.bot);
+    const pool = real.length ? real : foes;
+    if (w && pool.length) {
+      const [r0, r1] = CFG.spawnNear;
+      const others = Object.values(this.s.players).filter((q) => q.id !== self && q.online && q.st === 'ACTIVE');
+      for (let i = 0; i < 160; i++) {
+        const t = pool[Math.floor(this.rng() * pool.length)];
+        const a = this.rng() * Math.PI * 2,
+          r = r0 + this.rng() * (r1 - r0);
+        const x = t.x + Math.cos(a) * r,
+          z = t.z + Math.sin(a) * r;
+        if (!clear(x, z)) continue;
+        if (foes.some((q) => dist(q.x, q.z, x, z) < r0)) continue; // not on top of another opponent either
+        if (others.some((q) => dist(q.x, q.z, x, z) < 3)) continue;
+        return { x, z };
+      }
+    }
     if (w)
       for (let i = 0; i < 80; i++) {
         const a = this.rng() * Math.PI * 2,
@@ -766,7 +794,7 @@ export class Authority {
         p.st = 'ACTIVE';
         if (p.side === 'h') {
           p.hp = p.max;
-          this.place(p, this.spawnPoint('h'), 0);
+          this.place(p, this.spawnPoint('h', p.id), 0);
         } else {
           p.hp = Math.round(p.max * CFG.recoverHp);
           this.ev('recover', `${p.name} got back up and slipped away.`, { to: p.id, side: 'v' });
@@ -814,7 +842,7 @@ export class Authority {
       p.stats.escapes++;
       s.city.totals.escapes++;
     }
-    this.place(p, this.spawnPoint(p.side), 0);
+    this.place(p, this.spawnPoint(p.side, p.id), 0);
     this.ev(how === 'served' ? 'released' : 'escaped', `${p.name} ${msg}`, { to: p.id, side: how === 'served' ? '' : 'v' });
   }
   dispatch(inc: Incident, n: number, extraDelay = 0) {

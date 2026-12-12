@@ -22,7 +22,7 @@ import './traffic/traffic';
 import { warmShaders } from './core/warmup';
 import { MergedBlocks } from './world/loTiles';
 import { setPrisonLighting } from './conflict/prison';
-import { updateCull } from './core/cull';
+import { phoneCasters, updateCull } from './core/cull';
 import { PARKED, drawParked, initParked, planParking, updParked } from './world/parked';
 import './crowds/peds';
 import './navigation/nav';
@@ -60,7 +60,7 @@ import { keys } from './combat/player';
 import { separate, updFighter } from './combat/simulate';
 import { LEGACY_LIGHT, camera, renderer, scene } from './core/renderer';
 import { S, cam, player, setPlayer } from './core/state';
-import { $, HERO, VILL, clamp, fail, lerp, nextFrame } from './core/util';
+import { $, HERO, VILL, clamp, fail, isTouch, lerp, nextFrame } from './core/util';
 import { resize } from './core/viewport';
 import { PEDS, initPeds, updPeds } from './crowds/peds';
 import { CW, initCityWar, updCityWar } from './conflict/citywar';
@@ -85,7 +85,7 @@ import { buildBuildings, initFacades } from './world/buildings';
 import { BLD, LODB } from './world/collision';
 import { core, coreMat, ringMat } from './world/coreMarker';
 import { buildFiller } from './world/filler';
-import { buildFurniture } from './world/furniture';
+import { buildFurniture, cullTrees } from './world/furniture';
 import { buildLand } from './world/land';
 import { buildRoads } from './world/roadMesh';
 import { TILE_ARR, streamTiles } from './world/streaming';
@@ -239,10 +239,21 @@ async function boot() {
 }
 
 let last = performance.now(),
+  treeT = 0,
   hudT = 0,
   miniT = 0;
+// Phones: at most 60 frames a second. Many phones refresh at 90 or 120 Hz; drawing every refresh doubles the GPU work,
+// the phone heats up, and the system then slows the GPU down: smooth for a few minutes, then lag. Frames are skipped
+// on a 60 Hz schedule (two of every three at 90 Hz, every other one at 120 Hz).
+const FRAME_MS = 1000 / 60;
+let nextFrame60 = 0;
 function frame(now) {
   requestAnimationFrame(frame);
+  if (isTouch) {
+    if (now < nextFrame60 - 3) return;
+    // the next slot; after a stall, start the schedule again from now
+    nextFrame60 = now - nextFrame60 > FRAME_MS ? now + FRAME_MS : nextFrame60 + FRAME_MS;
+  }
   govern(now - last);
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
@@ -254,6 +265,14 @@ function render() {
   if (S.view === 'globe') renderer.render(gScene, gCam);
   else {
     // draw only what somebody can see (core/cull.ts): after the camera has moved, right before rendering
+    if (isTouch) {
+      const now = performance.now();
+      phoneCasters(scene, now);
+      if (now > treeT) {
+        treeT = now + 400;
+        cullTrees(camera.position.x, camera.position.z, 240);
+      }
+    }
     updateCull(shadowFrame());
     cullHumans();
     drawTraffic();
@@ -309,8 +328,9 @@ function update(dt) {
     const h = f.rig && f.rig.human;
     if (h && f !== player) {
       const d = Math.hypot(f.x - camera.position.x, f.z - camera.position.z);
-      h.setLod(d > 28);
-      h.setShadow(d < 45);
+      // phones: reduced meshes from closer in, shadows only near the camera
+      h.setLod(d > (isTouch ? 15 : 28));
+      h.setShadow(d < (isTouch ? 24 : 45));
     }
     const show =
       f.active &&

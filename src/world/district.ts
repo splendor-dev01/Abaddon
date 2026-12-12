@@ -160,7 +160,7 @@ export function claimBuildings(tiles: { list: any[] }[]) {
 }
 
 /** Radius of the detailed blocks around the player (m). */
-const DR = () => (ENV.quality === 'low' ? 230 : ENV.quality === 'medium' ? 330 : 450);
+const DR = () => (isTouch ? 0.4 : 1) * (ENV.quality === 'low' ? 230 : ENV.quality === 'medium' ? 330 : 450);
 
 /** Build the district's ground, the far versions of every block and the detailed blocks around (x, z). */
 export async function buildDistrict(scene: T.Scene, x: number, z: number, step?: () => Promise<void>) {
@@ -170,7 +170,7 @@ export async function buildDistrict(scene: T.Scene, x: number, z: number, step?:
   Object.assign(HERO, { x0, x1, z0, z1 });
   // Midtown towers: full facade detail (windows with reveals, sills, fire escapes) on the lower floors only, the
   // shader facade above. The cap follows the quality setting at load.
-  DETAIL.top = ENV.quality === 'low' ? 14 : ENV.quality === 'medium' ? 26 : 40;
+  DETAIL.top = isTouch ? (ENV.quality === 'low' ? 6 : 10) : ENV.quality === 'low' ? 14 : ENV.quality === 'medium' ? 26 : 40;
   FACADE_OPTS.shareMaterials = true;
   FACADE_OPTS.isStreet = (px, pz) => DIST.gi!.isRaised(px, pz) || DIST.gi!.isRoad(px, pz);
   POOL.ppm = 1.5;
@@ -284,7 +284,8 @@ function showCells(x: number, z: number) {
   DIST.stats.showMax = Math.max(DIST.stats.showMax, performance.now() - ts);
 }
 function showCells0(x: number, z: number) {
-  const R = QUAL[ENV.quality].R;
+  // phones: mid-distance blocks (with rooftop structures) only this close; the far versions show beyond
+  const R = isTouch ? Math.min(380, QUAL[ENV.quality].R) : QUAL[ENV.quality].R;
   let n = 0,
     made = 0;
   for (const c of DIST.cells.values()) {

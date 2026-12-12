@@ -2,7 +2,7 @@
 import * as T from 'three';
 import { G, gb, gbAdd, gbGeo } from '../core/geom';
 import { scene } from '../core/renderer';
-import { TAU, hash01, lerp, mulberry } from '../core/util';
+import { TAU, hash01, isTouch, lerp, mulberry } from '../core/util';
 import { AW, BW, TS, inDist } from '../data/nyc';
 import { ENV, LAMP_OFF, LAMP_ON, QUAL, envHooks } from '../environment/env';
 import { forNear, inBuilding, nearestEdge, pip } from './collision';
@@ -44,7 +44,9 @@ export function treeGeo() {
   ];
   // G.ico (20 faces) per lobe: silhouette and colour variation carry the look — this geometry is
   // instanced thousands of times, so the triangle budget matters more than lobe smoothness.
-  for (let i = 0; i < lobes.length; i++) {
+  // phones: the six largest lobes (about 60% of the triangles); the canopy keeps its mass and colour variation
+  const nl = isTouch ? 6 : lobes.length;
+  for (let i = 0; i < nl; i++) {
     const [x, y, z, s, sy] = lobes[i];
     gbAdd(b, G.ico, x, y, z, greens[i % greens.length], { sx: s, sy, sz: s, ry: i * 0.7 });
   }
@@ -223,6 +225,7 @@ export function buildFurniture() {
     FURN.treeCells.push(m);
   }
   FURN.trees = FURN.treeCells[0] || null;
+  for (const m of FURN.treeCells) m.userData.c = m.boundingSphere ? m.boundingSphere.center.clone() : null;
   FURN.lamps = instanced(lampGeo, new T.MeshStandardMaterial({ vertexColors: true }), lamps.length);
   FURN.glow = instanced(lampGlowGeo, new T.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), lamps.length);
   lamps.forEach((l, i) => {
@@ -305,4 +308,16 @@ export function updSignals(t) {
     FURN.sigL.setColorAt(i, _col.set(c));
   }
   FURN.sigL.instanceColor.needsUpdate = true;
+}
+
+/**
+ * Phones: tree cells beyond `far` metres are hidden. Their canopies are a few pixels wide there and half lost in the
+ * haze, but every one of them still costs its full triangle count. Called a few times a second.
+ */
+export function cullTrees(x: number, z: number, far: number) {
+  if (!FURN.treeCells) return;
+  for (const m of FURN.treeCells) {
+    const c = m.userData.c;
+    if (c) m.visible = Math.hypot(c.x - x, c.z - z) < far + 80;
+  }
 }

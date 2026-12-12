@@ -23,6 +23,19 @@ export function updateCull(shadowNow = true) {
     sun.shadow.updateMatrices(sun);
   }
 }
+/**
+ * Phones: only people (skinned meshes) and objects marked userData.phoneShadow draw into the shadow map. Buildings,
+ * trees and street furniture would draw the near city a second time every shadow redraw; cars keep their contact
+ * shadows. Changing castShadow recompiles nothing, so this runs now and then over the whole scene.
+ */
+let nextCasters = 0;
+export function phoneCasters(scene: T.Scene, now: number) {
+  if (now < nextCasters) return;
+  nextCasters = now + 1000;
+  scene.traverse((o: any) => {
+    if (o.castShadow && !o.isSkinnedMesh && !o.isLight && !(o.userData && o.userData.phoneShadow)) o.castShadow = false;
+  });
+}
 /** Is a sphere (centre, radius) in view, or (casts) inside the sun's shadow map? */
 export function seen(x: number, y: number, z: number, r: number, casts = false) {
   _s.center.set(x, y, z);

@@ -15,6 +15,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { LEGACY_LIGHT, camera, hemi, renderer, scene } from '../core/renderer';
 import { ENV, envHooks, sky, skyU } from './env';
 import { loadRGBE } from '../street/sky';
+import { isTouch } from '../core/util';
 
 const BASE = import.meta.env.BASE_URL + 'assets/street/';
 export const LOOK = { ready: false, envK: 1, post: null as EffectComposer | null, bloom: null as UnrealBloomPass | null, grade: null as ShaderPass | null };
@@ -82,7 +83,9 @@ export async function initLook() {
   } catch (e) {
     console.warn('City look: HDRI lighting unavailable, keeping the previous lighting', e);
   }
-  buildPost();
+  // phones render straight to the screen: the bloom chain alone is about ten extra full-screen passes in half-float
+  // targets, more than the whole scene costs a phone GPU (tone mapping still happens in every material)
+  if (!isTouch) buildPost();
 }
 
 function buildPost() {

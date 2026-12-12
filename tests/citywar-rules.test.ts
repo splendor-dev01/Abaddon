@@ -366,7 +366,27 @@ section('spawning: spread out on the street, never on top of each other');
   let close = 0;
   for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) if (Math.hypot(pts[i].x - pts[j].x, pts[i].z - pts[j].z) < 2) close++;
   ok(close === 0, 'no two players start within 2 m of each other');
-  ok(pts.every((p, i) => Math.hypot(p.x - BASES[i % 2 ? 'h' : 'v'].x, p.z - BASES[i % 2 ? 'h' : 'v'].z) <= CFG.spawnR + 1), "everyone starts near their team's base");
+  ok(Math.hypot(pts[0].x - BASES.v.x, pts[0].z - BASES.v.z) <= CFG.spawnR + 1, 'the first player, with no opponents yet, starts near their base');
+  const [r0, r1] = CFG.spawnNear;
+  const nearFoe = (i: number) =>
+    pts.slice(0, i).filter((_, j) => (j % 2) !== (i % 2)).map((q) => Math.hypot(q.x - pts[i].x, q.z - pts[i].z));
+  ok(pts.slice(1).every((_, k) => Math.min(...nearFoe(k + 1)) <= r1 + 1), `everyone after starts within ${r1} m (about a minute on foot) of an opponent`);
+  ok(pts.slice(1).every((_, k) => Math.min(...nearFoe(k + 1)) >= r0 - 1), `and no closer than ${r0} m, so a fight does not start on arrival`);
+  const far = Math.hypot(BASES.h.x - BASES.v.x, BASES.h.z - BASES.v.z);
+  ok(far > r1 * 2, `(the two bases are ${Math.round(far)} m apart, so this is not just the bases being close)`);
+}
+section('spawning: a hero back on their feet comes back near the opponents too');
+{
+  const fs = await import('node:fs');
+  const { makeWalls } = await import('../src/conflict/walls.ts');
+  const K = mk(21);
+  K.walls = makeWalls(JSON.parse(fs.readFileSync(new URL('../public/data/nyc-midtown.json', import.meta.url), 'utf8')));
+  K.cmd('v1', { t: 'join', name: 'V', side: 'v' });
+  const v = K.s.players.v1;
+  const pt = K.spawnPoint('h', 'h9');
+  const d = Math.hypot(pt.x - v.x, pt.z - v.z);
+  ok(d >= CFG.spawnNear[0] - 1 && d <= CFG.spawnNear[1] + 1, `respawn ${Math.round(d)} m from the only opponent`);
+  ok(K.walls!.depth(pt.x, pt.z) === 0, 'and outside the buildings');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

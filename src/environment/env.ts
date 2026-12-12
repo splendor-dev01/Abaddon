@@ -23,11 +23,14 @@ export const QUAL = {
 };
 // Phones: the low preset is lighter still (shorter view, fewer people and cars rendered as full bodies), so the game
 // runs on ordinary handsets; the frame-rate governor lowers resolution further if needed.
-if (isTouch) Object.assign(QUAL.low, { R: 520, fog: 1100, peds: 260, people: 12, peopleR: 55, cars: 70, trees: 380 });
-// Phones on high: shadows, the high materials and a long view, sized for a phone's GPU and memory (the frame governor
-// lowers resolution and the shadow redraw rate if a phone still struggles; it never switches presets mid-run)
-if (isTouch) Object.assign(QUAL.high, { R: 760, fog: 2400, peds: 520, people: 18, peopleR: 80, cars: 140, pr: 1.5, trees: 1500 });
-if (isTouch) Object.assign(QUAL.medium, { R: 640, fog: 1800, peds: 380, people: 14, peopleR: 65, cars: 100, pr: 1.25, trees: 900 });
+if (isTouch) Object.assign(QUAL.low, { R: 460, fog: 1000, peds: 200, people: 6, peopleR: 40, cars: 45, trees: 300 });
+// Phones (the game is mobile first): every preset is sized so a mid-range phone holds its frame rate. Measured on the
+// phone profile before this change: 2.4 M triangles in about 520 draw calls a frame (3.3 M with the shadow pass), far
+// past what a phone GPU draws at 60 fps. Phones keep the high materials, textures and lighting; they draw fewer and
+// nearer things, render without the post chain (environment/look.ts), and only people cast shadows (core/cull.ts).
+// The frame governor still lowers resolution if a phone struggles.
+if (isTouch) Object.assign(QUAL.high, { R: 620, fog: 1900, peds: 340, people: 9, peopleR: 50, cars: 70, pr: 1.5, trees: 700 });
+if (isTouch) Object.assign(QUAL.medium, { R: 540, fog: 1500, peds: 260, people: 7, peopleR: 45, cars: 55, pr: 1.25, trees: 500 });
 if (LITE) Object.assign(QUAL.low, { R: 420, fog: 900, peds: 160, people: 6, peopleR: 40, cars: 40, trees: 200 });
 export const skyU = {
   top: { value: new T.Color() },

@@ -230,7 +230,8 @@ export async function prepareLods() {
 function paletteMaterial(body: boolean, map: T.Texture = null) {
   // skin gets a soft, warm sheen at grazing angles: light scattered under the skin, which keeps faces from looking
   // like painted plastic. Clothes and armour use the standard model.
-  const m = body
+  // (phones use the standard model for skin too: sheen is a second specular lobe on every skin pixel)
+  const m = body && !isTouch
     ? new T.MeshPhysicalMaterial({
         map,
         color: 0xffffff,

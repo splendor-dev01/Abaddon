@@ -86,9 +86,22 @@ for (const id of ['setBtn', 'cSet'])
     p.hidden = !p.hidden;
     syncSettings();
   });
-$('sClose').addEventListener('click', () => {
-  $('settings').hidden = true;
+const closeSettings = () => ($('settings').hidden = true);
+$('sClose').addEventListener('click', closeSettings);
+$('sX').addEventListener('click', closeSettings);
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Escape' && !$('settings').hidden) closeSettings();
 });
+// a tap anywhere outside the card closes it too (phones: the card covers much of the screen)
+window.addEventListener(
+  'pointerdown',
+  (e) => {
+    const p = $('settings');
+    const t = e.target as Element;
+    if (!p.hidden && !p.contains(t) && !(t.closest && t.closest('#setBtn,#cSet,[aria-label=Settings]'))) closeSettings();
+  },
+  true,
+);
 export let fpsN = 0,
   fpsT = 0,
   fps = 0;

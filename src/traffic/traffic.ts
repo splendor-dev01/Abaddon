@@ -2,7 +2,7 @@
 import * as T from 'three';
 import { scene } from '../core/renderer';
 import { player } from '../core/state';
-import { pick, rnd } from '../core/util';
+import { isTouch, pick, rnd } from '../core/util';
 import { ENV, QUAL, envHooks } from '../environment/env';
 import { VEHICLE_PAINTS, VehicleKind, vehicleTemplate } from '../street/traffic';
 import { AO_MAT, aoGeometry } from '../world/parked';
@@ -53,8 +53,13 @@ type Part = 'paint' | 'glass' | 'trim' | 'rubber' | 'head' | 'tail' | 'beam' | '
 const KINDS: VehicleKind[] = ['sedan', 'suv', 'van', 'taxi', 'bus'];
 const FLEET: Record<string, Record<Part, T.InstancedMesh>> = {};
 const VMATS = {
-  paint: new T.MeshPhysicalMaterial({ roughness: 0.32, metalness: 0.45, clearcoat: 1, clearcoatRoughness: 0.08 }),
-  glass: new T.MeshPhysicalMaterial({ color: 0x0a0c0f, roughness: 0.05, metalness: 0.2, envMapIntensity: 1.4 }),
+  // phones: the standard model (clearcoat shades every paint pixel twice)
+  paint: isTouch
+    ? new T.MeshStandardMaterial({ roughness: 0.24, metalness: 0.5 })
+    : new T.MeshPhysicalMaterial({ roughness: 0.32, metalness: 0.45, clearcoat: 1, clearcoatRoughness: 0.08 }),
+  glass: isTouch
+    ? new T.MeshStandardMaterial({ color: 0x0a0c0f, roughness: 0.05, metalness: 0.2, envMapIntensity: 1.4 })
+    : new T.MeshPhysicalMaterial({ color: 0x0a0c0f, roughness: 0.05, metalness: 0.2, envMapIntensity: 1.4 }),
   trim: new T.MeshStandardMaterial({ roughness: 0.55, metalness: 0.4, vertexColors: true }),
   rubber: new T.MeshStandardMaterial({ roughness: 0.85, vertexColors: true }),
   head: new T.MeshBasicMaterial({ vertexColors: true }),

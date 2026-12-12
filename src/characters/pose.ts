@@ -8,6 +8,8 @@ import { groundAt } from '../world/district';
 export const ease = (t) => t * t * (3 - 2 * t);
 const ATTACK_CLIP = { p1: 'punch', p2: 'punch_l', b1: 'punch', k: 'kick', b2: 'kick', s: 'jump', e: 'punch', h: 'guard' };
 const _up = new T.Vector3(0, 1, 0);
+/** Height of the dodge roll's pivot above the feet (m): about the hips of a tucked body. */
+const ROLL_C = 0.62;
 /** 0 before a0, rises to 1 at a1 (fast, eased), holds, falls back to 0 between b0 and b1. */
 const env = (u: number, a0: number, a1: number, b0: number, b1: number) =>
   u < a1 ? ease(clamp((u - a0) / (a1 - a0), 0, 1)) : 1 - ease(clamp((u - b0) / (b1 - b0), 0, 1));
@@ -226,9 +228,19 @@ export function pose(f, dt) {
   else h.release('jump');
   h.mixer.update(dt);
   // ---- root
+  // yaw first, then the tip about the character's own left-right axis (with the default XYZ order the tip was about the
+  // world's X axis: a sideways cartwheel for most headings)
+  r.root.rotation.order = 'YXZ';
   r.root.rotation.x = 0;
   r.root.rotation.z = 0;
-  if (f.dodge > 0) r.root.rotation.x = (1 - f.dodge / 0.3) * TAU * (f.dodgeDir || 1);
+  // dodge roll: one full forward roll about the body's centre (ROLL_C above the feet), not about the feet, so the head
+  // never goes under the street; the body is tucked by the crouched jump pose held above
+  let rollA = 0;
+  if (f.dodge > 0) {
+    const u = clamp(1 - f.dodge / 0.3, 0, 1);
+    rollA = u * u * (3 - 2 * u) * TAU * (f.dodgeDir || 1);
+    r.root.rotation.x = rollA;
+  }
   if (f.dead > 0 && !downClip) {
     const u = clamp(f.deadT / 0.55, 0, 1);
     r.root.rotation.x = -ease(u) * (Math.PI / 2);
@@ -237,6 +249,14 @@ export function pose(f, dt) {
   const g = groundAt(f.x, f.z);
   f.gy = f.gy === undefined ? g : f.gy + (g - f.gy) * Math.min(1, dt * 14);
   r.root.position.set(f.x, f.y + f.gy + (f.dead > 0 && !downClip ? 0.12 : 0), f.z);
+  if (rollA) {
+    // keep the pivot (ROLL_C up from the feet) where it is while the body turns over it
+    const s = Math.sin(rollA),
+      c = Math.cos(rollA);
+    r.root.position.x -= ROLL_C * s * Math.sin(f.yaw);
+    r.root.position.z -= ROLL_C * s * Math.cos(f.yaw);
+    r.root.position.y += ROLL_C * (1 - c);
+  }
   h.setShadow(Math.hypot(f.x - camera.position.x, f.z - camera.position.z) < 45);
   r.root.rotation.y = f.yaw;
   r.root.updateMatrixWorld();
@@ -246,6 +266,19 @@ export function pose(f, dt) {
     const k = f.hurt / 0.3;
     h.addWorldRot('Spine', _x, -0.35 * k);
     h.addWorldRot('Neck', _x, 0.3 * k);
+  }
+  if (f.dodge > 0) {
+    // tuck for the roll: back and neck curl forward, thighs come up to the chest (on top of the crouched jump pose), so
+    // the body is a ball that rolls over its own back instead of a stiff body cartwheeling through the street
+    const u = clamp(1 - f.dodge / 0.3, 0, 1),
+      k = clamp(Math.min(u, 1 - u) * 7, 0, 1);
+    h.addWorldRot('Spine', _x, 0.55 * k);
+    h.addWorldRot('Spine1', _x, 0.45 * k);
+    h.addWorldRot('Neck', _x, 0.5 * k);
+    h.addWorldRot('LeftUpLeg', _x, -0.9 * k);
+    h.addWorldRot('RightUpLeg', _x, -0.9 * k);
+    h.addWorldRot('LeftLeg', _x, 1.1 * k);
+    h.addWorldRot('RightLeg', _x, 1.1 * k);
   }
   if (f.atk && f.dead <= 0) strikeOverlay(h, f.atk.k, f.atk.t / f.atk.d.dur, _x);
   if (r.cape) {
