@@ -86,6 +86,47 @@ Civilians (`civilianLook`) never wear armour. Three in four wear one of their bo
 fabric textures; casual, work, elegant or sport) with real shoes and hair. The rest wear the original palette-coloured
 garments (T-shirt, long sleeves or jacket; trousers, shorts or skirt) with real hair.
 
+## Hero and Destroyer (faction player characters)
+
+Built from the owner's "Choose your side" key art (supplied in chat, December 2026; not saved in the repo). The
+image is described in `reference/concepts/README.md`. Both are built by `tools/characters/faction.py` inside the
+same headless Blender pipeline (`build_humans.py --only hero,destroyer`, Blender 5.3 as the `bpy` Python module in
+`.venv-blender`, about 12 s each).
+
+| Character | File | Body | Outfit |
+|---|---|---|---|
+| Hero (Team Save the World) | `hero.glb` (1.4 MB compressed) | Male, African ancestry, muscular; short twisted hair, jaw-and-chin stubble beard | Black tactical jacket with white front panel, blue piping, blue back yoke and upper sleeves, white cuffs; moulded white shoulder plates with blue edges; chest harness; gloves with blue wrist straps; belt with metal buckle and pouches; black cargo trousers with blue thigh pockets and straps; knee pads; blue/black high-tops with glowing soles; glowing globe insignia on the chest |
+| Destroyer (Team Destroy the World) | `destroyer.glb` (1.5 MB compressed) | Female, mixed ancestry, athletic; very high ponytail of black and red braids, metal earrings | Cropped black jacket with an open high collar, red shoulder plates and sleeve panels; black crop top with red bands (bare midriff); lower-face mask with a red ridge; gloves with red wrist straps; cargo trousers with red slash stripes; belt, hanging strap, thigh holster and pouch; black combat boots with red soles; red spiked skull insignia |
+
+How the outfit is made: every garment is a shell copied from the body surface and pushed out along the normals,
+so it inherits the body's skin weights and deforms with it. Panel colours are assigned per face *at rest* (before
+the push, `role_at_rest`) and the mesh is cut along planes at each panel border, so borders are straight seams.
+Hard parts (buckles, pouches, sole, pockets) are rigid meshes bound to one bone. All parts carry a `_role` vertex
+attribute (suit, armour, accent, trim, glow, metal, cloth, leather, hair, dark). The game colours them in one
+`MeshStandardMaterial` with per-role colour, roughness and metalness, plus procedural fabric normal detail. The
+insignia are 256 px PNGs drawn by `tools/characters/insignia.py` (`insignia_hero.png`, `insignia_destroyer.png`)
+and shown on the `Emblem` bone.
+
+Extra clips, baked only into these two GLBs (CMU, retargeted the same way as the others):
+
+| Clip | CMU take | Used for |
+|---|---|---|
+| `sprint` | 09_06 (fast run, looped) | blended in above 1.25× run speed |
+| `land` | 16_05, frames 181–277 | played after a fall of more than 0.35 s |
+| `turn_a`, `turn_b` | 69_16, 69_18 (turning in place, hips yaw removed) | standing turns faster than 0.9 rad/s |
+| `hit` | 77_09, frames 67–175 | flinch when hurt |
+| `down` | 90_16, frames 253–541 | incapacitation (held on the last frame) |
+| `getup` | 111_06, frames 649–1009 | rising after being down |
+| `draw` | 139_05, frames 61–421 | baked but unused: the game has no weapons |
+
+Selection: the new skin set `faction` (`FACTION_SET`) is the default; `fighterLook` gives Heroes the Hero and
+Villains the Destroyer. The skin record is networked, so other players see the correct character. Profiles saved
+before this change are moved to the faction set once (profile version 3). The older armour sets stay in the
+wardrobe. Bots keep the streetwear bodies.
+
+Eye fix (all characters): the MakeHuman helper eyes used body-atlas UVs, so every character had blank white eyes.
+The build now re-projects the eye UVs onto `brown_eye.png`.
+
 ## Real MakeHuman assets (CC0)
 
 `tools/characters/mhproxy.py` fits MakeHuman `.mhclo` proxies (clothes, shoes, hair, eyebrows, eyelashes) to every
@@ -109,3 +150,7 @@ and trademark edits are in DATA_SOURCES.md.
 * Every body is full resolution (≈19k vertices). There is no mesh LOD yet, only shadow LOD by distance.
 * The GLBs are uncompressed (≈37 MB in total, mostly textures; every civilian GLB carries 2–3 outfits, 2 pairs of
   shoes and 2–3 hairstyles).
+* Hero and Destroyer are procedural geometry built from the body surface, not hand-sculpted meshes: fabric folds,
+  stitching and wear exist only as normal detail. The Destroyer's slashes are straight oblique bands rather than flame
+  shapes. The skull insignia is simpler than the key art.
+* CMU has no true sprint or hit-reaction takes; the closest takes are used. `draw` is unused (no weapons in the game).

@@ -128,7 +128,7 @@ The script reads the files below as data only.
 |---|---|---|---|
 | `makehuman/base.obj`, `makehuman/targets/*.target`, `makehuman/eyes/brown_eye.png` | MakeHuman base mesh (19,158 verts), macro shape targets (gender, age, muscle, weight, African/Asian/Caucasian), eye texture | github.com/makehumancommunity/makehuman @ a8bc2d5 | CC0 1.0 (`makehuman/LICENSE-CC0.md`, from the repo's LICENSE.ASSETS.md) |
 | `makehuman/rig/rig.cmu_mb.json`, `makehuman/rig/weights.cmu_mb.json` | 31-bone skeleton (CMU/MotionBuilder names) and skin weights for the base mesh | github.com/makehumancommunity/mpfb2 @ 3dd4b20 | CC0 1.0 (`makehuman/rig/LICENSE-MPFB2-ASSETS-CC0.md`) |
-| `mocap/cmu/*.bvh` | CMU Graphics Lab Motion Capture Database, BVH conversion by B. Hahne (2010): 07_01, 08_01 walk; 09_01 run; 10_01 kick; 13_11, 16_01 jump; 13_17, 14_01 boxing; 40_10 idle | github.com/una-dinosauria/cmu-mocap @ 09a07f5 | "free for use in research and commercial projects worldwide" (CMU), no added restrictions by the converter (`mocap/cmu/READMEFIRST.txt`). Credit: "The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217." |
+| `mocap/cmu/*.bvh` | CMU Graphics Lab Motion Capture Database, BVH conversion by B. Hahne (2010): 07_01, 08_01 walk; 09_01 run; 10_01 kick; 13_11, 16_01 jump; 13_17, 14_01 boxing; 40_10 idle; for Hero/Destroyer only: 09_06 fast run (sprint), 16_05 jump landing, 69_16 and 69_18 turning in place, 77_09 hit reaction, 90_16 falling down, 111_06 getting up, 139_05 drawing a weapon | github.com/una-dinosauria/cmu-mocap @ 09a07f5 | "free for use in research and commercial projects worldwide" (CMU), no added restrictions by the converter (`mocap/cmu/READMEFIRST.txt`). Credit: "The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217." |
 
 | `makehuman/system/skins/*` | 8 skin materials and their diffuse textures (young/middle-aged/old; African, Asian, Caucasian), re-encoded to 1024 px JPEG | MakeHuman 1.1 system assets, download.tuxfamily.org/makehuman/assets/1.1/base/skins | CC0 1.0 (see note) |
 | `makehuman/system/hair/*` | 10 hair proxies (.mhclo/.obj/.mhmat) and diffuse textures (palette PNG with alpha, 1024 px): afro01, bob01, bob02, braid01, long01, ponytail01, short01–04 | same, `/hair` | CC0 1.0 |
@@ -186,3 +186,9 @@ The game's lighting now also uses the slice's two CC0 Poly Haven HDRIs (`public/
   asphalt_02, painted_metal_shutter).
 - **Server dependency:** `ws` 8.23.2 (MIT, github.com/websockets/ws), no dependencies of its own and no install
   scripts. Dev-only type packages: `@types/node`, `@types/ws` (MIT, DefinitelyTyped).
+
+## Hero and Destroyer insignia
+
+`public/assets/characters/insignia_hero.png` (globe) and `insignia_destroyer.png` (spiked skull) are original
+drawings made by `tools/characters/insignia.py` (Pillow, shapes drawn in code; continent outlines hand-approximated, not
+taken from map data). They follow the designs in the owner's key art and contain no third-party marks.

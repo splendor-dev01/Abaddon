@@ -1,0 +1,58 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Hero / Destroyer viewer (dev only)</title>
+<style>html,body{margin:0;height:100%;background:#1d2026;overflow:hidden}#info{position:fixed;left:8px;top:8px;color:#ddd;font:12px monospace;white-space:pre}</style>
+</head>
+<body><canvas id="view" style="display:none"></canvas><div id="info">loading…</div>
+<script type="module">
+// Dev check of the faction characters with the game's own material and rig (npm run dev, then
+// /tools/characters/faction.html?view=front&clip=idle&t=0.5). view: front, back, left, right, three, close
+import * as T from 'three';
+import { loadHumans } from '/src/characters/humans.ts';
+import { makeRig } from '/src/characters/rig.ts';
+import { defaultSkin, streetLook } from '/src/characters/skins.ts';
+import { Human } from '/src/characters/humans.ts';
+const q = new URLSearchParams(location.search);
+const who = (q.get('c') || 'h,v').split(',');
+const clip = q.get('clip') || 'idle';
+const t = parseFloat(q.get('t') || '0.5');
+const r = new T.WebGLRenderer({ antialias: true });
+r.setPixelRatio(devicePixelRatio); r.setSize(innerWidth, innerHeight);
+r.shadowMap.enabled = true; r.toneMapping = T.ACESFilmicToneMapping; r.toneMappingExposure = 1.1;
+document.body.appendChild(r.domElement);
+const scene = new T.Scene(); scene.background = new T.Color(q.get('bg') || '#2a2f38');
+const cam = new T.PerspectiveCamera(Number(q.get('fov') || 28), innerWidth / innerHeight, 0.05, 100);
+scene.add(new T.HemisphereLight(0xdfe8ff, 0x3a3430, 1.1));
+const sun = new T.DirectionalLight(0xfff2e0, 2.6); sun.position.set(2.5, 4, 3.5); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048); scene.add(sun);
+const rim = new T.DirectionalLight(0x9fc4ff, 1.4); rim.position.set(-3, 2.5, -3); scene.add(rim);
+const ground = new T.Mesh(new T.CircleGeometry(6, 48), new T.MeshStandardMaterial({ color: 0x4a4d52, roughness: 0.9 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+await loadHumans(null, q.get('street') ? ['street_male', 'street_female'] : ['hero', 'destroyer']);
+const rigs = who.map((s, i) => {
+  const rg = q.get('street') ? { root: new Human(streetLook(s === 'v')).root } : makeRig(defaultSkin(s), s);
+  if (!rg.human) rg.human = rg.root.userData.human || { setShadow() {}, actions: {}, mixer: { setTime() {} }, base: 'street' };
+  rg.root.position.x = (i - (who.length - 1) / 2) * 1.0;
+  scene.add(rg.root);
+  const h = rg.human;
+  h.setShadow(true);
+  const a = h.actions[clip];
+  if (a) { a.play(); h.mixer.setTime(t); }
+  return rg;
+});
+const views = { front: [0, 0, 1], back: [0, 0, -1], left: [1, 0, 0], right: [-1, 0, 0], three: [0.62, 0.12, 0.78] };
+const vname = q.get('view') || 'front';
+const close = q.get('zoom');
+const v = views[vname] || views.front;
+const d = Number(q.get('dist') || (close ? 1.6 : 4.6 * Math.max(1, who.length * 0.6)));
+const ty = Number(q.get('ty') || (close ? 1.45 : 0.95));
+cam.position.set(v[0] * d, ty + v[1] * d + Number(q.get('cy') || 0.05), v[2] * d);
+cam.lookAt(0, ty, 0);
+r.setAnimationLoop(() => r.render(scene, cam));
+await new Promise((res) => setTimeout(res, 1500));
+document.getElementById('info').textContent = rigs.map((rg) => rg.human.base + ' clips: ' + Object.keys(rg.human.actions).join(' ')).join('\n');
+window.__emb = rigs.map((rg) => { const v = new T.Vector3(); rg.emblem && rg.emblem.getWorldPosition(v); return [rg.human.base, !!rg.emblem && !!rg.emblem.parent, v.toArray().map((x) => +x.toFixed(3)), rg.emblem && rg.emblem.material.map && rg.emblem.material.map.image ? 'img' : 'noimg']; });
+window.__ready = true;
+</script>
+</body>
+</html>

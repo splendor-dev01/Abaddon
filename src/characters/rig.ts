@@ -4,6 +4,10 @@ import { TAU } from '../core/util';
 import { Human } from './humans';
 import { fighterLook } from './skins';
 export const embCache = {};
+// insignia placement on the Emblem bone (bone space, metres): x across the chest, y out of it, z along the bone
+export const EMB_X = { hero: 0.075, destroyer: -0.085 },
+  EMB_Y = { hero: 0.028, destroyer: 0.03 },
+  EMB_Z = { hero: 0.0, destroyer: -0.06 };
 export function emblemTex(id, color) {
   const key = id + color;
   if (embCache[key]) return embCache[key];
@@ -87,17 +91,41 @@ export function emblemTex(id, color) {
  * A combatant: a skinned MakeHuman body in its skin set (see humans.ts / skins.ts), with the emblem as a badge on
  * the chest. Replaces the prototype's box-and-sphere rig; pose.ts drives it from motion-capture clips.
  */
+/** The faction insignia (tools/characters/insignia.py): the Hero's globe, the Destroyer's spiked skull. */
+const insignia: Record<string, T.Texture> = {};
+function insigniaTex(name: string) {
+  if (!insignia[name]) {
+    const t = new T.TextureLoader().load(import.meta.env.BASE_URL + 'assets/characters/insignia_' + name + '.png');
+    t.colorSpace = T.SRGBColorSpace;
+    t.anisotropy = 4;
+    insignia[name] = t;
+  }
+  return insignia[name];
+}
 export function makeRig(sk, side = 'h') {
-  const human = new Human(fighterLook(sk, side));
+  const look = fighterLook(sk, side);
+  const human = new Human(look);
+  const fac = look.base === 'hero' ? 'hero' : look.base === 'destroyer' ? 'destroyer' : '';
+  // the Hero wears a glowing globe on the right of his chest (on the black, beside the white panel); the Destroyer a
+  // smaller skull patch on the left of her jacket
+  const size = fac === 'hero' ? 0.115 : fac === 'destroyer' ? 0.07 : 0.1;
   const em = new T.Mesh(
-    new T.PlaneGeometry(0.1, 0.1),
-    new T.MeshBasicMaterial({ map: emblemTex(sk.em, sk.gl), transparent: true, toneMapped: false, depthWrite: false }),
+    new T.PlaneGeometry(size, size),
+    new T.MeshBasicMaterial({
+      map: fac ? insigniaTex(fac) : emblemTex(sk.em, sk.gl),
+      transparent: true,
+      toneMapped: false,
+      depthWrite: false,
+      alphaTest: fac ? 0.05 : 0,
+    }),
   );
   const eb = human.bones.Emblem;
   if (eb && side !== 'p' && side !== 'g') {
     // the Emblem bone points out of the chest (its +Y); turn the plane to face along it, upright
     em.rotation.set(-Math.PI / 2, 0, Math.PI);
-    em.position.set(0, 0.012, 0);
+    if (fac === 'hero') em.position.set(EMB_X.hero, EMB_Y.hero, EMB_Z.hero);
+    else if (fac === 'destroyer') em.position.set(EMB_X.destroyer, EMB_Y.destroyer, EMB_Z.destroyer);
+    else em.position.set(0, 0.012, 0);
     eb.add(em);
   }
   return { root: human.root, human, emblem: em, lastAtk: null, cape: human.bones.Cape || null };

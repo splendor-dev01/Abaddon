@@ -8,6 +8,7 @@ import { S, cam, player } from '../core/state';
 import { camera, scene } from '../core/renderer';
 import { HERO_BASE, VILL_BASE } from '../data/nyc';
 import { groundAt } from '../world/district';
+import { FACTION_SET } from '../characters/skins';
 import { FIGHTERS, botSkin, mkFighter, removeFighter, attachRig } from '../combat/fighters';
 import { ACODE, CW_HOOK, KFROM, hostile, startAttack } from '../combat/attacks';
 import { BOT_HOOK } from '../combat/ai';
@@ -296,7 +297,9 @@ function syncFighters(v: View, dt: number) {
       if (p.id === me || !p.online) continue;
       let f = byCw.get(p.id);
       if (!f) {
-        f = mkFighter({ type: 'remote', side: p.side, name: p.name, skin: botSkin(p.side), x: p.x, z: p.z, hp: p.max });
+        // other players wear their faction's character (Hero or Destroyer); server bots keep streetwear
+        const skin = p.bot ? botSkin(p.side) : { ...botSkin(p.side), sk: FACTION_SET };
+        f = mkFighter({ type: 'remote', side: p.side, name: p.name, skin, x: p.x, z: p.z, hp: p.max });
         f.cw = p.id;
         f.cwRemote = true;
         f.max = p.max;

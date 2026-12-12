@@ -12,6 +12,7 @@ import {
   VILL_P,
   cleanSkin,
   STREET_SET,
+  FACTION_SET,
   HAIR_STYLES,
   defaultSkin,
 } from '../characters/skins';
@@ -137,7 +138,7 @@ $('sideV').addEventListener('click', () => {
 });
 export function saveProfile() {
   try {
-    localStorage.setItem('faultline.nyc.v1', JSON.stringify({ side: S.side, name: S.name, skin: { ...S.skin, v: 2 } }));
+    localStorage.setItem('faultline.nyc.v1', JSON.stringify({ side: S.side, name: S.name, skin: { ...S.skin, v: 3 } }));
   } catch (e) {}
 }
 export function loadProfile() {
@@ -149,7 +150,9 @@ export function loadProfile() {
       S.skin = cleanSkin(o.skin, o.side);
       // profiles saved before the realistic Streetwear set existed (2026-12-11) move to it once; the armour sets
       // stay available in the wardrobe
-      if (!o.skin || o.skin.v !== 2) S.skin.sk = STREET_SET;
+      // profiles saved before the Hero and Destroyer existed (2026-12-12) move to them once; every other set stays
+      // available in the wardrobe
+      if (!o.skin || o.skin.v !== 3) S.skin.sk = FACTION_SET;
       S.skinSet = true;
     }
   } catch (e) {}

@@ -138,7 +138,7 @@ def outfit_material():
 
 # ---------------------------------------------------------------- shells
 def shell(ctx, name, vpred, offset, role_fn, rim=None, rim_role=None, decimate=0.45, rim_out=0.0, relax=10, subdiv=0,
-          cuts=(), lift=(2.2, 1.5)):
+          cuts=(), lift=(2.2, 1.5), smooth=0, role_at_rest=False):
     """Copy the body faces whose vertices all satisfy vpred(i), push them out by offset (m, or fn(co)), give each
     face a role (role_fn(center, normal)) at full resolution, split at role borders so panel lines stay crisp,
     decimate, and close the border with an inward rim. The body vertices it fully covers are recorded so the game
@@ -173,8 +173,14 @@ def shell(ctx, name, vpred, offset, role_fn, rim=None, rim_role=None, decimate=0
                     moves[v] = v.co * 0.4 + (nb[0].co + nb[1].co) * 0.3
         for v, c in moves.items():
             v.co = c
+    for _ in range(smooth):  # fabric that spans the body (does not follow its surface detail): relax the interior
+        bmesh.ops.smooth_vert(bm, verts=[v for v in bm.verts if not v.is_boundary], factor=0.5,
+                              use_axis_x=True, use_axis_y=True, use_axis_z=True)
     bm.normal_update()
     # the relaxed border cuts chords under the skin: lift the outer two rings further so the body cannot poke out
+    # role_at_rest: classify faces where they lie on the body (before the push), so panel borders follow the cut planes
+    bm.faces.index_update()
+    rest = [(f.calc_center_median().copy(), f.normal.copy()) for f in bm.faces] if role_at_rest else None
     ring1 = {v for v in bm.verts if v.is_boundary}
     ring2 = {e.other_vert(v) for v in ring1 for e in v.link_edges} - ring1
     for v in bm.verts:
@@ -184,7 +190,7 @@ def shell(ctx, name, vpred, offset, role_fn, rim=None, rim_role=None, decimate=0
     bm.normal_update()
     rl = _role_layer(bm)
     for f in bm.faces:
-        f[rl] = role_fn(f.calc_center_median(), f.normal)
+        f[rl] = role_fn(*rest[f.index]) if rest else role_fn(f.calc_center_median(), f.normal)
     edges = [e for e in bm.edges if len(e.link_faces) == 2 and e.link_faces[0][rl] != e.link_faces[1][rl]]
     if edges:
         bmesh.ops.split_edges(bm, edges=edges)
@@ -1215,7 +1221,7 @@ def street_backpack(ctx, name):
     return rigid(ctx, name, build, lambda co: [('Spine1', 0.8), ('Spine', 0.2)])
 
 
-def street_hair_male(ctx, name):
+def street_hair_male(ctx, name, height=0.04):
     """Short twists on top, faded sides: a shell over the scalp whose thickness follows the hairstyle."""
     hc, hr = ctx.hc, ctx.hr
     zt = ctx.eye_z + 0.02
@@ -1238,12 +1244,12 @@ def street_hair_male(ctx, name):
         if co.y < ctx.face_y + 0.1:  # front: the hair grows from the hairline, it does not overhang the forehead
             fade = min(fade, _sstep(ctx.eye_z + 0.07, ctx.eye_z + 0.1, co.z))
         coil = _vnoise(co, 0.0075) * 0.7 + _vnoise(co, 0.016) * 0.3
-        return 0.002 + 0.04 * fade * (0.45 + 0.55 * coil ** 1.5)
+        return 0.002 + height * fade * (0.45 + 0.55 * coil ** 1.5)
 
     return shell(ctx, name, pred, off, lambda c, n: HAIR, decimate=0.8, rim=0.0, relax=4, subdiv=1, lift=(1.0, 1.0))
 
 
-def street_hair_female(ctx, name):
+def street_hair_female(ctx, name, strand=None, tie_role=None, braid_r=0.0058, earring=ARMOR):
     """Braids pulled back into a high ponytail: cornrowed scalp, hair tie, braids down the back; hoop earrings."""
     hc, hr = ctx.hc, ctx.hr
     zt = ctx.eye_z + 0.015
@@ -1281,7 +1287,7 @@ def street_hair_female(ctx, name):
 
     def build(bm, rl):
         # hair tie
-        add_prim(bm, rl, 'cyl', trs(tie + Vector((0, 0.012, 0.004)), (0.026, 0.026, 0.022), (math.radians(-60), 0, 0)), ACCENT, u=14)
+        add_prim(bm, rl, 'cyl', trs(tie + Vector((0, 0.012, 0.004)), (0.026, 0.026, 0.022), (math.radians(-60), 0, 0)), ACCENT if tie_role is None else tie_role, u=14)
         for k in range(N):
             phi = 2 * math.pi * k / N
             sx, sz = math.cos(phi), math.sin(phi)
@@ -1309,14 +1315,14 @@ def street_hair_female(ctx, name):
                 a = d.orthogonal().normalized()
                 b = d.cross(a)
                 taper = 1.0 - 0.45 * (j / (len(path) - 1)) ** 3
-                r = 0.0058 * taper * (0.82 + 0.18 * abs(math.sin(length / 0.013 * math.pi)))
+                r = braid_r * taper * (0.82 + 0.18 * abs(math.sin(length / 0.013 * math.pi)))
                 rings.append([bm.verts.new(p + (a * math.cos(2 * math.pi * i / seg) + b * math.sin(2 * math.pi * i / seg)) * r) for i in range(seg)])
             for r0, r1 in zip(rings, rings[1:]):
                 for i in range(seg):
                     f = bm.faces.new((r0[i], r0[(i + 1) % seg], r1[(i + 1) % seg], r1[i]))
-                    f[rl] = HAIR
+                    f[rl] = strand(k) if strand else HAIR
             f = bm.faces.new(list(reversed(rings[-1])))
-            f[rl] = HAIR
+            f[rl] = strand(k) if strand else HAIR
         # hoop earrings at the ear lobes
         for s in (1, -1):
             ear = _verts(ctx, ['head'], lambda c: (c.x - hc.x) * s > hr.x * 0.78 and ctx.eye_z - 0.075 < c.z < ctx.eye_z + 0.02)
@@ -1335,7 +1341,7 @@ def street_hair_female(ctx, name):
                 r0, r1 = ring[i], ring[(i + 1) % 20]
                 for j in range(6):
                     f = bm.faces.new((r0[j], r1[j], r1[(j + 1) % 6], r0[(j + 1) % 6]))
-                    f[rl] = ARMOR
+                    f[rl] = earring
 
     def wf(co):
         nz = ctx.neck.z

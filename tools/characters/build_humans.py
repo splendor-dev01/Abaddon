@@ -15,7 +15,7 @@ Run:  python -I tools/characters/build_humans.py [--only name,...]
 """
 import bpy, json, math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # our own outfits.py (python -I drops it)
-import outfits, mhproxy
+import outfits, mhproxy, faction
 from mathutils import Vector, Quaternion, Matrix
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
@@ -35,6 +35,9 @@ CHARACTERS = {
     'street_male':   dict(gender=1.0, age=0.45, muscle=0.62, weight=0.42, ethnic=(0.9, 0.03, 0.07)),
     'street_female': dict(gender=0.0, age=0.44, muscle=0.52, weight=0.36, ethnic=(0.9, 0.03, 0.07)),
     # civilians: ordinary bodies of different ages and builds
+    # faction characters (Hero, Team Save the World; Destroyer, Team Destroy the World), after the "Choose your side" art
+    'hero':          dict(gender=1.0, age=0.46, muscle=0.82, weight=0.5, ethnic=(0.92, 0.02, 0.06)),
+    'destroyer':     dict(gender=0.0, age=0.44, muscle=0.72, weight=0.36, ethnic=(0.55, 0.05, 0.40)),
     'civ_male_a':    dict(gender=1.0, age=0.55, muscle=0.50, weight=0.55, ethnic=(0.8, 0.1, 0.1)),
     'civ_male_b':    dict(gender=1.0, age=0.80, muscle=0.40, weight=0.75, ethnic=(0.1, 0.1, 0.8)),
     'civ_male_c':    dict(gender=0.9, age=0.42, muscle=0.45, weight=0.35, ethnic=(0.1, 0.8, 0.1)),
@@ -54,6 +57,19 @@ CLIPS = {
     'jump':   ('16_01.bvh', None, None, True, False),
     'guard':  ('14_01.bvh', None, None, True, True),   # boxing stance, cycle found automatically
 }
+# Extra clips for the faction characters only (hero, destroyer): (file, start, end, in_place, loop). CMU has no true
+# sprint and no hit reactions; the closest takes are used (fastest run; a flinch from a flying object).
+FACTION_CLIPS = {
+    'sprint': ('09_06.bvh', None, None, True, True),   # fastest of the CMU run trials, cycle found automatically
+    'land':   ('16_05.bvh', 181, 277, True, False),    # forward jump: from the top of the flight to standing again
+    'turn_a': ('69_16.bvh', 2, 146, True, False),      # turn in place (hips yaw removed: the game turns the body)
+    'turn_b': ('69_18.bvh', 133, 253, True, False),    # turn in place, the other way
+    'hit':    ('77_09.bvh', 67, 175, True, False),     # flinch away from a flying object
+    'down':   ('90_16.bvh', 253, 541, True, False),    # fall on the face, ending lying down
+    'getup':  ('111_06.bvh', 649, 1009, True, False),  # get up from the floor
+    'draw':   ('139_05.bvh', 61, 421, True, False),    # pull a gun (weapon handling; no weapon exists in the game yet)
+}
+FACTION = ('hero', 'destroyer')
 # MakeHuman system assets per character (assets-src/makehuman/system, vendored by vendor_mh_system.py).
 # skin: skin material; hair/suits/shoes: alternatives a civilian may wear; brows/lashes are always worn.
 MALE_FACE = dict(brows='eyebrow001', lashes='eyelashes01')
@@ -64,6 +80,8 @@ ASSETS = {
     # clothes: outfits.build_street_outfits; hair: the sculpted street_hair, or real (textured strand-card) MakeHuman hair
     'street_male':   dict(skin='young_african_male', hair=['short02', 'afro01', 'short04'], **MALE_FACE),
     'street_female': dict(skin='young_african_female', hair=['braid01', 'ponytail01', 'long01'], **FEMALE_FACE),
+    'hero':          dict(skin='young_african_male', hair=[], **MALE_FACE),
+    'destroyer':     dict(skin='young_african_female', hair=[], **FEMALE_FACE),
     'civ_male_a':    dict(skin='young_african_male', hair=['afro01', 'short04'], suits=['male_casualsuit01', 'male_casualsuit03', 'male_worksuit01'],
                           shoes=['shoes01', 'shoes02'], **MALE_FACE),
     'civ_male_b':    dict(skin='old_caucasian_male', hair=['short04', 'short02'], suits=['male_elegantsuit01', 'male_casualsuit02', 'male_casualsuit04'],
@@ -199,6 +217,23 @@ def build_human(name, c, V, VT, F, rig, weights, skin_tex=None):
         for t in ts:
             uv.data[li].uv = VT[t] if t >= 0 else (0, 0)
             li += 1
+    # Eyes: MakeHuman's eye helpers carry UVs in the body atlas, not in the eye texture's layout, which made them
+    # sample plain white (no iris). Project each eyeball onto the texture instead: an azimuthal projection about the
+    # eye's forward axis, centred on the texture's first eyeball (iris facing forward, 90 degrees = eyeball radius).
+    EYE_C, EYE_R = (0.703, 0.712), 0.25
+    for side in ('helper-l-eye', 'helper-r-eye'):
+        ev = {i for vs, _, g in faces if g == side for i in vs}
+        cen = sum((world[i] for i in ev), Vector()) / max(1, len(ev))
+        li = 0
+        for vs, ts, g in faces:
+            if g == side:
+                for k, vi in enumerate(vs):
+                    d = (world[vi] - cen).normalized()
+                    th = math.acos(max(-1.0, min(1.0, -d.y)))
+                    h = math.hypot(d.x, d.z) or 1.0
+                    k_ = th / (math.pi / 2) * EYE_R
+                    uv.data[li + k].uv = (EYE_C[0] + d.x / h * k_, EYE_C[1] + d.z / h * k_)
+            li += len(vs)
     mat_skin = bpy.data.materials.new('Skin')
     mat_skin.diffuse_color = (0.78, 0.57, 0.45, 1)
     mat_eye = bpy.data.materials.new('Eye')
@@ -368,6 +403,22 @@ def face_forward(src, samples):
     return [({n: c @ q for n, q in rots.items()}, c @ hips) for rots, hips in samples]
 
 
+def unturn(src, samples):
+    """Remove the hips' turning from a turn-in-place clip, frame by frame: the body keeps facing forward while the feet
+    step round it. The game turns the character itself, so planted feet then stay planted."""
+    rest = world_rest_rot(src, src.data.bones['Hips'])
+
+    def yaw(rots):
+        f = (rots['Hips'] @ rest.inverted()) @ Vector((0, -1, 0))
+        return math.atan2(f.x, -f.y)
+    y0, h0 = yaw(samples[0][0]), samples[0][1]
+    out = []
+    for rots, hips in samples:
+        c = Quaternion((0, 0, 1), -(yaw(rots) - y0))
+        out.append(({n: c @ q for n, q in rots.items()}, h0 + c @ (hips - h0)))
+    return out
+
+
 def _mirror_name(n):
     for a, b in (('Left', 'Right'), ('LHip', 'RHip'), ('LThumb', 'RThumb')):
         if n.startswith(a):
@@ -496,7 +547,9 @@ def main():
     bpy.context.scene.render.fps = OUT_FPS
     clip_samples = {}
     clip_travel = {}
-    for cname, (fname, a, b, in_place, loop) in CLIPS.items():
+    want_faction = only is None or bool(only & set(FACTION))
+    all_clips = dict(CLIPS, **(FACTION_CLIPS if want_faction else {}))
+    for cname, (fname, a, b, in_place, loop) in all_clips.items():
         src = import_bvh(os.path.join(SRC, 'mocap', 'cmu', fname))
         fr = src.animation_data.action.frame_range
         start, end = (a or fr[0] + 1), (b or fr[1])  # frame 1 is the T-pose
@@ -506,6 +559,11 @@ def main():
         if cname == 'guard':
             lo, hi = find_loop(s, int(OUT_FPS * 1.0), int(OUT_FPS * 2.0))
             s = s[lo:hi]
+        elif cname == 'sprint':
+            lo, hi = find_loop(s, int(OUT_FPS * 0.55), int(OUT_FPS * 0.9))
+            s = s[lo:hi]
+        elif cname.startswith('turn_'):
+            s = unturn(src, s)
         elif cname in ('walk', 'run'):
             lo, hi = find_loop(s, int(OUT_FPS * (0.9 if cname == 'walk' else 0.55)), int(OUT_FPS * (1.4 if cname == 'walk' else 0.9)))
             s = s[lo:hi]
@@ -550,7 +608,9 @@ def main():
         ctx = outfits.Ctx(arm, body)
         outfits.add_extra_bones(arm, ctx)
         outfits.tag_body_regions(ctx)
-        if name.startswith('player'):
+        if name in FACTION:
+            extra = faction.build_faction_outfits(ctx, name)
+        elif name.startswith('player'):
             extra = outfits.build_player_outfits(ctx)
         elif name.startswith('street'):
             extra = outfits.build_street_outfits(ctx, c['gender'] < 0.5)
@@ -563,9 +623,12 @@ def main():
         cover_bits = outfits.tag_body_cover(ctx, extra)
         dst_hip_h = (arm.matrix_world @ arm.data.bones['Hips'].head_local).z
         for cname, (sname, s, in_place, src_hip_h) in clip_samples.items():
+            if cname in FACTION_CLIPS and name not in FACTION:
+                continue
             retarget(bpy.data.objects[sname], arm, s, cname, in_place, dst_hip_h / src_hip_h)
         arm['abaddon'] = json.dumps({'hipHeight': round(dst_hip_h, 4), 'cover': cover_bits, 'texAvg': tex_avg,
-                                     'clipSpeed': {k: round(v * dst_hip_h, 3) for k, v in clip_travel.items()}})
+                                     'clipSpeed': {k: round(v * dst_hip_h, 3) for k, v in clip_travel.items()
+                                                   if name in FACTION or k not in FACTION_CLIPS}})
         arm.animation_data.action = None  # rest pose stays the bind pose; the exporter samples each action
         # export only this character
         for o in bpy.context.scene.objects:

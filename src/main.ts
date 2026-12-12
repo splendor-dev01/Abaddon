@@ -59,7 +59,7 @@ import { FIGHTERS, mkFighter } from './combat/fighters';
 import { keys } from './combat/player';
 import { separate, updFighter } from './combat/simulate';
 import { LEGACY_LIGHT, camera, renderer, scene } from './core/renderer';
-import { S, player, setPlayer } from './core/state';
+import { S, cam, player, setPlayer } from './core/state';
 import { $, HERO, VILL, clamp, fail, lerp, nextFrame } from './core/util';
 import { resize } from './core/viewport';
 import { PEDS, initPeds, updPeds } from './crowds/peds';
@@ -416,6 +416,7 @@ window.__fl = {
   applyQuality,
   gScene,
   gCam,
+  cam,
 };
 boot().catch((e) => {
   console.error(e);

@@ -128,6 +128,11 @@ export function strikeOverlay(h, k: string, u: number, side: T.Vector3) {
 }
 const _x = new T.Vector3(),
   _q = new T.Quaternion();
+/** Play a one-shot reaction clip for `dur` seconds (it then fades out in pose()). Attacks take precedence. */
+function react(h, r, n: string, dur: number) {
+  h.playOnce(n, dur);
+  r.react = { n, t: dur };
+}
 export function pose(f, dt) {
   const r = f.rig,
     h = r.human;
@@ -139,13 +144,27 @@ export function pose(f, dt) {
   const sp = f.speed,
     air = f.y > 0.05 && f.dead <= 0,
     combat = f.combat > 0 && !f.atk && sp < 3;
+  const A = h.actions,
+    downClip = A.down && f.dead > 0;
+  // turning on the spot: how fast the body is turning (rad/s)
+  let dyaw = r.lastYaw === undefined ? 0 : f.yaw - r.lastYaw;
+  dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw)) / Math.max(dt, 1e-3);
+  r.lastYaw = f.yaw;
+  r.turnV = (r.turnV || 0) + (dyaw - (r.turnV || 0)) * Math.min(1, dt * 10);
   // ---- locomotion
   const w: Record<string, number> = {};
   const idleClip = combat ? 'guard' : 'idle';
   if (air || f.dodge > 0) {
     // held pose below
-  } else if (sp < 0.25) w[idleClip] = 1;
-  else if (sp < walkV) {
+  } else if (downClip) {
+    // held pose below
+  } else if (sp < 0.25) {
+    // turning in place: step round (the faction characters have motion-captured turn steps)
+    const tv = Math.abs(r.turnV);
+    const k = A.turn_a && !combat ? clamp((tv - 0.9) / 1.5, 0, 1) : 0;
+    w[idleClip] = 1 - k;
+    if (k > 0) w[r.turnV > 0 ? 'turn_a' : 'turn_b'] = k;
+  } else if (sp < walkV) {
     const k = clamp((sp - 0.25) / (walkV * 0.6), 0, 1);
     w[idleClip] = 1 - k;
     w.walk = k;
@@ -153,8 +172,47 @@ export function pose(f, dt) {
     const k = clamp((sp - walkV * 1.15) / (runV - walkV * 1.15), 0, 1);
     w.walk = 1 - k;
     w.run = k;
+    // sprinting: the faster run take, leaning further forward, above running speed
+    if (A.sprint && sp > runV * 1.25) {
+      const s = clamp((sp - runV * 1.25) / (runV * 0.6), 0, 1);
+      w.run = k * (1 - s);
+      w.sprint = s;
+    }
   }
-  h.blend(w, { walk: clamp(sp / walkV, 0.6, 1.8), run: clamp(sp / runV, 0.8, 2.3) });
+  const sprintV = cs.sprint || runV * 1.1;
+  h.blend(w, {
+    walk: clamp(sp / walkV, 0.6, 1.8),
+    run: clamp(sp / runV, 0.8, 2.3),
+    sprint: clamp(sp / sprintV, 0.8, 2.0),
+    turn_a: clamp(Math.abs(r.turnV) / 1.6, 0.7, 1.8),
+    turn_b: clamp(Math.abs(r.turnV) / 1.6, 0.7, 1.8),
+  });
+  // ---- reactions (faction characters): landing after a real fall, a flinch on every new hit, getting up after a
+  // knock-down. Each runs once and then fades back to the locomotion.
+  if (!air && r.wasAir && r.airT > 0.35 && A.land && !f.atk && f.dead <= 0) react(h, r, 'land', 0.5);
+  if (f.hurt > 0 && !(r.lastHurt > 0) && A.hit && !f.atk && f.dead <= 0) react(h, r, 'hit', 0.42);
+  if (f.dead <= 0 && r.wasDown && A.getup && Math.hypot(f.x - r.downX, f.z - r.downZ) < 3) react(h, r, 'getup', 1.6);
+  if (!air) r.airT = 0;
+  else r.airT = (r.airT || 0) + dt;
+  r.wasAir = air;
+  r.lastHurt = f.hurt;
+  if (r.react) {
+    r.react.t -= dt;
+    if (r.react.t <= 0 || f.atk) {
+      if (A[r.react.n]) A[r.react.n].fadeOut(0.18);
+      r.react = null;
+    }
+  }
+  // ---- knocked down: the motion-captured fall on the face, then lying still
+  if (downClip) {
+    if (!r.wasDown) {
+      r.downX = f.x;
+      r.downZ = f.z;
+    }
+    const d = A.down.getClip().duration;
+    h.hold('down', Math.min(f.deadT * 1.25, d - 0.02));
+  } else if (r.wasDown) h.release('down');
+  r.wasDown = !!downClip;
   // ---- attacks: one clip per attack, stretched to the attack's game duration
   if (f.atk && f.atk !== r.lastAtk && f.dead <= 0) {
     r.lastAtk = f.atk;
@@ -171,14 +229,14 @@ export function pose(f, dt) {
   r.root.rotation.x = 0;
   r.root.rotation.z = 0;
   if (f.dodge > 0) r.root.rotation.x = (1 - f.dodge / 0.3) * TAU * (f.dodgeDir || 1);
-  if (f.dead > 0) {
+  if (f.dead > 0 && !downClip) {
     const u = clamp(f.deadT / 0.55, 0, 1);
     r.root.rotation.x = -ease(u) * (Math.PI / 2);
   }
   // kerb height in the street-level district, eased so stepping up a curb is not a 16 cm pop
   const g = groundAt(f.x, f.z);
   f.gy = f.gy === undefined ? g : f.gy + (g - f.gy) * Math.min(1, dt * 14);
-  r.root.position.set(f.x, f.y + f.gy + (f.dead > 0 ? 0.12 : 0), f.z);
+  r.root.position.set(f.x, f.y + f.gy + (f.dead > 0 && !downClip ? 0.12 : 0), f.z);
   h.setShadow(Math.hypot(f.x - camera.position.x, f.z - camera.position.z) < 45);
   r.root.rotation.y = f.yaw;
   r.root.updateMatrixWorld();

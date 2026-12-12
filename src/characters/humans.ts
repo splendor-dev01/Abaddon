@@ -48,7 +48,11 @@ export const SETS = [
   { id: 'celestial', n: 'Celestial', hg: 5 },
   // realistic people in streetwear, as in street.html (street_male / street_female bases): the default since 2026-12-11
   { id: 'street', n: 'Streetwear', hg: 0 },
+  // the faction characters (tools/characters/faction.py): the Hero for Team Save the World, the Destroyer for Team
+  // Destroy the World. The player's side picks the character; the default for players since 2026-12-12
+  { id: 'faction', n: 'Hero / Destroyer', hg: 0 },
 ];
+export const FACTION_BASES = ['hero', 'destroyer'];
 export const HEADGEAR_PIECES = ['hg_bare', 'hg_helmet', 'hg_mask', 'hg_horns', 'hg_hood', 'hg_halo'];
 export const CAPE_PIECES = [null, 'cape_short', 'cape_long'];
 
@@ -127,7 +131,7 @@ async function meshoptDecoder() {
 export async function loadHumans(onProgress?: (k: number) => void, only?: string[]) {
   // the character files are quantized and meshopt-compressed (tools/characters/compress.sh)
   const loader = new GLTFLoader().setMeshoptDecoder(await meshoptDecoder());
-  const names = only || [...PLAYER_BASES, ...STREET_BASES, ...CIV_BASES];
+  const names = only || [...FACTION_BASES, ...PLAYER_BASES, ...STREET_BASES, ...CIV_BASES];
   let done = 0;
   await Promise.all(
     names.map(async (n) => {
@@ -566,7 +570,7 @@ export class Human {
   cur: Record<string, number> = {};
   /** Set the weight of looping clips (the rest fade to 0). */
   blend(weights: Record<string, number>, rates: Record<string, number> = {}) {
-    for (const n of ['idle', 'walk', 'run', 'guard']) {
+    for (const n of LOOPS) {
       const a = this.actions[n];
       if (!a) continue;
       const w = weights[n] || 0;
@@ -617,6 +621,8 @@ export class Human {
     b.quaternion.premultiply(_q);
   }
 }
+// looping clips mixed by blend(); sprint and the turn steps exist on the faction characters only
+const LOOPS = ['idle', 'walk', 'run', 'guard', 'sprint', 'turn_a', 'turn_b'];
 const _c = new T.Color();
 const _pq = new T.Quaternion(),
   _q = new T.Quaternion(),

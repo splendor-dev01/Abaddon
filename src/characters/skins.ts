@@ -40,6 +40,8 @@ const HAIR_PIECES = [
 ];
 /** Index of the Streetwear set (realistic people, as in street.html): the default look of every fighter. */
 export const STREET_SET = SETS.findIndex((s) => s.id === 'street');
+/** Index of the faction set: the Hero (side h) or the Destroyer (side v), the default look of players. */
+export const FACTION_SET = SETS.findIndex((s) => s.id === 'faction');
 export function defaultSkin(side) {
   const p = (side === 'h' ? HERO_P : VILL_P)[0];
   return {
@@ -51,7 +53,7 @@ export function defaultSkin(side) {
     cp: 1,
     bd: 1,
     em: side === 'h' ? 0 : 2,
-    sk: STREET_SET,
+    sk: FACTION_SET,
     gd: 0,
     hr: 0,
   };
@@ -70,7 +72,7 @@ export function cleanSkin(s, side) {
   o.sk = typeof s.sk === 'number' ? clamp(s.sk | 0, 0, SETS.length - 1) : d.sk;
   o.gd = clamp(s.gd | 0, 0, 1);
   o.hr = clamp(s.hr | 0, 0, HAIR_STYLES[0].length - 1);
-  if (s.v === 2) o.v = 2;
+  if (s.v === 2 || s.v === 3) o.v = s.v;
   return o;
 }
 
@@ -90,6 +92,7 @@ export function fighterLook(sk, side): Look {
   if (side === 'p' || side === 'g') return uniformLook(sk, side);
   const set = SETS[sk.sk] || SETS[0];
   if (set.id === 'street') return streetFighterLook(sk, side);
+  if (set.id === 'faction') return side === 'v' ? destroyerLook() : heroLook();
   const base = sk.gd === 1 ? 'player_female' : 'player_male';
   // bare heads wear real (MakeHuman) hair; the original sculpted hair piece hg_bare stays in the model as a fallback
   const realHair = sk.hg === 0 ? mhPieces(base, 'mh_hair_')[0] : null;
@@ -147,6 +150,64 @@ function streetFighterLook(sk, side): Look {
     [1.07, 1.02, 1.08],
   ][sk.bd] as [number, number, number];
   return L;
+}
+
+/**
+ * The Hero (Team Save the World), after the "Choose your side" key art: black hooded tactical jacket with blue panels
+ * and a white front panel, white-and-blue shoulder plates, white rolled cuffs, black gloves with blue plates, black
+ * cargo trousers with blue pockets, knee pads, blue high-tops with glowing soles. Built by tools/characters/faction.py;
+ * roles as described there (CLOTH is the metal hardware).
+ */
+export function heroLook(): Look {
+  return {
+    base: 'hero',
+    pieces: ['hero_outfit', 'hero_hair', 'hero_beard', 'mh_brows', 'mh_lashes'],
+    colors: {
+      SKIN: '#5b3a29',
+      SUIT: '#121318', // jacket
+      ARMOR: '#1d5fe6', // blue panels, shoulder plate rims, pockets, sneaker uppers
+      ACCENT: '#3d8bff', // piping, hood lining
+      TRIM: '#e8ebf0', // white front panel, cuffs, shoulder plates
+      GLOW: '#59b8ff', // soles, shoulder strip
+      CLOTH: '#a3a9b2', // buckles, zip, snaps
+      CLOTH2: '#141519', // cargo trousers
+      LEATHER: '#0f1013', // gloves, belt, harness
+      HAIR: '#0b0908',
+      DARK: '#08090b',
+    },
+    rm: { SUIT: [0.72, 0], ARMOR: [0.45, 0.05], ACCENT: [0.5, 0], TRIM: [0.55, 0], CLOTH: [0.3, 0.9], CLOTH2: [0.84, 0], LEATHER: [0.45, 0.05], HAIR: [0.62, 0], DARK: [0.8, 0] },
+    rawSkin: true,
+    regions: { torso: 1, pelvis: 7, upperarm: 1, forearm: 4, hand: 8, thigh: 7, shin: 7, foot: 2 },
+  };
+}
+
+/**
+ * The Destroyer (Team Destroy the World), after the key art: black cropped jacket with a high collar, red shoulder
+ * plates and sleeves, black crop top, lower-face mask, black cargo trousers with red slash stripes, belts and a hanging
+ * strap, black gloves with red backs, combat boots with red soles, braids in a very high ponytail with red strands.
+ */
+export function destroyerLook(): Look {
+  return {
+    base: 'destroyer',
+    pieces: ['destroyer_outfit', 'destroyer_mask', 'destroyer_hair', 'mh_brows', 'mh_lashes'],
+    colors: {
+      SKIN: '#7a4a33',
+      SUIT: '#0f0f12', // jacket, crop top, mask
+      ARMOR: '#c0161d', // red shoulder plates and sleeves
+      ACCENT: '#e3242b', // red stripes, edges, soles, red braids
+      TRIM: '#5a0d10',
+      GLOW: '#ff2a2a',
+      CLOTH: '#8d9299', // buckles, rings, studs
+      CLOTH2: '#111114', // cargo trousers
+      LEATHER: '#0c0c0e', // gloves, belts, boots
+      HAIR: '#0a0807',
+      DARK: '#070708',
+    },
+    rm: { SUIT: [0.6, 0], ARMOR: [0.42, 0.05], ACCENT: [0.55, 0], TRIM: [0.6, 0], CLOTH: [0.3, 0.9], CLOTH2: [0.84, 0], LEATHER: [0.4, 0.05], HAIR: [0.6, 0], DARK: [0.8, 0] },
+    rawSkin: true,
+    // the midriff stays skin: the crop top and the cropped jacket end under the ribs
+    regions: { pelvis: 7, upperarm: 2, forearm: 2, hand: 8, thigh: 7, shin: 7, foot: 8 },
+  };
 }
 
 /** City War NPCs in uniform: police (navy, light-blue shirt, gold trim) and prison guards (charcoal and khaki). */
