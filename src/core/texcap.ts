@@ -12,6 +12,33 @@ const done = new WeakSet<T.Texture>();
 const OFF = /[?&]texcap=off/.test(location.search);
 const KEYS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'bumpMap', 'alphaMap', 'specularMap'];
 
+// After upload the page no longer needs a photo's pixels: they are on the graphics chip. A phone keeps every decoded
+// image otherwise (about 130 MB in the city). The image is swapped for a shared 1 x 1 canvas, so an unexpected
+// re-upload draws a flat colour instead of failing. Only photos and the canvases made here are released; canvases
+// the game draws itself (name tags, signs) keep theirs.
+let ONE: HTMLCanvasElement | null = null;
+const mine = new WeakSet<object>();
+function releaseAfterUpload(t: T.Texture) {
+  const im: any = t.image;
+  const photo =
+    (typeof ImageBitmap !== 'undefined' && im instanceof ImageBitmap) ||
+    (typeof HTMLImageElement !== 'undefined' && im instanceof HTMLImageElement) ||
+    mine.has(im);
+  if (!photo || t.onUpdate) return;
+  t.onUpdate = () => {
+    t.onUpdate = null as any;
+    const cur: any = t.image;
+    if (cur !== im) return; // replaced meanwhile
+    if (!ONE) {
+      ONE = document.createElement('canvas');
+      ONE.width = ONE.height = 1;
+    }
+    if (typeof cur.close === 'function') cur.close();
+    else if (mine.has(cur)) cur.width = cur.height = 1;
+    t.image = ONE;
+  };
+}
+
 function shrink(t: T.Texture) {
   done.add(t);
   if ((t as any).isDataTexture || (t as any).isCompressedTexture || (t as any).isVideoTexture) return;
@@ -19,7 +46,8 @@ function shrink(t: T.Texture) {
   if (!im) return;
   const w = im.naturalWidth || im.width,
     h = im.naturalHeight || im.height;
-  if (!w || !h || w * h <= CAP) return;
+  if (typeof HTMLImageElement !== 'undefined' && im instanceof HTMLImageElement && !im.complete) return void done.delete(t);
+  if (!w || !h || w * h <= CAP) return void releaseAfterUpload(t);
   // an image still loading: try again on the next pass
   if (typeof HTMLImageElement !== 'undefined' && im instanceof HTMLImageElement && !im.complete) return void done.delete(t);
   const s = Math.sqrt(CAP / (w * h));
@@ -33,7 +61,9 @@ function shrink(t: T.Texture) {
   // already on the GPU at full size: release that copy, so the smaller one replaces it (otherwise the old storage stays)
   t.dispose();
   t.image = c;
+  mine.add(c);
   t.needsUpdate = true;
+  releaseAfterUpload(t);
 }
 const on = () => isTouch && !OFF;
 /** Shrink one texture now, before its first upload (loaders call this as soon as the image is there). */

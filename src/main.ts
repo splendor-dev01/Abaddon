@@ -78,6 +78,7 @@ import { newRound, updHud } from './ui/hud';
 import { enterCity, loadProfile, refreshMenu } from './ui/menu';
 import { drawMini } from './ui/minimap';
 import { capTextures } from './core/texcap';
+import { geoFreeInfo, sweepGeometry } from './core/geofree';
 import { applyQuality, updLocation, updStats } from './ui/settings';
 import { GOV, SHADOW, govern, shadowFrame } from './core/governor';
 import { buildBillboards, updBillboards } from './world/billboards';
@@ -219,6 +220,7 @@ async function boot() {
     camera.position.set(TS.x, 30, TS.z - 60);
     camera.lookAt(TS.x, 0, TS.z);
     capTextures(scene, 1e12); // phones: shrink what has loaded before the first upload (core/texcap.ts)
+    sweepGeometry(scene); // what the warm-up draws gives up its page-memory copy (core/geofree.ts)
     const ms = await warmShaders(scene, camera, () => renderCity(S.time), [[gScene, gCam]]);
     console.info('Shaders compiled in ' + Math.round(ms) + ' ms (' + renderer.info.programs!.length + ' programs)');
   }
@@ -251,7 +253,8 @@ let last = performance.now(),
 // the phone heats up, and the system then slows the GPU down: smooth for a few minutes, then lag. Frames are skipped
 // on a 60 Hz schedule (two of every three at 90 Hz, every other one at 120 Hz).
 const FRAME_MS = 1000 / 60;
-let nextFrame60 = 0;
+let nextFrame60 = 0,
+  geoT = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   if (isTouch) {
@@ -264,6 +267,11 @@ function frame(now) {
   last = now;
   update(dt);
   capTextures(scene, now);
+  // static meshes give up their page-memory copy after their next draw (core/geofree.ts)
+  if (now - geoT > 3000) {
+    geoT = now;
+    sweepGeometry(scene);
+  }
   render();
 }
 function render() {
@@ -445,6 +453,7 @@ window.__fl = {
   cam,
   GUN_IN,
   crowdInfo,
+  geoFreeInfo,
 };
 boot().catch((e) => {
   console.error(e);

@@ -49,3 +49,24 @@ weapons, loadout) while recording memory and page errors. No page errors were re
 - On a much slower connection than 10 Mbit/s the loading screen takes longer: about 12 MB must arrive before the city
   can be shown.
 - Peak memory on a real phone also depends on its screen resolution (canvas and post-processing buffers grow with it).
+
+## Round 2: freeing copies the page no longer needs (phone emulation, Pixel 7 landscape, SwiftShader)
+
+A heap snapshot in the city showed 87 MB of objects and 156 MB of raw buffers. Most of the buffers were vertex arrays
+that three.js keeps in page memory after uploading them to the graphics chip, and the decoded texture images were also kept.
+
+- `src/core/geofree.ts`: once a large static mesh has been drawn, its vertex arrays are replaced with empty ones (the
+  pattern three.js documents for `BufferAttribute.onUpload`). Skinned characters, per-frame buffers and the shared shape
+  templates are left alone. Applies on phones and desktop; `?geofree=off` turns it off.
+- `src/core/texcap.ts` (phones): after a photo texture is uploaded, its image is closed and replaced with a shared
+  1 x 1 canvas. Canvases the game draws itself keep their images.
+
+| Measured in the city (same walk: wardrobe, settings, world, firing, loadout, 30 s play) | before | after |
+|---|---|---|
+| JS heap (used) | 250–300 MB | 137–211 MB |
+| Vertex arrays held by the page | 127 MB | 22–26 MB |
+| Decoded texture images held by the page | 130 MB | 40 MB |
+| Page errors during the walk | 0 | 0 |
+
+These are emulator figures, not a real phone. A real phone may still run out of memory if many other tabs are open; after a crash,
+the game reopens in the lighter mode (round 1).
