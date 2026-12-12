@@ -246,11 +246,17 @@ body.vil .go2{background:var(--vill)}
   .abaddon-hud .quest-sub{display:none}
   .abaddon-hud .hud-bl{top:122px!important;bottom:auto!important;transform:scale(.62);transform-origin:top left}
   .abaddon-hud .hud-br{top:122px!important;bottom:auto!important;right:auto!important;left:226px;transform:scale(.72);transform-origin:top left}
-  .cw-city{top:178px!important;transform:scale(.7);transform-origin:top left}
+  /* the objective and score lines repeat the Objective card and the city card, and ran under the weapon slots */
+  #objective,#roundInfo{display:none}
+  /* Map and Settings: tap the minimap to enlarge it; Settings is top right. The city card takes their place, clear
+     of the joystick */
+  .abaddon-hud .hud-br{display:none!important}
+  .cw-city{top:calc(44px + env(safe-area-inset-top))!important;left:226px!important;transform:scale(.62);transform-origin:top left;pointer-events:none}
+  .cw-city small{display:none}
   .cw-people{top:166px;right:12px;transform:scale(.8);transform-origin:top right}
   #mini:not(.big){width:96px!important;height:96px!important}
   #mini.big{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(86vh,86vw)!important;height:min(86vh,86vw)!important;z-index:60}
-  .loc{font-size:11px;max-width:160px}
+  .loc{font-size:11px;max-width:106px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .mm .btns{margin-top:4px}
   .mm .sbtn{padding:4px 7px;font-size:11px}
   #joyZone{width:40%;height:52%}
@@ -326,7 +332,7 @@ body.vil #ghArmor span i{background:#ff7a7a}
 @media (max-width:900px){.lgrid{grid-template-columns:repeat(2,1fr)}}
 /* phones: the weapon HUD sits top right under the status panels, clear of the thumb buttons */
 @media (pointer:coarse){
-#gunHud{bottom:auto;top:calc(36px + env(safe-area-inset-top));right:calc(114px + env(safe-area-inset-right));gap:2px}
+#gunHud{bottom:auto;top:calc(36px + env(safe-area-inset-top));right:calc(126px + env(safe-area-inset-right));gap:2px}
 #gunHud #ghName{display:none}
 #ghAmmo b{font-size:20px}#ghAmmo span{font-size:11px}
 #ghSlots button,#ghLoad{padding:3px 7px;font-size:10px}

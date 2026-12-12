@@ -103,7 +103,7 @@ function wireHud() {
   inp?.addEventListener('keyup', (e) => e.stopPropagation());
   el('ahMap')?.addEventListener('click', () => el('mini').classList.toggle('big'));
   // a tap on the big map closes it again (on a phone it covers the screen)
-  el('mini')?.addEventListener('click', () => el('mini').classList.remove('big'));
+  el('mini')?.addEventListener('click', () => el('mini').classList.toggle('big'));
   el('cwOnline')?.addEventListener('click', () => (el('cwRoster').hidden = !el('cwRoster').hidden));
 }
 let hudWired = false;
