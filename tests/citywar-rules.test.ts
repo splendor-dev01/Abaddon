@@ -327,7 +327,7 @@ section('street crowd: self-reported blows and attack sync');
   G.cmd('a', { t: 'join', name: 'A', side: 'v' });
   G.cmd('b', { t: 'join', name: 'B', side: 'h' });
   const hp0 = G.s.players.a.hp;
-  ok(G.cmd('a', { t: 'hurt', dmg: 50 }).ok && G.s.players.a.hp === hp0 - 10, 'a passer-by blow is capped at 10');
+  ok(G.cmd('a', { t: 'hurt', dmg: 50 }).ok && hp0 - G.s.players.a.hp <= 10 && hp0 - G.s.players.a.hp >= 4, 'a passer-by blow is capped at 10 (armour can take part of it)');
   ok(!G.cmd('a', { t: 'hurt', dmg: 5 }).ok, 'a second blow within 0.5 s is refused');
   G.tick(G.s.now + 0.6);
   ok(!G.cmd('a', { t: 'hurt', dmg: -5 }).ok && !G.cmd('a', { t: 'hurt', dmg: NaN as any }).ok, 'bad damage refused');
@@ -401,6 +401,165 @@ section('body choice: each player picks a male or female figure, and everyone se
   ok(K.s.players.a.gd === 0, 'joining again can change it');
   const v = K.view('c').players;
   ok(v.a.gd === 0 && !('gd' in v.b), 'other players receive the choice, and nothing when none was made');
+}
+
+section('weapons: loadouts, ammunition, reloads and the fire rate are the authority\'s');
+{
+  const A = mk(31);
+  A.cmd('h', { t: 'join', name: 'H', side: 'h' });
+  A.cmd('v', { t: 'join', name: 'V', side: 'v' });
+  const h = A.s.players.h, v = A.s.players.v;
+  const kh = A.kit(h);
+  ok(kh.w[2] === 'rifle' && kh.sel === 2 && kh.ammo.rifle.m === 30 && kh.ammo.rifle.r === 120, 'a Hero starts with the standard rifle in hand, full magazine and reserve');
+  ok(Object.keys(kh.worn).length === 4 && kh.worn.vest_l === 140, 'and their standard armour, new');
+  // stand them 20 m apart, facing each other, far from everything
+  h.x = 0; h.z = 0; v.x = 0; v.z = 20; h.ry = 0; v.ry = Math.PI;
+  run(A, 1);
+  let shots = 0;
+  for (let i = 0; i < 12; i++) if (A.cmd('h', { t: 'shoot', to: 'v', ry: 0 }).ok) shots++;
+  ok(shots <= 3, `a burst of 12 shot commands in one moment: only ${shots} fired (fire rate)`);
+  ok(A.kit(h).ammo.rifle.m === 30 - shots, 'each fired shot took exactly one round');
+  // empty the magazine at the real rate
+  let fired = shots;
+  for (let i = 0; i < 400 && A.kit(h).ammo.rifle.m > 0; i++) {
+    if (A.cmd('h', { t: 'shoot', to: 'v', ry: 0 }).ok) fired++;
+    if (v.st !== 'ACTIVE') { v.st = 'ACTIVE'; v.hp = v.max; }
+    A.tick(A.s.now + 0.05);
+  }
+  ok(fired === 30 && A.kit(h).ammo.rifle.m === 0, 'thirty rounds in a magazine, no more');
+  ok(!A.cmd('h', { t: 'shoot', to: 'v', ry: 0 }).ok, 'an empty gun does not fire');
+  ok(A.cmd('h', { t: 'reload' }).ok, 'reload starts');
+  run(A, 1);
+  ok(!A.cmd('h', { t: 'shoot', to: 'v', ry: 0 }).ok, 'no shooting halfway through a reload');
+  run(A, 1.5);
+  ok(A.kit(h).ammo.rifle.m === 30 && A.kit(h).ammo.rifle.r === 90, 'after 2.35 s the magazine is full and the reserve 30 less');
+  // equipping takes the draw time
+  ok(A.cmd('h', { t: 'equip', s: 1 }).ok && !A.cmd('h', { t: 'shoot', to: 'v', ry: 0 }).ok, 'switching to the pistol: it cannot fire until drawn');
+  run(A, 0.4);
+  ok(A.cmd('h', { t: 'shoot', to: 'v', ry: 0 }).ok && A.kit(h).ammo.pistol.m === 14, 'then it fires from its own magazine');
+  ok(!A.cmd('h', { t: 'equip', s: 7 }).ok, 'a slot that does not exist is refused');
+}
+section('weapons: each one handles differently, and the authority rolls every hit');
+{
+  // average damage of one shot at a distance, unarmoured target, standing, over many trials
+  const avg = (w: string, d: number, aim = false, n = 300) => {
+    const A = mk(77);
+    A.cmd('a', { t: 'join', name: 'A', side: 'h' });
+    A.cmd('b', { t: 'join', name: 'B', side: 'v' });
+    const a = A.s.players.a, b = A.s.players.b;
+    const k = A.kit(a);
+    k.lo = { w: ['knife', 'pistol', w === 'pistol' ? 'rifle' : w], a: [] };
+    A.issue(a);
+    A.kit(b).worn = {};
+    k.sel = w === 'pistol' ? 1 : 2;
+    a.x = 0; a.z = 0; b.x = 0; b.z = d;
+    let tot = 0;
+    for (let i = 0; i < n; i++) {
+      b.st = 'ACTIVE'; b.hp = 1e6; b.max = 1e6;
+      k.ready = 0; k.bud = 5; k.ammo[k.w[k.sel]].m = 5; k.rel = 0;
+      const r = A.cmd('a', { t: 'shoot', to: 'b', ry: 0, aim });
+      tot += (r.a && r.a.dmg) || 0;
+    }
+    return tot / n;
+  };
+  const sg4 = avg('shotgun', 4), sg22 = avg('shotgun', 22), sg30 = avg('shotgun', 30);
+  const r4 = avg('rifle', 4), r80 = avg('rifle', 80);
+  const sn150 = avg('sniper', 150, true), snHip150 = avg('sniper', 150, false);
+  const smg8 = avg('smg', 8), smg35 = avg('smg', 35);
+  console.log(`    avg damage per shot: shotgun 4 m ${sg4.toFixed(0)}, 22 m ${sg22.toFixed(1)}, 30 m ${sg30}; rifle 4 m ${r4.toFixed(0)}, 80 m ${r80.toFixed(1)}; sniper aimed 150 m ${sn150.toFixed(0)}, hip ${snHip150.toFixed(1)}; smg 8 m ${smg8.toFixed(1)}, 35 m ${smg35.toFixed(1)}`);
+  ok(sg4 > r4 * 3, 'a shotgun blast up close does several times a rifle bullet');
+  ok(sg22 < sg4 / 6, 'but at 22 m it has spread and lost its punch');
+  ok(sg30 === 0, 'and past its range it does nothing');
+  ok(r80 > 3, 'a rifle still reaches 80 m');
+  ok(sn150 > 40 && sn150 > snHip150 * 4, 'an aimed marksman shot lands hard at 150 m; from the hip it rarely hits');
+  ok(smg8 > smg35 * 2, 'the SMG is a close-range weapon');
+}
+section('weapons: the client cannot invent hits');
+{
+  const A = mk(5);
+  A.cmd('a', { t: 'join', name: 'A', side: 'h' });
+  A.cmd('b', { t: 'join', name: 'B', side: 'h' });
+  A.cmd('c', { t: 'join', name: 'C', side: 'v' });
+  const a = A.s.players.a, c = A.s.players.c;
+  a.x = 0; a.z = 0; c.x = 0; c.z = 10;
+  run(A, 1);
+  const r1 = A.cmd('a', { t: 'shoot', to: 'b', ry: 0 });
+  ok(r1.ok && r1.a.hits === 0, 'a teammate as the target: the round is spent, nobody is hurt');
+  run(A, 0.3);
+  const hp = c.hp;
+  const r2 = A.cmd('a', { t: 'shoot', to: 'c', ry: Math.PI });
+  ok(r2.ok && r2.a.hits === 0 && c.hp === hp, 'facing away from the target: no hit');
+  run(A, 0.3);
+  c.z = 400;
+  const r3 = A.cmd('a', { t: 'shoot', to: 'c', ry: 0 });
+  ok(r3.a.hits === 0 && c.hp === hp, 'beyond the weapon\'s range: no hit');
+  ok(!A.cmd('a', { t: 'shoot', to: 'c', ry: 0, dmg: 9999 } as any).a?.dmg, 'a damage number from the client is ignored');
+}
+section('armour: it takes its share, wears out, and never makes anyone invincible');
+{
+  const A = mk(9);
+  A.cmd('a', { t: 'join', name: 'A', side: 'h' });
+  A.cmd('b', { t: 'join', name: 'B', side: 'v' });
+  const b = A.s.players.b;
+  const kb = A.kit(b);
+  kb.worn = { vest_h: 240 };
+  b.hp = b.max = 1e6;
+  const got = A.damage(b, 40, 'a', 'torso');
+  ok(Math.abs(got - 16) < 0.01 && Math.abs(kb.worn.vest_h - 216) < 0.01, 'a plate carrier stops 60% of a torso hit and loses that much durability');
+  ok(A.damage(b, 40, 'a', 'head') === 40, 'it does nothing for a head hit');
+  kb.worn = { vest_h: 240, suit: 160 };
+  ok(Math.abs(A.damage(b, 100, 'a', 'torso') - 30) < 0.01, 'stacked pieces never stop more than 70%');
+  kb.worn = { vest_l: 10 };
+  const g1 = A.damage(b, 100, 'a', 'torso');
+  ok(Math.abs(g1 - 90) < 0.01 && kb.worn.vest_l === 0, 'a nearly worn-out vest stops only what it has left, then breaks');
+  ok(A.damage(b, 100, 'a', 'torso') === 100, 'a broken vest stops nothing');
+  ok(A.s.events.some((e) => e.k === 'armor' && e.to === 'b'), 'the wearer is told it is worn through');
+}
+section('loadouts: changed at armories or just after entering, never mid-fight');
+{
+  const A = mk(12);
+  A.cmd('a', { t: 'join', name: 'A', side: 'v' });
+  const a = A.s.players.a;
+  ok(A.cmd('a', { t: 'loadout', w: ['bat', 'pistol', 'sniper'], a: ['helmet_h', 'vest_h', 'legs', 'boots'] }).ok, 'just entered: a new loadout is accepted');
+  const k = A.kit(a);
+  ok(k.w[2] === 'sniper' && k.ammo.sniper.m === 5 && k.worn.helmet_h === 120, 'and issued: sniper with ammunition, new armour');
+  const bad = A.cmd('a', { t: 'loadout', w: ['sniper', 'rifle', 'knife'], a: ['vest_l', 'vest_h', 'nope'] });
+  ok(bad.ok && k.w[0] === 'knife' && k.w[1] === 'pistol' && k.w[2] === 'smg' && Object.keys(k.worn).join() === 'vest_l', 'weapons in the wrong slots fall back to standard issue; one piece per armour slot; unknown pieces are dropped');
+  run(A, 31);
+  a.x = 0; a.z = 0;
+  ok(!A.cmd('a', { t: 'loadout', w: ['bat', 'pistol', 'rifle'], a: [] }).ok, 'later, away from an armory: refused');
+  a.x = BASES.v.x + 5; a.z = BASES.v.z;
+  ok(A.cmd('a', { t: 'loadout', w: ['bat', 'pistol', 'rifle'], a: [] }).ok, 'at their own base: accepted');
+  a.lastHurt = A.s.now;
+  ok(!A.cmd('a', { t: 'loadout', w: ['bat', 'pistol', 'smg'], a: [] }).ok, 'but not while under fire');
+}
+section('melee weapons and pickups');
+{
+  const A = mk(14);
+  A.cmd('a', { t: 'join', name: 'A', side: 'h' });
+  A.cmd('b', { t: 'join', name: 'B', side: 'v' });
+  A.cmd('c', { t: 'join', name: 'C', side: 'v' });
+  const a = A.s.players.a, b = A.s.players.b, c = A.s.players.c;
+  a.x = 0; a.z = 0; b.x = 0; b.z = 1.5; c.x = 3; c.z = 0;
+  A.kit(b).worn = {};
+  run(A, 1);
+  A.cmd('a', { t: 'equip', s: 0 });
+  run(A, 0.5);
+  const hp = b.hp;
+  ok(A.cmd('a', { t: 'hit', to: 'b', dmg: 45, k: 'p1', ry: 0 }).ok && hp - b.hp === 34, 'a riot baton hits for its own 34, whatever the client claims');
+  ok(!A.cmd('a', { t: 'hit', to: 'b', dmg: 45, k: 'p1', ry: 0 }).ok, 'and not again before its swing recovers');
+  // b goes down: drops the SMG and a box of rounds
+  A.damage(b, 1e4, 'a', 'torso');
+  const items = Object.values(A.s.items || {});
+  const gun = items.find((i) => i.k === 'w' && i.w === 'smg');
+  ok(b.st === 'DOWNED' && !!gun && items.some((i) => i.k === 'ammo'), 'someone who goes down drops their primary weapon and a box of rounds');
+  ok(A.kit(b).w[2] === '', 'and no longer has it');
+  ok(!A.cmd('c', { t: 'pickup', id: gun!.id }).ok, 'too far away to pick it up');
+  c.x = gun!.x + 1; c.z = gun!.z;
+  const smgM = gun!.m;
+  ok(A.cmd('a', { t: 'pickup', id: gun!.id }).ok && A.kit(a).w[2] === 'smg' && A.kit(a).ammo.smg.m === smgM, 'a Hero picks it up, with what was left in it');
+  ok(Object.values(A.s.items!).some((i) => i.k === 'w' && i.w === 'rifle'), 'and their own rifle goes on the street in its place');
+  ok(A.cmd('a', { t: 'drop' }).ok && A.kit(a).sel === -1, 'dropping the gun in hand leaves fists');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

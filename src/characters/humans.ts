@@ -119,7 +119,7 @@ const BASES: Record<string, Base> = {};
 let envTex: T.Texture = null;
 
 /** The fast WebAssembly decoder when this browser can run it, else the JavaScript one. */
-async function meshoptDecoder() {
+export async function meshoptDecoder() {
   if (MeshoptDecoder.supported) {
     try {
       await MeshoptDecoder.ready;

@@ -127,6 +127,16 @@ wardrobe. Bots keep the streetwear bodies.
 Eye fix (all characters): the MakeHuman helper eyes used body-atlas UVs, so every character had blank white eyes.
 The build now re-projects the eye UVs onto `brown_eye.png`.
 
+## Armour (F1)
+
+`tools/characters/armor.py` adds eight armour pieces to every playable body (hero, hero_f, destroyer, destroyer_m,
+street_male, street_female) as hidden parts that the game shows when worn (`ARMORS` in `src/conflict/arms.ts`, the
+authority's `ar` list): patrol helmet, ballistic helmet, soft body armour, plate carrier, armoured tactical suit
+(sleeves cut across the arm, accent band), hard-knuckle gloves, knee and thigh guards (front plates), combat boots.
+Vests have modelled shoulder straps that follow the body's top line and end on the carrier. Female bodies get their
+own vest cut (`vest(..., female=True)`: more offset, higher top edge, less front flattening). A helmet hides the hair.
+Build all six with `build_humans.py` as above; the pieces add about 0.15-0.25 MB to each compressed file.
+
 ## Real MakeHuman assets (CC0)
 
 `tools/characters/mhproxy.py` fits MakeHuman `.mhclo` proxies (clothes, shoes, hair, eyebrows, eyelashes) to every

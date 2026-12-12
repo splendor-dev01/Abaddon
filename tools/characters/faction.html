@@ -10,7 +10,7 @@
 import * as T from 'three';
 import { loadHumans } from '/src/characters/humans.ts';
 import { makeRig } from '/src/characters/rig.ts';
-import { defaultSkin, streetLook } from '/src/characters/skins.ts';
+import { defaultSkin, streetLook, fighterLook } from '/src/characters/skins.ts';
 import { Human } from '/src/characters/humans.ts';
 const q = new URLSearchParams(location.search);
 const who = (q.get('c') || 'h,v').split(',');
@@ -35,6 +35,14 @@ const rigs = who.map((s, i) => {
   rg.root.position.x = (i - (who.length - 1) / 2) * 1.0;
   scene.add(rg.root);
   const h = rg.human;
+  // ?armor=ar_helmet_h,ar_vest_h,... : show armour pieces (hair hidden under a helmet)
+  if (q.get('armor') && h.setLook) {
+    const sk = q.get('alt') ? { ...defaultSkin(s), gd: s === 'v' ? 0 : 1 } : defaultSkin(s);
+    const look = fighterLook(sk, s);
+    const ar = q.get('armor').split(',');
+    look.pieces = look.pieces.filter((p) => !(ar.some((a) => a.includes('helmet')) && /hair/.test(p))).concat(ar);
+    h.setLook(look);
+  }
   h.setShadow(true);
   const a = h.actions[clip];
   if (a) { a.play(); h.mixer.setTime(t); }

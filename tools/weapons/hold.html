@@ -1,0 +1,71 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Weapon holding (dev only)</title>
+<style>html,body{margin:0;height:100%;background:#1d2026;overflow:hidden}#info{position:fixed;left:8px;top:8px;color:#ddd;font:12px monospace;white-space:pre}</style>
+</head>
+<body><canvas id="view" style="display:none"></canvas><div id="info">loading…</div>
+<script type="module">
+// Dev check of how the characters hold each weapon (src/combat/guns.ts), with the game's rig and IK:
+// /tools/weapons/hold.html?w=rifle&c=h&up=1&clip=idle&view=three&rel=0.5 (rel: show a reload at that fraction)
+import * as T from 'three';
+import { loadHumans } from '/src/characters/humans.ts';
+import { makeRig } from '/src/characters/rig.ts';
+import { defaultSkin } from '/src/characters/skins.ts';
+import { scene } from '/src/core/renderer.ts';
+import { loadWeapons, holdWeapon, poseGun, gunState, gunFired, updGunFx, restoreGunPose } from '/src/combat/guns.ts';
+const q = new URLSearchParams(location.search);
+const r = new T.WebGLRenderer({ antialias: true });
+r.setPixelRatio(1); r.setSize(innerWidth, innerHeight);
+r.shadowMap.enabled = true; r.toneMapping = T.ACESFilmicToneMapping; r.toneMappingExposure = 1.1;
+document.body.appendChild(r.domElement);
+scene.background = new T.Color('#2a2f38');
+const cam = new T.PerspectiveCamera(Number(q.get('fov') || 28), innerWidth / innerHeight, 0.05, 100);
+scene.add(new T.HemisphereLight(0xdfe8ff, 0x3a3430, 1.1));
+const sun = new T.DirectionalLight(0xfff2e0, 2.6); sun.position.set(2.5, 4, 3.5); scene.add(sun);
+const ground = new T.Mesh(new T.CircleGeometry(6, 48), new T.MeshStandardMaterial({ color: 0x4a4d52, roughness: 0.9 }));
+ground.rotation.x = -Math.PI / 2; scene.add(ground);
+const side = q.get('c') || 'h';
+await loadHumans(null, side === 'v' ? ['destroyer'] : ['hero']);
+await loadWeapons();
+const rig = makeRig(defaultSkin(side), side);
+scene.add(rig.root);
+const f = { rig, x: 0, y: 0, z: 0, yaw: 0, speed: 0, atk: null, dodge: 0, hurt: 0, dead: 0 };
+holdWeapon(f, q.get('w') || 'rifle');
+const g = gunState(f);
+g.aimDir.set(0, 0, 1);
+const h = rig.human;
+const clip = h.actions[q.get('clip') || 'idle'];
+if (clip) clip.play();
+const t = Number(q.get('t') || 0.5);
+const up = Number(q.get('up') || 1);
+const rel = q.get('rel');
+const views = { front: [0, 0, 1], back: [0, 0, -1], left: [1, 0, 0], right: [-1, 0, 0], three: [0.62, 0.12, 0.78], tr: [-0.62, 0.12, 0.78], top: [0.2, 1, 0.3], game: [-0.45, 0.3, -0.85] };
+const v = views[q.get('view') || 'three'];
+const d = Number(q.get('dist') || 2.2);
+const ty = Number(q.get('ty') || 1.3);
+cam.position.set(v[0] * d, ty + v[1] * d, v[2] * d);
+cam.lookAt(0, ty, 0);
+// settle the stance (up blends in over time)
+const axes = (b) => { const qq = new T.Quaternion(); h.bones[b].getWorldQuaternion(qq); return ['x', 'y', 'z'].map((k, i) => k + '=' + new T.Vector3(...[0, 0, 0].map((_, j) => (j === i ? 1 : 0))).applyQuaternion(qq).toArray().map((x) => x.toFixed(2)).join(',')).join(' '); };
+h.mixer.setTime(t); rig.root.updateMatrixWorld(true);
+window.__axes = 'R ' + axes('RightHand') + '\nL ' + axes('LeftHand') + '\nRidx ' + (h.bones.RightHandIndex1 ? h.bones.RightHandIndex1.getWorldPosition(new T.Vector3()).toArray().map((x) => x.toFixed(2)).join(',') : '-') + ' Rhand ' + h.bones.RightHand.getWorldPosition(new T.Vector3()).toArray().map((x) => x.toFixed(2)).join(',') + ' bones ' + Object.keys(h.bones).filter((k) => /Right(Hand|Finger|Thumb)/.test(k)).join(' ');
+for (let i = 0; i < (q.get('noik') ? 0 : 90); i++) {
+  restoreGunPose(f);
+  h.mixer.setTime(t);
+  rig.root.updateMatrixWorld(true);
+  if (rel && i === 60) { g.rel = { t: 0, dur: 2, shells: 4 }; }
+  if (g.rel && i >= 60) g.rel.t = Number(rel) * g.rel.dur - (89 - i) / 60;
+  poseGun(f, 1 / 60, up > 0.5);
+}
+if (q.get('fire')) { gunFired(f, null, false); updGunFx(0.01); }
+r.render(scene, cam);
+const held = g.held.root; const dir = new T.Vector3(0, 0, -1).applyQuaternion(held.quaternion);
+const hp = new T.Vector3(); h.bones.RightHand.getWorldPosition(hp); const sp = new T.Vector3(); h.bones.RightArm.getWorldPosition(sp);
+const lp = new T.Vector3(); h.bones.LeftHand.getWorldPosition(lp); const fp = new T.Vector3(); g.held.fore.getWorldPosition(fp);
+const fmt = (v) => v.toArray().map((x) => x.toFixed(2)).join(',');
+document.getElementById('info').textContent = (q.get('w') || 'rifle') + ' up=' + up + (rel ? ' reload ' + rel : '') + '\nbarrel ' + fmt(dir) + ' at ' + fmt(held.position) + '\nhandR ' + fmt(hp) + ' shoulderR ' + fmt(sp) + '\nhandL ' + fmt(lp) + ' fore ' + fmt(fp) + ' ik ' + g.ik.toFixed(2) + ' up ' + g.up.toFixed(2);
+window.__info = document.getElementById('info').textContent;
+window.__ready = true;
+</script>
+</body>
+</html>

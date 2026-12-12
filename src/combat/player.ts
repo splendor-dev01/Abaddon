@@ -5,6 +5,7 @@ import { turn } from './ai';
 import { hostile, startAttack } from './attacks';
 import { FIGHTERS } from './fighters';
 import { PEDS } from '../crowds/peds';
+import { MOVE_MUL } from './gunInput';
 /* player */
 export const keys: Record<string, boolean> = {};
 export const joy = { x: 0, y: 0 };
@@ -27,7 +28,8 @@ export function playerInput(f, dt) {
     wz = -cy * nf - sy * nr;
   }
   const sprint = keys.ShiftLeft || keys.ShiftRight || (isTouch && mag > 0.85);
-  let sp = mag * (sprint ? 8.8 : 5.2);
+  // carried weight and the weapon in hand (gunplay.ts sets MOVE_MUL; 1 without City War)
+  let sp = mag * (sprint ? 8.8 : 5.2) * MOVE_MUL.v;
   if (f.atk) sp *= 0.3;
   if (f.hurt > 0) sp *= 0.25;
   if (f.dodge > 0) {

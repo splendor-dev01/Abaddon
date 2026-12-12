@@ -70,3 +70,11 @@ Approval = passes `asset-qa.md` at gameplay framing.
 | Set | Role | Source | State |
 |---|---|---|---|
 | 12 scene frames (combat, weapons, destruction, world) | source-of-truth art references for combat/action systems | AI-generated original reference art (see `assets/visual-references/README.md` provenance); identity locked to `reference/concepts/` | 9 generated 2026-12-11 (1376×768, QC-passed); `npc-intelligence`, `melee-combat`, `large-scale-city-battle` pending next generation slot |
+
+## H. Weapons and armour (F1)
+
+| Asset | Role | Source | State |
+|---|---|---|---|
+| 7 weapons: P-9 pistol, K-7 SMG, R-16 rifle, S-12 shotgun, L-50 marksman rifle, KX-7 knife, riot baton (+ casings, 12-gauge shell) | held, dropped and fired by every character | original, procedural Blender (`tools/weapons/build_weapons.py`), PBR materials, compressed `public/assets/weapons/weapons.glb` (13,174 tris, 195 KB). Fictional models, no real-world brand marks | ✅ first version |
+| 8 armour pieces: patrol and ballistic helmets, soft vest, plate carrier, armoured suit, gloves, knee and thigh guards, combat boots | worn on hero, hero_f, destroyer, destroyer_m, street_male, street_female | original, fitted and skinned per body in Blender (`tools/characters/armor.py`) | ✅ first version |
+| Muzzle flash, tracer, casings | weapon effects | canvas-drawn flash sprite, additive streak, casing meshes from weapons.glb | ✅ |

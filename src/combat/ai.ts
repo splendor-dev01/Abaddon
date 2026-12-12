@@ -9,6 +9,8 @@ import { FIGHTERS, NAMES_A, NAMES_B, botSkin, mkFighter, removeFighter } from '.
 export const BOT_HOOK = {
   goal: null as null | ((f) => null | { x: number; z: number; engage: number; stand?: boolean }),
   prison: null as null | ((f, dt: number) => void),
+  /** City War: a bot with a gun fights at range (true: it handled this frame) */
+  gun: null as null | ((f, g, d: number, dt: number) => boolean),
   /** City War on a server: only real players fight, so no bots are spawned. */
   off: false,
 };
@@ -94,6 +96,7 @@ export function botAI(f, dt) {
     tz = g.z;
     const d = Math.hypot(g.x - f.x, g.z - f.z);
     f.combat = 3;
+    if (BOT_HOOK.gun && BOT_HOOK.gun(f, g, d, dt)) return;
     if (d > 14) spd = 6.6;
     else if (d > 2.3) spd = 4.8;
     if (d < 2.3) {

@@ -5,6 +5,7 @@ import * as T from 'three';
 import { camera } from '../core/renderer';
 import { TAU, clamp } from '../core/util';
 import { groundAt } from '../world/district';
+import { poseGun, restoreGunPose } from '../combat/guns';
 export const ease = (t) => t * t * (3 - 2 * t);
 const ATTACK_CLIP = { p1: 'punch', p2: 'punch_l', b1: 'punch', k: 'kick', b2: 'kick', s: 'jump', e: 'punch', h: 'guard' };
 const _up = new T.Vector3(0, 1, 0);
@@ -138,6 +139,8 @@ function react(h, r, n: string, dur: number) {
 export function pose(f, dt) {
   const r = f.rig,
     h = r.human;
+  // put back the arms the weapon IK moved last frame (the mixer may not rewrite a bone whose clip value is unchanged)
+  if (f.gs) restoreGunPose(f);
   const T0 = performance.now() / 1000;
   f.phase += dt * (2 + f.speed * 1.25);
   const cs = h.meta.clipSpeed || {},
@@ -281,6 +284,8 @@ export function pose(f, dt) {
     h.addWorldRot('RightLeg', _x, 1.1 * k);
   }
   if (f.atk && f.dead <= 0) strikeOverlay(h, f.atk.k, f.atk.t / f.atk.d.dur, _x);
+  // the weapon in hand: arms onto it (IK), recoil, reloads (combat/guns.ts)
+  if (f.gs && f.gs.held) poseGun(f, dt, !!f.gunRaise);
   if (r.cape) {
     const a = 0.12 + Math.min(f.speed / 9, 1) * 0.85 + Math.sin(T0 * 3 + f.id) * 0.04 + (air ? 0.4 : 0);
     h.addWorldRot('Cape', _x, a);

@@ -23,6 +23,8 @@ import { CFG, EXTRACTS, GUARD_PATHS, INCIDENT_TYPES, PRECINCT, PRISON, SITES, Si
 import { Link, LocalLink, NetLink } from './link';
 import { cwServerUrl } from '../net/account';
 import { PRISON_O, PRISON_STATE, buildPrison, inPrisonArea, prisonSlide, updPrison } from './prison';
+import { initGunplay, updGunplay, gunResult, nearItem } from './gunplay';
+import { gunFired, holdWeapon, sfxCtx } from '../combat/guns';
 import { CHAT, buildCwUi, chatPush, cwBanner, cwToast, updCwUi, updSkirmishHud } from './cwui';
 
 const params = new URLSearchParams(location.search);
@@ -84,6 +86,7 @@ export function initCityWar() {
     else L.send({ t: 'hurt', dmg });
   };
   BOT_HOOK.goal = botGoal;
+  initGunplay(); // after the bots' goal: it wraps it
   BOT_HOOK.prison = prisonBot;
   MINI_HOOK.world = miniWorld;
   MINI_HOOK.screen = miniScreen;
@@ -178,6 +181,11 @@ function connect() {
   CW.link.send({ t: 'join', name: S.name || 'You', side: S.side as Side, gd: S.skin && S.skin.gd === 1 ? 1 : 0 });
 }
 function onResult(c, r) {
+  // weapon commands: hit markers, refused reloads; a refused shot (rate, empty, reloading) needs no message
+  if (c.t === 'shoot' || c.t === 'reload' || c.t === 'equip' || c.t === 'loadout') {
+    gunResult(c, r);
+    if (c.t === 'shoot' || (c.t === 'reload' && r.why === 'Magazine full.')) return;
+  }
   if (r.ok) return;
   if (c.t === 'pos') {
     // refused movement: go back to where the authority has us
@@ -228,6 +236,7 @@ export function updCityWar(dt: number) {
   const me = v.players[L.me];
   if (local()) registerBots();
   syncFighters(v, dt);
+  updGunplay(v, L, byCw, dt);
   posT += dt;
   if (posT >= 0.1) {
     posT = 0;
@@ -415,25 +424,6 @@ const guardSkin = () => {
   sk.hr = 0;
   return sk;
 };
-function gun(f) {
-  if (f.gun) return;
-  const h = f.rig.human.bones.RightHand;
-  if (!h) return;
-  const g = new T.Group();
-  const m = new T.MeshStandardMaterial({ color: '#16181b', metalness: 0.6, roughness: 0.4 });
-  const slide = new T.Mesh(new T.BoxGeometry(0.035, 0.035, 0.19), m);
-  slide.position.set(0, 0.0, 0.08);
-  const grip = new T.Mesh(new T.BoxGeometry(0.03, 0.1, 0.045), m);
-  grip.position.set(0, -0.05, 0.0);
-  grip.rotation.x = -0.25;
-  g.add(slide, grip);
-  // the hand bone's axes are the rig's; a rotation that points the barrel along the fingers
-  g.rotation.set(-Math.PI / 2, 0, 0);
-  g.position.set(0, 0.08, 0.02);
-  g.scale.setScalar(1 / Math.max(0.001, h.getWorldScale(new T.Vector3()).x || 1));
-  h.add(g);
-  f.gun = g;
-}
 function syncOfficers(v: View) {
   const now = v.now;
   for (const o of Object.values(v.officers)) {
@@ -450,7 +440,7 @@ function syncOfficers(v: View) {
       f.cwOfficer = true;
       f.max = CFG.officerHp;
       byCw.set(o.id, f);
-      gun(f);
+      holdWeapon(f, 'pistol');
     }
     f.tx = o.x;
     f.tz = o.z;
@@ -649,12 +639,18 @@ function interact(v: View, me, dt: number) {
       act = v.prison.distractCool > v.now ? { k: 'none', label: 'The yard is too tense to start anything.' } : { k: 'distract', label: 'F · Start a fight here (draws the yard guards, +20 s)' };
     }
   }
+  // something on the street to pick up (weapons, ammunition)
+  if (!act && me.st === 'ACTIVE' && f && !f.inPrison) {
+    const it = nearItem(CFG.pickRange);
+    if (it) act = { k: 'pickup', label: it.label, to: it.id };
+  }
   CW.action = act;
   // press / hold
   if (CW.fPressed && act) {
     if (act.k === 'start') L.send({ t: 'start', site: act.site });
     else if (act.k === 'bribe') L.send({ t: 'bribe' });
     else if (act.k === 'distract') L.send({ t: 'distract' });
+    else if (act.k === 'pickup') L.send({ t: 'pickup', id: act.to });
     else if (act.k === 'arrest') {
       L.send({ t: 'arrest', to: act.to });
       CW.arrestT = 0.001;
@@ -963,29 +959,31 @@ function shotFx(v: View, e) {
   // start the tracer a little ahead of the muzzle
   const dir = to.clone().sub(from).normalize();
   from.addScaledVector(dir, 0.5);
-  const geo = new T.BufferGeometry().setFromPoints([from, to]);
-  const m = new T.Line(geo, tracerMat);
-  const flash = new T.Mesh(new T.SphereGeometry(0.09, 6, 4), flashMat);
-  flash.position.copy(from);
-  scene.add(m, flash);
-  tracers.push({ m, life: 0.07, flash });
+  // the officer's pistol fires (flash, tracer, casing and its own report); the old line tracer is the fallback
+  const drawn = o && o.gs && o.gs.held;
+  if (drawn) {
+    o.yaw = o.tyaw = Math.atan2(tx - o.x, tz - o.z);
+    o.gunRaise = true;
+    gunFired(o, to, !!e.a.hit);
+  } else {
+    const geo = new T.BufferGeometry().setFromPoints([from, to]);
+    const m = new T.Line(geo, tracerMat);
+    const flash = new T.Mesh(new T.SphereGeometry(0.09, 6, 4), flashMat);
+    flash.position.copy(from);
+    scene.add(m, flash);
+    tracers.push({ m, life: 0.07, flash });
+  }
   if (o) {
     o.combat = 2;
     o.tyaw = Math.atan2(tx - o.x, tz - o.z);
   }
   if (e.a.hit && t) t.hurt = Math.max(t.hurt || 0, 0.18);
   DANGER.push({ x: fx, z: fz, r: 45, until: S.time + 5 });
-  gunshot(Math.hypot(fx - camera.position.x, fz - camera.position.z));
+  if (!drawn) gunshot(Math.hypot(fx - camera.position.x, fz - camera.position.z));
 }
 function ac() {
-  if (!audio.ctx) {
-    try {
-      audio.ctx = new AudioContext();
-    } catch (e) {
-      return null;
-    }
-  }
-  if (audio.ctx.state === 'suspended') audio.ctx.resume().catch(() => {});
+  // one audio context for the whole game (combat/guns.ts)
+  audio.ctx = sfxCtx();
   return audio.ctx;
 }
 let noiseBuf: AudioBuffer = null;

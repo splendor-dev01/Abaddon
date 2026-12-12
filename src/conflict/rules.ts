@@ -4,6 +4,10 @@
 // with the new state. The same code runs in the page for solo play (with bots) and in server/citywar-server.ts for
 // shared multiplayer, so the rules cannot drift apart. It has no DOM and no three.js; its only import is a type.
 import type { Walls } from './walls.ts';
+import {
+  WEAPONS, ARMORS, ARMORY_R, DEPOTS, LOADOUT_WINDOW, cleanLoadout, falloff, hitChance, pickZone, absorb, ZONE_MUL,
+  type Loadout, type Zone,
+} from './arms.ts';
 
 export type Side = 'h' | 'v';
 export type PState = 'ACTIVE' | 'DOWNED' | 'ARRESTED' | 'IMPRISONED';
@@ -14,7 +18,7 @@ export type CityStatus = 'HERO_CONTROLLED' | 'DESTROYER_CONTROLLED' | 'CONTESTED
 
 /** Balancing. All times in seconds, distances in metres, money in ABADDON credits (in-game only, never real money). */
 /** Bumped when the rules change in a way worth checking on a live server (shown in /status). */
-export const RULES_VERSION = 3;
+export const RULES_VERSION = 4;
 
 export const CFG = {
   sentence: 240, // 4 minutes behind bars
@@ -223,7 +227,29 @@ export type Player = {
   ry?: number; // facing (yaw) the client last reported; forward is (sin ry, cos ry)
   atk?: number; // the client's latest attack (count * 8 + kind), so other players see the swing; no game effect
   lastSelfHurt?: number;
+  /** Weapons and armour (src/conflict/arms.ts); added on first use, so older saves load. */
+  kit?: Kit;
 };
+/** What a player carries, as the authority keeps it. */
+export type Kit = {
+  lo: Loadout; // the chosen loadout: refilled at armories, on entering the city and on coming back
+  w: [string, string, string]; // what is actually carried in the melee, sidearm and primary slots ('' = empty)
+  ammo: Record<string, { m: number; r: number }>; // per carried gun: rounds in the magazine and in reserve
+  sel: number; // -1 fists, 0 melee, 1 sidearm, 2 primary
+  ready: number; // time the weapon in hand can be used (drawing it)
+  rel: number; // time the reload in progress completes (0: none)
+  relS: number; // when it started
+  bud: number; // fire-rate budget (shots), refilled with time
+  budT: number;
+  worn: Record<string, number>; // armour id -> durability left
+  win: number; // the loadout may be changed anywhere until then
+  spd: number; // recent speed (m/s), from accepted positions: the authority's own idea of moving or still
+  sh: number; // shots fired (others play them)
+  shT: string; // target of the last shot ('' none)
+  shH: number; // pellets / bullets of the last shot that hit
+  shW: string; // weapon of the last shot
+};
+export type Item = { id: string; k: 'w' | 'ammo'; w?: string; m?: number; r?: number; x: number; z: number; t: number };
 export type Officer = {
   id: string;
   inc: string;
@@ -283,6 +309,8 @@ export type WorldState = {
   prison: { tunnel: number; tunnelOpenUntil: number; distractUntil: number; distractStart: number; distractCool: number; toolsTaken: number[] };
   siteCool: Record<string, number>;
   events: GameEvent[];
+  /** Weapons and ammunition lying in the street (dropped, or left by someone who went down). */
+  items?: Record<string, Item>;
 };
 export type Cmd =
   | { t: 'join'; name: string; side: Side; bot?: boolean; gd?: number; n?: number }
@@ -294,7 +322,13 @@ export type Cmd =
   | { t: 'bribe'; n?: number }
   | { t: 'dig'; n?: number }
   | { t: 'distract'; n?: number }
-  | { t: 'leave'; n?: number };
+  | { t: 'leave'; n?: number }
+  | { t: 'loadout'; w: string[]; a: string[]; n?: number }
+  | { t: 'equip'; s: number; n?: number }
+  | { t: 'reload'; n?: number }
+  | { t: 'shoot'; to?: string; ry: number; aim?: boolean; n?: number }
+  | { t: 'drop'; n?: number }
+  | { t: 'pickup'; id: string; n?: number };
 export type Result = { ok: boolean; why?: string; a?: any };
 
 const newStats = (): Stats => ({ captures: 0, arrested: 0, escapes: 0, won: 0, lost: 0, bribes: 0, incidents: 0 });
@@ -381,6 +415,18 @@ export class Authority {
       case 'leave':
         p.online = false;
         return { ok: true };
+      case 'loadout':
+        return this.loadout(p, c);
+      case 'equip':
+        return this.equip(p, c.s);
+      case 'reload':
+        return this.reload(p);
+      case 'shoot':
+        return this.shoot(p, c.to, c.ry, !!c.aim);
+      case 'drop':
+        return this.drop(p);
+      case 'pickup':
+        return this.pickup(p, c.id);
     }
     return { ok: false, why: 'unknown command' };
   }
@@ -405,6 +451,10 @@ export class Authority {
         p.side = c.side;
         p.sideLock = s.now + CFG.sideLock;
         this.place(p, this.spawnPoint(p.side, p.id), 0);
+        if (p.kit) {
+          p.kit.lo = cleanLoadout(null, p.side);
+          this.rearm(p);
+        }
       }
       return { ok: true, a: { side: p.side } };
     }
@@ -528,6 +578,8 @@ export class Authority {
       if (w.depth(x, z) > CFG.wallSlack || !w.clear(p.x, p.z, x, z, CFG.wallCut)) return { ...back, why: 'blocked' };
     }
     if (Number.isFinite(ry)) p.ry = ry;
+    const k = this.kit(p);
+    k.spd = k.spd * 0.5 + (dist(x, z, p.x, p.z) / dt) * 0.5;
     p.x = x;
     p.z = z;
     p.pt = s.now;
@@ -615,12 +667,16 @@ export class Authority {
     const s = this.s;
     if (a.st !== 'ACTIVE') return { ok: false, why: 'not active' };
     if (!(dmg > 0)) return { ok: false, why: 'bad damage' };
-    if (s.now - a.lastHit < CFG.hitGap) return { ok: false, why: 'too fast' };
-    dmg = Math.min(dmg, CFG.maxDmg);
+    // a melee weapon in hand: its own damage, reach and pace (the authority's numbers, not the client's)
+    const mw = WEAPONS[this.inHand(a)];
+    const melee = mw && mw.cls === 'melee' && k !== 's' && k !== 'k';
+    if (s.now - a.lastHit < (melee ? Math.max(CFG.hitGap, mw.rate * 0.7) : CFG.hitGap)) return { ok: false, why: 'too fast' };
+    dmg = melee ? mw.dmg : Math.min(dmg, CFG.maxDmg);
+    const reach = melee ? mw.range + 1.6 : CFG.hitRange;
     const o = s.officers[to];
     if (o) {
       if (a.side !== 'v' || o.st === 'down' || o.st === 'gone' || s.now < ((o as any).eta || 0)) return { ok: false, why: 'invalid target' };
-      if (dist(a.x, a.z, o.x, o.z) > CFG.hitRange) return { ok: false, why: 'out of range' };
+      if (dist(a.x, a.z, o.x, o.z) > reach) return { ok: false, why: 'out of range' };
       const why = this.sightOk(a, o.x, o.z, k, ry);
       if (why) return { ok: false, why };
       a.lastHit = s.now;
@@ -630,29 +686,36 @@ export class Authority {
     }
     const t = s.players[to];
     if (!t || t.side === a.side || t.st !== 'ACTIVE') return { ok: false, why: 'invalid target' };
-    if (dist(a.x, a.z, t.x, t.z) > CFG.hitRange) return { ok: false, why: 'out of range' };
+    if (dist(a.x, a.z, t.x, t.z) > reach) return { ok: false, why: 'out of range' };
     const why = this.sightOk(a, t.x, t.z, k, ry);
     if (why) return { ok: false, why };
     a.lastHit = s.now;
-    this.damage(t, dmg, a.id);
-    return { ok: true, a: { hp: t.hp } };
+    const got = this.damage(t, dmg, a.id);
+    return { ok: true, a: { hp: t.hp, dmg: Math.round(got) } };
   }
-  damage(t: Player, dmg: number, by: string) {
+  /** Damage to a player, after their armour on the zone hit (a random zone when none is given). Returns what got through. */
+  damage(t: Player, dmg: number, by: string, zone?: Zone): number {
     const s = this.s;
+    const k = this.kit(t);
+    const ab = absorb(k.worn, zone || pickZone(this.rng()), dmg);
+    for (const id of ab.broke) this.ev('armor', `Your ${ARMORS[id].name.toLowerCase()} is worn through.`, { to: t.id });
+    dmg = ab.through;
     t.hp = Math.max(0, t.hp - dmg);
     t.lastHurt = s.now;
-    if (t.hp > 0) return;
+    if (t.hp > 0) return dmg;
     t.st = 'DOWNED';
     t.downAt = s.now;
     t.downBy = by;
     t.arrestBy = '';
     const who = s.players[by] ? s.players[by].name : s.officers[by] ? 'Police' : 'Someone';
     if (t.carrying) this.dropLoot(t);
+    this.dropOnDown(t);
     this.ev('down', t.side === 'v' ? `${t.name} is down. Arrest them before they get up!` : `${t.name} is down.`, {
       to: t.id,
       side: t.side,
       a: { by: who },
     });
+    return dmg;
   }
   officerDown(o: Officer, a: Player) {
     o.st = 'down';
@@ -771,11 +834,279 @@ export class Authority {
   }
 
   /* ---------------------------------------------------------------- simulation */
+  /* ---------------------------------------------------------------- weapons and armour (src/conflict/arms.ts) */
+  /** The player's kit, created with their side's standard loadout the first time it is needed. */
+  kit(p: Player): Kit {
+    if (!p.kit) {
+      const lo = cleanLoadout(null, p.side);
+      p.kit = {
+        lo, w: ['', '', ''], ammo: {}, sel: 2, ready: 0, rel: 0, relS: 0, bud: 1, budT: this.s.now, worn: {},
+        win: this.s.now + LOADOUT_WINDOW, spd: 0, sh: 0, shT: '', shH: 0, shW: '',
+      };
+      this.issue(p);
+      p.kit.ready = 0;
+    }
+    return p.kit;
+  }
+  /** Hand out the whole loadout: every weapon with full ammunition, every armour piece new. */
+  issue(p: Player) {
+    const k = p.kit!;
+    k.w = [...k.lo.w] as [string, string, string];
+    k.ammo = {};
+    for (const id of k.w) if (id && WEAPONS[id].mag) k.ammo[id] = { m: WEAPONS[id].mag, r: WEAPONS[id].reserve };
+    k.worn = {};
+    for (const id of k.lo.a) k.worn[id] = ARMORS[id].dur;
+    if (!k.w[k.sel]) k.sel = k.w[2] ? 2 : k.w[1] ? 1 : -1;
+    k.rel = 0;
+    k.ready = this.s.now + 0.3;
+  }
+  /** Came back into the city (respawn, release, side change): a fresh kit, and a while to change the loadout. */
+  rearm(p: Player) {
+    const k = this.kit(p);
+    this.issue(p);
+    k.win = this.s.now + LOADOUT_WINDOW;
+  }
+  /** At a faction base (their own) or a supply depot. */
+  atArmory(p: Player) {
+    const b = this.bases[p.side];
+    if (dist(p.x, p.z, b.x, b.z) <= ARMORY_R * 2) return true;
+    return DEPOTS.some((d) => dist(p.x, p.z, d.x, d.z) <= ARMORY_R);
+  }
+  loadout(p: Player, c: { w: string[]; a: string[] }): Result {
+    if (p.st !== 'ACTIVE') return { ok: false, why: 'not active' };
+    const k = this.kit(p);
+    const s = this.s;
+    if (s.now > k.win && !this.atArmory(p))
+      return { ok: false, why: 'Change your loadout at an armory: your base or a supply depot (or just after you enter the city).' };
+    if (s.now - p.lastHurt < 5) return { ok: false, why: 'Not while you are under fire.' };
+    k.lo = cleanLoadout(c, p.side);
+    this.issue(p);
+    return { ok: true, a: { lo: k.lo } };
+  }
+  /** The weapon in hand ('' for fists). */
+  inHand(p: Player) {
+    const k = this.kit(p);
+    return k.sel >= 0 ? k.w[k.sel] || '' : '';
+  }
+  /** Finish a reload whose time is up (a shotgun loads the shells it had time for). */
+  settleReload(p: Player, interrupt = false) {
+    const k = this.kit(p),
+      s = this.s;
+    if (!k.rel) return;
+    const id = this.inHand(p),
+      w = WEAPONS[id],
+      a = k.ammo[id];
+    if (!w || !a) {
+      k.rel = 0;
+      return;
+    }
+    if (w.perShell) {
+      const n = Math.min(w.mag - a.m, a.r, Math.floor((Math.min(s.now, k.rel) - k.relS) / w.perShell + 1e-6));
+      if (s.now >= k.rel || interrupt) {
+        a.m += n;
+        a.r -= n;
+        k.rel = 0;
+      }
+      return;
+    }
+    if (s.now >= k.rel) {
+      const n = Math.min(w.mag - a.m, a.r);
+      a.m += n;
+      a.r -= n;
+      k.rel = 0;
+    } else if (interrupt) k.rel = 0; // a magazine reload cut short loads nothing
+  }
+  equip(p: Player, sl: number): Result {
+    if (p.st !== 'ACTIVE') return { ok: false, why: 'not active' };
+    if (![-1, 0, 1, 2].includes(sl)) return { ok: false, why: 'bad slot' };
+    const k = this.kit(p);
+    if (sl >= 0 && !k.w[sl]) return { ok: false, why: 'Nothing in that slot.' };
+    if (sl === k.sel) return { ok: true };
+    this.settleReload(p, true);
+    k.sel = sl;
+    k.ready = this.s.now + (sl >= 0 ? WEAPONS[k.w[sl]].draw : 0.15);
+    return { ok: true };
+  }
+  reload(p: Player): Result {
+    if (p.st !== 'ACTIVE') return { ok: false, why: 'not active' };
+    const k = this.kit(p),
+      s = this.s;
+    const id = this.inHand(p),
+      w = WEAPONS[id],
+      a = k.ammo[id];
+    if (!w || !w.mag || !a) return { ok: false, why: 'Nothing to reload.' };
+    if (k.rel) return { ok: true, a: { until: k.rel } };
+    if (a.m >= w.mag) return { ok: false, why: 'Magazine full.' };
+    if (a.r <= 0) return { ok: false, why: 'No ammunition left. Restock at an armory or pick some up.' };
+    k.relS = s.now;
+    k.rel = s.now + (w.perShell ? w.perShell * Math.min(w.mag - a.m, a.r) : w.reload);
+    return { ok: true, a: { until: k.rel } };
+  }
+  /**
+   * A shot. The authority checks the weapon, the ammunition and the rate, takes the round, and decides the hit itself:
+   * the client only says who it was aiming at (`to`, optional) and its facing. Damage, zone and armour are rolled here.
+   */
+  shoot(p: Player, to: string | undefined, ry: number, aimed: boolean): Result {
+    const s = this.s;
+    if (p.st !== 'ACTIVE') return { ok: false, why: 'not active' };
+    const k = this.kit(p);
+    const id = this.inHand(p),
+      w = WEAPONS[id];
+    if (!w || !w.mag) return { ok: false, why: 'No gun in hand.' };
+    const a = k.ammo[id];
+    if (s.now + 0.12 < k.ready) return { ok: false, why: 'too fast' };
+    // firing a shotgun mid-reload keeps the shells already loaded
+    if (k.rel) {
+      if (w.perShell) this.settleReload(p, true);
+      else {
+        this.settleReload(p);
+        if (k.rel) return { ok: false, why: 'Reloading.' };
+      }
+    }
+    if (!a || a.m <= 0) return { ok: false, why: 'empty' };
+    // fire rate: a budget of shots refilled with time (the authority's clock moves in 100 ms steps)
+    k.bud = Math.min(Math.max(1.5, 0.25 / w.rate), k.bud + (s.now - k.budT) / w.rate);
+    k.budT = s.now;
+    if (k.bud < 0.85) return { ok: false, why: 'too fast' };
+    k.bud -= 1;
+    a.m--;
+    k.sh++;
+    k.shT = '';
+    k.shH = 0;
+    k.shW = id;
+    if (Number.isFinite(ry)) p.ry = ry;
+    // shooting gives Destroyers away to the police
+    if (p.side === 'v') p.wantedUntil = Math.max(p.wantedUntil, s.now + 30);
+    if (!to) return { ok: true, a: { m: a.m, hits: 0 } };
+    // the target
+    const o = s.officers[to];
+    const t = o ? null : s.players[to];
+    const tx = o ? o.x : t ? t.x : NaN,
+      tz = o ? o.z : t ? t.z : NaN;
+    if (o) {
+      if (p.side !== 'v' || o.st === 'down' || o.st === 'gone' || s.now < ((o as any).eta || 0)) return { ok: true, a: { m: a.m, hits: 0, why: 'invalid target' } };
+    } else if (!t || t.side === p.side || t.st !== 'ACTIVE') return { ok: true, a: { m: a.m, hits: 0, why: 'invalid target' } };
+    const d = dist(p.x, p.z, tx, tz);
+    k.shT = to;
+    if (d > w.range) return { ok: true, a: { m: a.m, hits: 0, why: 'out of range' } };
+    const yaw = Number.isFinite(ry) ? ry : p.ry;
+    if (d > 1.5 && Number.isFinite(yaw) && (Math.sin(yaw!) * (tx - p.x) + Math.cos(yaw!) * (tz - p.z)) / d < w.cone)
+      return { ok: true, a: { m: a.m, hits: 0, why: 'not facing the target' } };
+    if (this.walls && !this.walls.clear(p.x, p.z, tx, tz, CFG.wallSlack)) return { ok: true, a: { m: a.m, hits: 0, why: 'no line of sight' } };
+    // aiming slows a player to a walk: faster than that, the authority does not count the shot as aimed
+    const moving = k.spd > 1.2;
+    const aim = aimed && k.spd < 3.6;
+    const ch = hitChance(w, d, aim, moving);
+    const f = falloff(w, d);
+    let hits = 0,
+      total = 0;
+    for (let i = 0; i < w.pellets; i++) {
+      if (this.rng() >= ch) continue;
+      hits++;
+      const zone = pickZone(this.rng(), aim ? w.headAim : 0);
+      const dmg = w.dmg * f * ZONE_MUL[zone];
+      if (o) total += dmg;
+      else total += this.damage(t!, dmg, p.id, zone);
+      if (t && t.st !== 'ACTIVE') break;
+    }
+    k.shH = hits;
+    if (o && total > 0) {
+      o.hp -= total;
+      if (o.hp <= 0) this.officerDown(o, p);
+    }
+    return { ok: true, a: { m: a.m, hits, dmg: Math.round(total), hp: o ? Math.max(0, o.hp) : t!.hp } };
+  }
+  /** Put the weapon in hand down on the street (someone else can pick it up). */
+  drop(p: Player): Result {
+    if (p.st !== 'ACTIVE') return { ok: false, why: 'not active' };
+    const k = this.kit(p);
+    if (k.sel < 0 || !k.w[k.sel]) return { ok: false, why: 'Nothing in hand to drop.' };
+    this.dropWeapon(p, k.sel);
+    k.sel = -1;
+    return { ok: true };
+  }
+  dropWeapon(p: Player, sl: number) {
+    const k = this.kit(p),
+      s = this.s;
+    const id = k.w[sl];
+    if (!id) return;
+    this.settleReload(p, true);
+    const a = k.ammo[id];
+    s.items = s.items || {};
+    const it: Item = { id: this.id('it'), k: 'w', w: id, m: a ? a.m : 0, r: a ? a.r : 0, x: p.x + this.rng() - 0.5, z: p.z + this.rng() - 0.5, t: s.now };
+    s.items[it.id] = it;
+    k.w[sl] = '';
+    delete k.ammo[id];
+    // the street holds a limited number of things: the oldest go first
+    const all = Object.values(s.items).sort((a, b) => a.t - b.t);
+    while (all.length > 40) delete s.items[all.shift()!.id];
+  }
+  pickup(p: Player, id: string): Result {
+    if (p.st !== 'ACTIVE') return { ok: false, why: 'not active' };
+    const s = this.s;
+    const it = s.items && s.items[id];
+    if (!it) return { ok: false, why: 'It is gone.' };
+    if (dist(p.x, p.z, it.x, it.z) > CFG.pickRange + 0.6) return { ok: false, why: 'Get closer to pick it up.' };
+    const k = this.kit(p);
+    if (it.k === 'ammo') {
+      // ammunition for the guns carried, a magazine's worth each (at most a full reserve)
+      let any = false;
+      for (const wid of k.w) {
+        const w = WEAPONS[wid];
+        if (!w || !w.mag) continue;
+        const a = (k.ammo[wid] = k.ammo[wid] || { m: 0, r: 0 });
+        const add = Math.min(w.mag * (w.pellets > 1 ? 1.5 : 1), w.reserve - a.r);
+        if (add > 0) {
+          a.r += Math.round(add);
+          any = true;
+        }
+      }
+      if (!any) return { ok: false, why: 'You are carrying all the ammunition you can.' };
+      delete s.items[id];
+      return { ok: true, a: { ammo: true } };
+    }
+    const w = WEAPONS[it.w!];
+    if (!w) return { ok: false, why: 'bad item' };
+    const sl = w.slot;
+    // the same gun: take its rounds
+    if (k.w[sl] === it.w) {
+      const a = (k.ammo[it.w!] = k.ammo[it.w!] || { m: 0, r: 0 });
+      const add = Math.min(w.reserve * 1.5 - a.r, (it.m || 0) + (it.r || 0));
+      if (add <= 0) return { ok: false, why: 'You are carrying all the ammunition you can.' };
+      a.r += add;
+      delete s.items[id];
+      return { ok: true, a: { ammo: true } };
+    }
+    this.settleReload(p, true);
+    if (k.w[sl]) this.dropWeapon(p, sl);
+    k.w[sl] = it.w!;
+    if (w.mag) k.ammo[it.w!] = { m: it.m || 0, r: it.r || 0 };
+    delete s.items[id];
+    k.sel = sl;
+    k.ready = s.now + w.draw;
+    return { ok: true, a: { w: it.w } };
+  }
+  /** Down: the primary weapon and a box of rounds fall to the street. */
+  dropOnDown(p: Player) {
+    const k = this.kit(p),
+      s = this.s;
+    if (k.w[2]) this.dropWeapon(p, 2);
+    s.items = s.items || {};
+    const it: Item = { id: this.id('it'), k: 'ammo', x: p.x + this.rng() * 1.2 - 0.6, z: p.z + this.rng() * 1.2 - 0.6, t: s.now };
+    s.items[it.id] = it;
+    if (k.sel === 2) k.sel = k.w[1] ? 1 : -1;
+    k.rel = 0;
+  }
   tick(now: number) {
     const s = this.s;
     const dt = Math.min(1, Math.max(0, now - s.now));
     s.now = now;
-    for (const p of Object.values(s.players)) this.tickPlayer(p);
+    for (const p of Object.values(s.players)) {
+      this.tickPlayer(p);
+      if (p.kit && p.kit.rel && s.now >= p.kit.rel) this.settleReload(p);
+    }
+    // things left in the street are cleared after three minutes
+    if (s.items) for (const it of Object.values(s.items)) if (now - it.t > 180) delete s.items[it.id];
     for (const inc of Object.values(s.incidents)) this.tickIncident(inc, dt);
     for (const o of Object.values(s.officers)) this.tickOfficer(o, dt);
     this.updCity();
@@ -800,6 +1131,7 @@ export class Authority {
         if (p.side === 'h') {
           p.hp = p.max;
           this.place(p, this.spawnPoint('h', p.id), 0);
+          this.rearm(p);
         } else {
           p.hp = Math.round(p.max * CFG.recoverHp);
           this.ev('recover', `${p.name} got back up and slipped away.`, { to: p.id, side: 'v' });
@@ -848,6 +1180,7 @@ export class Authority {
       s.city.totals.escapes++;
     }
     this.place(p, this.spawnPoint(p.side, p.id), 0);
+    this.rearm(p);
     this.ev(how === 'served' ? 'released' : 'escaped', `${p.name} ${msg}`, { to: p.id, side: how === 'served' ? '' : 'v' });
   }
   dispatch(inc: Incident, n: number, extraDelay = 0) {
@@ -1110,6 +1443,7 @@ export class Authority {
       const own = p.id === forId;
       const serving = p.st === 'IMPRISONED' && p.sentenceEnd > s.now;
       if (!p.online && !p.bot && !own && !serving && !named.has(p.id)) continue;
+      const k = this.kit(p);
       players[p.id] = {
         id: p.id,
         name: p.name,
@@ -1133,6 +1467,30 @@ export class Authority {
         atk: p.atk || 0,
         ry: p.ry,
         stats: p.stats,
+        // what others see: the weapon in hand, its shots (count, target, hits), reloading, the armour worn
+        w: this.inHand(p),
+        sh: k.sh,
+        shT: k.shT,
+        shH: k.shH,
+        shW: k.shW,
+        rl: k.rel ? 1 : 0,
+        ar: Object.keys(k.worn),
+        ...(own
+          ? {
+              kit: {
+                w: k.w,
+                sel: k.sel,
+                ammo: k.ammo,
+                worn: k.worn,
+                lo: k.lo,
+                win: k.win,
+                rel: k.rel,
+                relS: k.relS,
+                ready: k.ready,
+                armory: this.atArmory(p),
+              },
+            }
+          : {}),
         ...(own || p.bot
           ? {
               cash: p.cash,
@@ -1149,7 +1507,7 @@ export class Authority {
           : {}),
       };
     }
-    return { now: s.now, seq: s.seq, city: s.city, incidents: s.incidents, officers: s.officers, prison: s.prison, siteCool: s.siteCool, players, events: s.events };
+    return { now: s.now, seq: s.seq, city: s.city, incidents: s.incidents, officers: s.officers, prison: s.prison, siteCool: s.siteCool, players, events: s.events, items: s.items || {} };
   }
   /** Saved state: everything, players' command counters reset (a reconnecting client starts counting again). */
   save(): WorldState {

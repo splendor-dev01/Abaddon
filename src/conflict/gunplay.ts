@@ -1,0 +1,714 @@
+// City War gunplay in the game: the weapon in everyone's hands (from the authority's view), the player's controls
+// (fire, aim, reload, switch, drop, pick up), aim assist, the weapon and armour HUD, the loadout screen, items on the
+// street, supply depots, bots that shoot, armour drawn on every character. The authority (rules.ts) decides every shot,
+// hit, round and piece of armour: this file asks and draws.
+import * as T from 'three';
+import { S, cam, player } from '../core/state';
+import { camera, scene } from '../core/renderer';
+import { $, clamp, isTouch } from '../core/util';
+import { hostile } from '../combat/attacks';
+import { FIGHTERS } from '../combat/fighters';
+import { BOT_HOOK, turn } from '../combat/ai';
+import { GUN_IN, MOVE_MUL } from '../combat/gunInput';
+import { gunDry, gunFired, gunReload, gunState, holdWeapon, loadWeapons, makeHeld, sfx, updGunFx, weaponsReady } from '../combat/guns';
+import { fighterLook } from '../characters/skins';
+import { groundAt } from '../world/district';
+import {
+  ARMORS,
+  ARMOR_IDS,
+  ARMORY_R,
+  ASLOTS,
+  DEFAULT_LOADOUT,
+  DEPOTS,
+  MELEE,
+  PRIMARIES,
+  SIDEARMS,
+  WEAPONS,
+  cleanLoadout,
+  loadKg,
+  speedFactor,
+} from './arms';
+import type { Link } from './link';
+import type { View } from './rules';
+
+/* ---------------------------------------------------------------- state */
+const G = {
+  link: null as Link | null,
+  v: null as View | null,
+  me: '',
+  cool: 0, // until the next shot may go (client pacing; the authority has its own)
+  pressed: false, // a semi-automatic shot was taken this press
+  pred: { id: '', m: -1, sentAt: 0 }, // rounds in the magazine as this client counts them while firing
+  dryT: 0,
+  adsT: 0,
+  savedDist: 0,
+  savedFov: 0,
+  faceT: 0, // keep facing the aim for a moment after a shot
+  hitT: 0,
+  killT: 0,
+  lastSel: -9,
+  relUntil: 0,
+  loadoutSent: false,
+  tapT: 0,
+  selPending: 0, // a slot change asked for: the drawn weapon wins over the view until then
+};
+const selPending = () => performance.now() / 1000 < G.selPending;
+const byCw = new Map<string, any>();
+const local = () => !!G.link && G.link.kind === 'local';
+const myKit = () => {
+  const p: any = G.v && G.v.players[G.me];
+  return p && p.kit ? p.kit : null;
+};
+const inHandOf = (k: any) => (k && k.sel >= 0 ? k.w[k.sel] || '' : '');
+
+/* ---------------------------------------------------------------- setup */
+let built = false;
+export function initGunplay() {
+  if (built) return;
+  built = true;
+  loadWeapons();
+  BOT_HOOK.gun = botGun;
+  // an armed bot takes on enemies further off than its objective's fists would, and answers anyone shooting at it
+  const goal = BOT_HOOK.goal;
+  if (goal)
+    BOT_HOOK.goal = (f) => {
+      const g = goal(f);
+      if (!g || !local() || !f.cw) return g;
+      const A: any = (G.link as any).A;
+      const p = A && A.s.players[f.cw];
+      const k = p && p.kit;
+      if (!k || !(k.w[2] || k.w[1])) return g;
+      const shotAt = A.s.now - (p.lastHurt || -99) < 8;
+      return { ...g, engage: Math.max(g.engage, shotAt ? 30 : 16) };
+    };
+  GUN_IN.key = onKey;
+  buildHud();
+  buildDepots();
+}
+
+/* ---------------------------------------------------------------- per frame (from citywar.updCityWar) */
+export function updGunplay(v: View, L: Link, fighters: Map<string, any>, dt: number) {
+  G.v = v;
+  G.link = L;
+  G.me = L.me;
+  byCw.clear();
+  for (const [k, f] of fighters) byCw.set(k, f);
+  const me: any = v.players[L.me];
+  // everyone's weapon, shots, reloads and armour, from the authority's view
+  for (const p of Object.values(v.players) as any[]) {
+    const f = byCw.get(p.id) || (p.id === L.me ? player : null);
+    if (!f || !f.rig) continue;
+    const mine = f === player;
+    if (mine) f.isLocal = true;
+    const id = p.st === 'ACTIVE' || p.st === 'IMPRISONED' ? (p.st === 'IMPRISONED' ? '' : p.w || '') : '';
+    if (!mine || !selPending()) holdWeapon(f, id);
+    const g = gunState(f);
+    // shots: the counter moved (the player's own shots are drawn when fired, not again here)
+    if (f.cwSh === undefined) f.cwSh = p.sh || 0;
+    if ((p.sh || 0) !== f.cwSh) {
+      const n = Math.min(3, (p.sh || 0) - f.cwSh);
+      f.cwSh = p.sh || 0;
+      if (!mine && n > 0 && g.held) {
+        const t = p.shT ? byCw.get(p.shT) || (p.shT === L.me ? player : null) : null;
+        const to = t ? new T.Vector3(t.x, groundAt(t.x, t.z) + 1.25, t.z) : null;
+        for (let i = 0; i < n; i++) gunFired(f, to, (p.shH || 0) > 0);
+        f.gunRaiseT = 2.5;
+        if (t) f.yaw = f.tyaw = Math.atan2(t.x - f.x, t.z - f.z);
+        if (t === player && (p.shH || 0) > 0) S.shake = Math.max(S.shake, 0.08);
+      }
+    }
+    // reloads others start (the player's own start when asked)
+    if (!mine) {
+      if (p.rl && !f.cwRl && g.held) {
+        const w = WEAPONS[g.id];
+        if (w && w.mag) gunReload(f, w.perShell ? w.perShell * 4 : w.reload, w.perShell ? 4 : 1);
+      }
+      f.cwRl = p.rl;
+    }
+    // aim: towards the last target, else the way they face
+    if (!mine) {
+      f.gunRaiseT = Math.max(0, (f.gunRaiseT || 0) - dt);
+      f.gunRaise = f.gunRaiseT > 0 || (f.combat > 0 && f.target);
+      g.aimDir.set(Math.sin(f.yaw), 0, Math.cos(f.yaw));
+    }
+    wearArmor(f, p.ar || []);
+  }
+  // officers carry the service pistol
+  for (const f of FIGHTERS) if (f.cwOfficer && f.rig && (!f.gs || !f.gs.id)) holdWeapon(f, 'pistol');
+  for (const f of FIGHTERS) if (f.cwOfficer) f.gunRaise = f.combat > 0;
+  if (me && player) playerGuns(v, me, dt);
+  else GUN_IN.firearm = false;
+  items(v);
+  depots(v, me);
+  updGunFx(dt);
+  hud(v, me, dt);
+}
+
+/* ---------------------------------------------------------------- the player's controls */
+const _cf = new T.Vector3(),
+  _tv = new T.Vector3();
+function playerGuns(v: View, me: any, dt: number) {
+  const k = me.kit;
+  const f = player;
+  const id = inHandOf(k);
+  const w = WEAPONS[id];
+  const fire = !!(w && w.mag) && me.st === 'ACTIVE' && !f.inPrison && S.mode === 'play';
+  GUN_IN.firearm = fire;
+  // send a loadout picked in the menu, while the window after entering the city is open
+  if (k && !G.loadoutSent && k.win > v.now) {
+    G.loadoutSent = true;
+    const want = savedLoadout(me.side);
+    if (want && JSON.stringify(want) !== JSON.stringify({ w: k.lo.w, a: k.lo.a })) G.link!.send({ t: 'loadout', w: want.w, a: want.a });
+  }
+  // carried weight and aiming slow the player
+  const kg = k ? loadKg(k.lo) : 0;
+  MOVE_MUL.v = (k ? speedFactor(kg) : 1) * (w ? w.move || 1 : 1) * (GUN_IN.ads && fire ? 0.55 : 1);
+  if (!fire) {
+    GUN_IN.fire = GUN_IN.tap = false;
+    if (GUN_IN.ads) GUN_IN.ads = false;
+    adsCamera(false, '', dt);
+    f.gunRaise = false;
+    return;
+  }
+  const g = gunState(f);
+  const a = k.ammo[id] || { m: 0, r: 0 };
+  // rounds as this client counts them: the authority's count, less shots it has not answered yet
+  const now = performance.now() / 1000;
+  if (G.pred.id !== id || now - G.pred.sentAt > 0.5 || a.m > G.pred.m) G.pred = { id, m: a.m, sentAt: G.pred.id === id ? G.pred.sentAt : 0 };
+  G.cool -= dt;
+  const reloading = !!g.rel || v.now < (k.rel || 0);
+  // a click or tap counts even if it comes while the weapon is still cycling (kept for a quarter second)
+  if (GUN_IN.tap) {
+    G.tapT = 0.25;
+    GUN_IN.tap = false;
+  }
+  G.tapT -= dt;
+  const want = GUN_IN.fire || G.tapT > 0;
+  if (!want) G.pressed = false;
+  if (G.cool < -dt) G.cool = -dt; // no shots banked while the trigger was not held
+  // as many shots as the rate allows in this frame (a slow frame must not slow the weapon), at most three
+  for (let n = 0; n < 3 && want && G.cool <= 0 && !reloading && g.draw <= 0 && (w.auto || !G.pressed || G.tapT > 0); n++) {
+    G.pressed = true;
+    G.tapT = 0;
+    if (G.pred.m <= 0) {
+      if (G.dryT <= 0) {
+        gunDry(f);
+        G.dryT = 0.4;
+        if (a.r > 0) startReload(k, id);
+      }
+      break;
+    }
+    shoot(f, w, id);
+    if (!w.auto) break;
+  }
+  if (G.cool < -w.rate) G.cool = 0;
+  G.dryT -= dt;
+  // facing: the camera's heading while aiming or just after a shot
+  const heading = cam.yaw + Math.PI;
+  if (GUN_IN.ads || G.faceT > 0) {
+    f.yaw = heading;
+    f.tyaw = heading;
+  }
+  G.faceT -= dt;
+  f.gunRaise = GUN_IN.ads || G.faceT > -1.5 || f.combat > 0;
+  camera.getWorldDirection(_cf);
+  g.aimDir.set(_cf.x, Math.max(-0.35, Math.min(0.35, _cf.y + 0.12)), _cf.z).normalize();
+  g.ads = GUN_IN.ads;
+  adsCamera(GUN_IN.ads, id, dt);
+}
+/** Whom the shot is meant for: the hostile closest to the crosshair, within reach and in front (aim assist). */
+function pickTarget(w: any): any {
+  camera.getWorldDirection(_cf);
+  const assist = (isTouch ? 0.2 : 0.11) * (GUN_IN.ads ? 0.6 : 1);
+  let best = null,
+    bs = 1e9;
+  for (const g of FIGHTERS) {
+    if (!g.cw || g.dead > 0 || !g.active || !hostile(player, g)) continue;
+    const d = Math.hypot(g.x - player.x, g.z - player.z);
+    if (d > w.range) continue;
+    _tv.set(g.x - camera.position.x, groundAt(g.x, g.z) + 1.2 - camera.position.y, g.z - camera.position.z);
+    const ang = _tv.angleTo(_cf);
+    const lim = assist + Math.min(0.25, 0.9 / Math.max(2, d)); // close targets are easier to catch
+    if (ang > lim) continue;
+    const score = ang + d * 0.002;
+    if (score < bs) {
+      bs = score;
+      best = g;
+    }
+  }
+  return best;
+}
+function shoot(f, w: any, id: string) {
+  const t = pickTarget(w);
+  const heading = cam.yaw + Math.PI;
+  const ry = t ? Math.atan2(t.x - f.x, t.z - f.z) : heading;
+  f.yaw = f.tyaw = ry;
+  G.faceT = 0.6;
+  G.cool += w.rate;
+  if (G.cool < 0 && !w.auto) G.cool = w.rate;
+  G.pred.m--;
+  G.pred.sentAt = performance.now() / 1000;
+  const to = t ? new T.Vector3(t.x, groundAt(t.x, t.z) + 1.2 + (Math.random() - 0.5) * 0.4, t.z) : null;
+  const L = G.link!;
+  const r: any = L.send({ t: 'shoot', ...(t ? { to: t.cw } : {}), ry: +ry.toFixed(3), ...(GUN_IN.ads ? { aim: true } : {}) });
+  // the shot is drawn now (the authority answers within a round trip); in solo play its answer is immediate
+  gunFired(f, to, !!(r && r.a && r.a.hits));
+  // the camera kicks up and sideways with the weapon's recoil
+  cam.pitch = clamp(cam.pitch - w.recoil * (GUN_IN.ads ? 0.6 : 1), 0.05, 1.1);
+  cam.yaw += (Math.random() - 0.5) * w.recoil * 0.5;
+}
+/** The authority's answer to one of the player's weapon commands. */
+export function gunResult(c: any, r: any) {
+  if (c.t === 'shoot') {
+    if (!r.ok) {
+      if (r.why === 'empty') G.pred.m = 0;
+      return;
+    }
+    if (r.a && r.a.hits > 0) {
+      G.hitT = 0.18;
+      if (r.a.hp !== undefined && r.a.hp <= 0) G.killT = 0.5;
+    }
+    if (r.a && typeof r.a.m === 'number') G.pred.m = Math.min(G.pred.m, r.a.m);
+  }
+  if (c.t === 'reload' && !r.ok && player && player.gs) player.gs.rel = null;
+  if (c.t === 'equip' && !r.ok) G.selPending = 0;
+}
+function startReload(k: any, id: string) {
+  const w = WEAPONS[id];
+  const a = k.ammo[id];
+  if (!w || !w.mag || !a || a.m >= w.mag || a.r <= 0 || (player.gs && player.gs.rel)) return;
+  const shells = w.perShell ? Math.min(w.mag - a.m, a.r) : 1;
+  const r: any = G.link!.send({ t: 'reload' });
+  if (r && !r.ok) return;
+  gunReload(player, w.perShell ? w.perShell * shells : w.reload, shells);
+}
+function onKey(kind: string, arg?: number) {
+  if (!G.link || !player || S.mode !== 'play') return;
+  const k = myKit();
+  if (!k) return;
+  if (kind === 'reload') startReload(k, inHandOf(k));
+  else if (kind === 'slot') equip(k, arg!);
+  else if (kind === 'next') {
+    const order = [-1, 0, 1, 2].filter((s) => s < 0 || k.w[s]);
+    const i = order.indexOf(k.sel);
+    equip(k, order[(i + 1) % order.length]);
+  } else if (kind === 'drop') G.link.send({ t: 'drop' });
+  else if (kind === 'loadout') toggleLoadout();
+}
+function equip(k: any, s: number) {
+  if (s >= 0 && !k.w[s]) return;
+  if (s === k.sel) return;
+  G.link!.send({ t: 'equip', s });
+  // draw it now; the authority's view follows
+  G.selPending = performance.now() / 1000 + 0.6;
+  holdWeapon(player, s >= 0 ? k.w[s] : '');
+}
+/** Aiming: the camera moves in over the shoulder; the marksman rifle looks through its scope. */
+function adsCamera(on: boolean, id: string, dt: number) {
+  const k = Math.min(1, dt * 10);
+  if (on) {
+    if (!G.savedDist) G.savedDist = cam.dist;
+    if (!G.savedFov) G.savedFov = camera.fov;
+    const scope = id === 'sniper';
+    cam.dist += ((scope ? 1.4 : 2.4) - cam.dist) * k;
+    const fov = scope ? G.savedFov * 0.32 : G.savedFov * 0.82;
+    camera.fov += (fov - camera.fov) * k;
+    camera.updateProjectionMatrix();
+    scopeEl.hidden = !scope;
+  } else if (G.savedDist) {
+    cam.dist += (G.savedDist - cam.dist) * k;
+    camera.fov += (G.savedFov - camera.fov) * k;
+    camera.updateProjectionMatrix();
+    scopeEl.hidden = true;
+    if (Math.abs(cam.dist - G.savedDist) < 0.05 && Math.abs(camera.fov - G.savedFov) < 0.2) {
+      cam.dist = G.savedDist;
+      camera.fov = G.savedFov;
+      camera.updateProjectionMatrix();
+      G.savedDist = 0;
+      G.savedFov = 0;
+    }
+  }
+}
+
+/* ---------------------------------------------------------------- bots (solo play) */
+/** A bot with a gun stands off and shoots instead of closing to punch. Its shots go to the authority like anyone's. */
+function botGun(f, g, d: number, dt: number): boolean {
+  if (!local() || !f.cw || !g.cw) return false;
+  const A: any = (G.link as any).A;
+  const p = A && A.s.players[f.cw];
+  if (!p || !p.kit) return false;
+  const k = p.kit;
+  // draw the primary (or the sidearm) when a fight starts at range; close in with the melee weapon or fists
+  const want = d > 4 ? (k.w[2] && hasAmmo(k, k.w[2]) ? 2 : k.w[1] && hasAmmo(k, k.w[1]) ? 1 : k.w[0] ? 0 : -1) : k.w[0] ? 0 : -1;
+  if (want !== k.sel && (f.gunSwapT || 0) <= 0) {
+    A.cmd(f.cw, { t: 'equip', s: want });
+    f.gunSwapT = 1.2;
+  }
+  f.gunSwapT = (f.gunSwapT || 0) - dt;
+  const id = k.sel >= 0 ? k.w[k.sel] : '';
+  const w = WEAPONS[id];
+  if (!w || !w.mag || d < 3.2 || d > w.range * 0.8) return false;
+  // stand and shoot, stepping sideways now and then
+  const yaw = Math.atan2(g.x - f.x, g.z - f.z);
+  turn(f, yaw, dt, 10);
+  const nx = (g.x - f.x) / d,
+    nz = (g.z - f.z) / d;
+  const strafe = f.strafe * 1.4;
+  f.vx += (-nz * strafe - f.vx) * Math.min(1, dt * 4);
+  f.vz += (nx * strafe - f.vz) * Math.min(1, dt * 4);
+  f.gunRaise = true;
+  f.gunRaiseT = 2;
+  f.gunCd = (f.gunCd || 0.6 + Math.random() * 0.6) - dt;
+  if (f.gunCd <= 0) {
+    const a = k.ammo[id];
+    if (!a || a.m <= 0) {
+      A.cmd(f.cw, { t: 'reload' });
+      f.gunCd = 1;
+    } else {
+      A.cmd(f.cw, { t: 'shoot', to: g.cw, ry: yaw });
+      // bursts for automatics, a steady pace otherwise, and a human pause between bursts
+      f.gunBurst = (f.gunBurst || 0) + 1;
+      const burst = w.auto ? 3 + Math.floor(Math.random() * 3) : 1;
+      if (f.gunBurst >= burst) {
+        f.gunBurst = 0;
+        f.gunCd = w.rate + 0.5 + Math.random() * 0.9;
+      } else f.gunCd = w.rate * 1.15;
+    }
+  }
+  return true;
+}
+const hasAmmo = (k: any, id: string) => {
+  const a = k.ammo[id];
+  return !!a && a.m + a.r > 0;
+};
+
+/* ---------------------------------------------------------------- armour on the characters */
+function wearArmor(f, ar: string[]) {
+  const key = ar.slice().sort().join(',');
+  const r = f.rig;
+  if (r.arKey === key) return;
+  r.arKey = key;
+  const look = fighterLook(f.skin, f.side);
+  const pieces = ar.map((a) => ARMORS[a] && ARMORS[a].piece).filter((p) => p && r.human.pieces[p]);
+  if (!pieces.length && !r.arOn) return;
+  r.arOn = pieces.length > 0;
+  // under a helmet: no hair (the faction hair pieces and MakeHuman hair)
+  const helmet = ar.some((a) => ARMORS[a] && ARMORS[a].slot === 'head');
+  look.pieces = look.pieces.filter((p) => !(helmet && /hair/.test(p))).concat(pieces);
+  r.human.setLook(look);
+}
+
+/* ---------------------------------------------------------------- items on the street */
+const itemObjs = new Map<string, T.Object3D>();
+function items(v: View) {
+  const all = (v as any).items || {};
+  if (!weaponsReady()) return;
+  for (const [id, o] of itemObjs)
+    if (!all[id]) {
+      scene.remove(o);
+      itemObjs.delete(id);
+    }
+  for (const it of Object.values(all) as any[]) {
+    let o = itemObjs.get(it.id);
+    if (!o) {
+      o = new T.Group();
+      if (it.k === 'w') {
+        const h = makeHeld(it.w);
+        if (h) {
+          // lying on its side
+          h.root.rotation.set(0, 0, Math.PI / 2);
+          h.root.position.y = 0.035;
+          o.add(h.root);
+        }
+      } else {
+        // a box of rounds: two magazines and a shell carrier
+        for (const [wid, x] of [
+          ['rifle', -0.05],
+          ['pistol', 0.06],
+        ] as [string, number][]) {
+          const h = makeHeld(wid);
+          if (h && h.mag) {
+            const m = h.mag.clone();
+            m.position.set(x, 0.03, 0);
+            m.rotation.set(Math.PI / 2, 0, 0.3);
+            o.add(m);
+          }
+        }
+      }
+      o.rotation.y = (it.x * 13.7 + it.z * 7.1) % 6.28;
+      o.position.set(it.x, groundAt(it.x, it.z), it.z);
+      scene.add(o);
+      itemObjs.set(it.id, o);
+    }
+    o.visible = Math.hypot(it.x - camera.position.x, it.z - camera.position.z) < 70;
+  }
+}
+/** The nearest item the player can pick up (for the F prompt in citywar.interact). */
+export function nearItem(range: number): null | { id: string; label: string } {
+  const v = G.v;
+  if (!v || !player) return null;
+  let best = null,
+    bd = range;
+  for (const it of Object.values((v as any).items || {}) as any[]) {
+    const d = Math.hypot(it.x - player.x, it.z - player.z);
+    if (d < bd) {
+      bd = d;
+      best = it;
+    }
+  }
+  if (!best) return null;
+  return { id: best.id, label: best.k === 'w' ? `F · Pick up the ${WEAPONS[best.w].name}` : 'F · Pick up ammunition' };
+}
+
+/* ---------------------------------------------------------------- supply depots */
+const depotObjs: T.Object3D[] = [];
+function buildDepots() {
+  const ring = new T.MeshBasicMaterial({ color: '#7fd0ff', transparent: true, opacity: 0.28, depthWrite: false, toneMapped: false, side: T.DoubleSide });
+  for (const d of DEPOTS) {
+    const g = new T.Group();
+    const r = new T.Mesh(new T.RingGeometry(ARMORY_R - 0.4, ARMORY_R, 64), ring);
+    r.rotation.x = -Math.PI / 2;
+    r.position.y = 0.05;
+    g.add(r);
+    g.position.set(d.x, groundAt(d.x, d.z), d.z);
+    g.visible = false;
+    scene.add(g);
+    depotObjs.push(g);
+  }
+}
+function depots(v: View, me: any) {
+  DEPOTS.forEach((d, i) => {
+    depotObjs[i].visible = !!player && Math.hypot(d.x - player.x, d.z - player.z) < 160;
+  });
+}
+
+/* ---------------------------------------------------------------- HUD */
+let hudEl: HTMLElement, slotsEl: HTMLElement, magEl: HTMLElement, resEl: HTMLElement, nameEl: HTMLElement, relEl: HTMLElement;
+let armEl: HTMLElement, xhair: HTMLElement, scopeEl: HTMLElement, loadBtn: HTMLButtonElement, lpanel: HTMLElement;
+function el(tag: string, id: string, parent: HTMLElement, cls = ''): HTMLElement {
+  const e = document.createElement(tag);
+  if (id) e.id = id;
+  if (cls) e.className = cls;
+  parent.appendChild(e);
+  return e;
+}
+function buildHud() {
+  hudEl = el('div', 'gunHud', document.body);
+  hudEl.hidden = true;
+  slotsEl = el('div', 'ghSlots', hudEl);
+  const ammo = el('div', 'ghAmmo', hudEl);
+  magEl = el('b', 'ghMag', ammo);
+  resEl = el('span', 'ghRes', ammo);
+  nameEl = el('div', 'ghName', hudEl);
+  relEl = el('div', 'ghRel', hudEl);
+  el('i', '', relEl);
+  armEl = el('div', 'ghArmor', hudEl);
+  loadBtn = el('button', 'ghLoad', hudEl) as HTMLButtonElement;
+  loadBtn.type = 'button';
+  loadBtn.textContent = 'Loadout';
+  loadBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    toggleLoadout();
+  });
+  slotsEl.addEventListener('pointerdown', (e) => {
+    const b = (e.target as HTMLElement).closest('[data-s]') as HTMLElement;
+    if (!b) return;
+    e.preventDefault();
+    e.stopPropagation();
+    onKey('slot', Number(b.dataset.s));
+  });
+  xhair = el('div', 'xhair', document.body);
+  xhair.hidden = true;
+  for (let i = 0; i < 4; i++) el('i', '', xhair);
+  scopeEl = el('div', 'scope', document.body);
+  scopeEl.hidden = true;
+  lpanel = el('div', 'loadout', document.body, 'lpanel');
+  lpanel.hidden = true;
+}
+let hudKey = '';
+const TOUCH_LABEL = { gun: ['Fire', 'Aim', 'Reload'], fist: ['Punch', 'Elbow', 'Head'] };
+let touchMode = '';
+function hud(v: View, me: any, dt: number) {
+  const k = me && me.kit;
+  const show = !!k && S.mode === 'play' && me.st === 'ACTIVE' && !(player && player.inPrison);
+  hudEl.hidden = !show;
+  const id = inHandOf(k);
+  const w = WEAPONS[id];
+  xhair.hidden = !(show && w && w.mag);
+  if (isTouch) {
+    const mode = show && w && w.mag ? 'gun' : 'fist';
+    if (mode !== touchMode) {
+      touchMode = mode;
+      const L = TOUCH_LABEL[mode];
+      $('bA').textContent = L[0];
+      $('bF').textContent = L[1];
+      $('bG').textContent = L[2];
+    }
+    $('bF').classList.toggle('on', mode === 'gun' && GUN_IN.ads);
+  }
+  if (!show) return;
+  // slots
+  const sk = k.w.join(',') + '|' + k.sel;
+  if (sk !== hudKey) {
+    hudKey = sk;
+    const chips = [-1, 0, 1, 2]
+      .filter((s) => s < 0 || k.w[s])
+      .map((s) => `<button type="button" data-s="${s}" class="${s === k.sel ? 'on' : ''}">${s < 0 ? 'Fists' : WEAPONS[k.w[s]].name.split(' ')[0]}</button>`);
+    slotsEl.innerHTML = chips.join('');
+  }
+  if (w && w.mag) {
+    const a = k.ammo[id] || { m: 0, r: 0 };
+    const m = G.pred.id === id ? Math.min(a.m, Math.max(0, G.pred.m)) : a.m;
+    magEl.textContent = String(m);
+    resEl.textContent = ' / ' + a.r;
+    magEl.classList.toggle('low', m <= Math.ceil(w.mag * 0.25));
+  } else {
+    magEl.textContent = '';
+    resEl.textContent = w ? '' : '';
+  }
+  nameEl.textContent = w ? w.name : 'Fists';
+  const g = player && player.gs;
+  const rel = g && g.rel ? g.rel.t / g.rel.dur : 0;
+  relEl.style.visibility = rel > 0 ? 'visible' : 'hidden';
+  (relEl.firstChild as HTMLElement).style.width = Math.round(rel * 100) + '%';
+  // armour: each piece worn, its durability left
+  const worn = k.worn || {};
+  armEl.innerHTML = Object.keys(worn)
+    .map((a) => {
+      const A = ARMORS[a];
+      if (!A) return '';
+      const p = Math.max(0, worn[a]) / A.dur;
+      return `<span title="${A.name}" class="${p <= 0 ? 'gone' : ''}"><em>${A.slot}</em><i style="width:${Math.round(p * 100)}%"></i></span>`;
+    })
+    .join('');
+  const canLoad = k.win > v.now || k.armory;
+  loadBtn.disabled = !canLoad;
+  loadBtn.textContent = k.armory ? 'Loadout (armory)' : k.win > v.now ? `Loadout ${Math.ceil(k.win - v.now)} s` : 'Loadout';
+  // crosshair: spread, hit marker
+  G.hitT -= dt;
+  G.killT -= dt;
+  if (w && w.mag) {
+    const moving = player && player.speed > 1.2;
+    const spread = w.spread * (GUN_IN.ads ? w.aimMul : 1) + (moving ? w.moveSpread || 0.02 : 0);
+    const px = clamp(8 + spread * 420, 8, 60);
+    xhair.style.setProperty('--gap', px + 'px');
+    xhair.classList.toggle('hit', G.hitT > 0);
+    xhair.classList.toggle('kill', G.killT > 0);
+  }
+  if (!lpanel.hidden) renderLoadoutStatus(k, v);
+}
+
+/* ---------------------------------------------------------------- loadout screen */
+let draft: { w: [string, string, string]; a: string[] } | null = null;
+function savedLoadout(side: 'h' | 'v') {
+  try {
+    const j = JSON.parse(localStorage.getItem('abaddon-loadout-' + side) || 'null');
+    return j ? cleanLoadout(j, side) : null;
+  } catch (e) {
+    return null;
+  }
+}
+function toggleLoadout() {
+  if (!lpanel.hidden) {
+    lpanel.hidden = true;
+    return;
+  }
+  const me: any = G.v && G.v.players[G.me];
+  if (!me || !me.kit) return;
+  draft = { w: [...me.kit.lo.w] as any, a: [...me.kit.lo.a] };
+  renderLoadout(me.side);
+  lpanel.hidden = false;
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+const bar = (label: string, v: number) => `<div class="st"><span>${label}</span><i style="width:${Math.round(clamp(v, 0.03, 1) * 100)}%"></i></div>`;
+function stats(id: string) {
+  const w = WEAPONS[id];
+  if (!w.mag)
+    return bar('Damage', w.dmg / 40) + bar('Reach', w.range / 3) + bar('Speed', 0.3 / w.rate);
+  return (
+    bar('Damage', (w.dmg * w.pellets) / 100) +
+    bar('Range', w.range / 220) +
+    bar('Rate', 0.07 / w.rate) +
+    bar('Accuracy', 0.012 / w.spread) +
+    bar('Capacity', w.mag / 32) +
+    bar('Reload', 1.45 / (w.perShell ? w.perShell * w.mag : w.reload)) +
+    bar('Handling', w.move || 1)
+  );
+}
+function renderLoadout(side: 'h' | 'v') {
+  if (!draft) return;
+  const col = (title: string, slot: number, ids: string[]) =>
+    `<div class="lcol"><h4>${title}</h4>` +
+    ids
+      .map(
+        (id) =>
+          `<button type="button" class="litem ${draft!.w[slot] === id ? 'on' : ''}" data-w="${slot}:${id}"><b>${WEAPONS[id].name}</b><small>${WEAPONS[id].blurb}</small>${stats(id)}</button>`,
+      )
+      .join('') +
+    '</div>';
+  const arm =
+    `<div class="lcol arm"><h4>Armour</h4>` +
+    ASLOTS.map((sl) => {
+      const opts = ARMOR_IDS.filter((a) => ARMORS[a].slot === sl);
+      return (
+        `<div class="aslot"><span>${sl}</span>` +
+        ['', ...opts]
+          .map((a) => {
+            const on = a ? draft!.a.includes(a) : !opts.some((o) => draft!.a.includes(o));
+            const A = a ? ARMORS[a] : null;
+            return `<button type="button" class="${on ? 'on' : ''}" data-a="${sl}:${a}" title="${A ? A.blurb : 'Nothing'}">${A ? A.name + ` <small>${A.kg} kg</small>` : 'None'}</button>`;
+          })
+          .join('') +
+        '</div>'
+      );
+    }).join('') +
+    '</div>';
+  const kg = loadKg(draft as any);
+  lpanel.innerHTML =
+    `<div class="lhead"><h3>Loadout</h3><span id="lStatus"></span><button type="button" id="lClose" aria-label="Close">✕</button></div>` +
+    `<div class="lgrid">${col('Melee', 0, MELEE)}${col('Sidearm', 1, SIDEARMS)}${col('Primary', 2, PRIMARIES)}${arm}</div>` +
+    `<div class="lfoot"><span>Carried: <b>${kg.toFixed(1)} kg</b> · Speed <b>${Math.round(speedFactor(kg) * 100)}%</b></span>` +
+    `<button type="button" id="lReset">Faction default</button><button type="button" id="lApply" class="prim">Apply</button></div>`;
+  lpanel.querySelectorAll('[data-w]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const [s, id] = (b as HTMLElement).dataset.w!.split(':');
+      draft!.w[Number(s)] = id;
+      renderLoadout(side);
+    }),
+  );
+  lpanel.querySelectorAll('[data-a]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const [sl, a] = (b as HTMLElement).dataset.a!.split(':');
+      draft!.a = draft!.a.filter((x) => ARMORS[x].slot !== sl);
+      if (a) draft!.a.push(a);
+      renderLoadout(side);
+    }),
+  );
+  $('lClose').addEventListener('click', () => (lpanel.hidden = true));
+  $('lReset').addEventListener('click', () => {
+    draft = { w: [...DEFAULT_LOADOUT[side].w] as any, a: [...DEFAULT_LOADOUT[side].a] };
+    renderLoadout(side);
+  });
+  $('lApply').addEventListener('click', () => {
+    if (!G.link || !draft) return;
+    try {
+      localStorage.setItem('abaddon-loadout-' + side, JSON.stringify(draft));
+    } catch (e) {}
+    const r: any = G.link.send({ t: 'loadout', w: draft.w, a: draft.a });
+    const st = $('lStatus');
+    if (r && !r.ok) st.textContent = r.why;
+    else {
+      st.textContent = 'Issued. Full ammunition, new armour.';
+      sfx('switch', player);
+      setTimeout(() => (lpanel.hidden = true), 700);
+    }
+  });
+}
+function renderLoadoutStatus(k: any, v: View) {
+  const b = $('lApply') as HTMLButtonElement;
+  const st = $('lStatus');
+  if (!b || !st) return;
+  const ok = k.win > v.now || k.armory;
+  b.disabled = !ok;
+  if (!ok && !st.textContent) st.textContent = 'Go to your base or a supply depot to change it.';
+}

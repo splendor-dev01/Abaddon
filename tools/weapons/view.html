@@ -1,0 +1,45 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>ABADDON weapons</title>
+<style>html,body{margin:0;background:#1c2026;overflow:hidden}#info{position:fixed;left:8px;top:6px;color:#cfd6df;font:12px monospace;white-space:pre}</style></head>
+<body><div id="info"></div>
+<script type="module">
+// Dev viewer for public/assets/weapons/weapons.glb: ?w=rifle (one weapon), ?all=1 (lineup), ?view=side|three|top
+import * as T from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+const q = new URLSearchParams(location.search);
+const r = new T.WebGLRenderer({ antialias: true });
+r.setPixelRatio(devicePixelRatio); r.setSize(innerWidth, innerHeight);
+r.toneMapping = T.ACESFilmicToneMapping; r.toneMappingExposure = 1.0;
+document.body.appendChild(r.domElement);
+const scene = new T.Scene(); scene.background = new T.Color('#262b33');
+scene.environment = new T.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture;
+const sun = new T.DirectionalLight(0xffffff, 2.2); sun.position.set(1, 2, 1.5); scene.add(sun);
+const cam = new T.PerspectiveCamera(30, innerWidth / innerHeight, 0.01, 50);
+const g = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('/assets/weapons/weapons.glb');
+const ids = ['pistol', 'smg', 'rifle', 'shotgun', 'sniper', 'knife', 'bat'];
+const pick = q.get('w') ? [q.get('w')] : ids;
+let tris = 0;
+pick.forEach((id, i) => {
+  const o = g.scene.getObjectByName(id);
+  if (!o) return;
+  o.position.set(0, 0, 0);
+  o.traverse((m) => { if (m.isMesh) tris += m.geometry.index ? m.geometry.index.count / 3 : m.geometry.attributes.position.count / 3; });
+  // barrel along +x in view, stacked downwards
+  o.rotation.y = -Math.PI / 2;
+  o.position.y = -i * 0.22;
+  scene.add(o);
+});
+const n = pick.length;
+const v = q.get('view') || 'side';
+const cy = -(n - 1) * 0.11, cx = 0.18;
+const d = Number(q.get('dist') || (n > 1 ? 2.6 : 1.25));
+if (v === 'side') cam.position.set(cx, cy, d);
+else if (v === 'three') cam.position.set(cx + d * 0.55, cy + d * 0.35, d * 0.8);
+else cam.position.set(cx, cy + d, 0.01);
+cam.lookAt(cx, cy, 0);
+r.setAnimationLoop(() => r.render(scene, cam));
+document.getElementById('info').textContent = pick.join(' ') + '  triangles: ' + Math.round(tris);
+window.__ready = true;
+</script></body></html>

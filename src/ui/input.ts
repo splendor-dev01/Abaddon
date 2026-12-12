@@ -5,12 +5,26 @@ import { S, cam, input } from '../core/state';
 import { $, clamp, isTouch } from '../core/util';
 import { lookBy } from '../camera/follow';
 import { closeWardrobe, openWardrobe } from './menu';
+import { GUN_IN } from '../combat/gunInput';
 /* ================= input ================= */
 window.addEventListener('keydown', (e) => {
   if (S.mode !== 'play' && document.activeElement && document.activeElement.tagName === 'INPUT') return;
   keys[e.code] = true;
   if (S.mode === 'play') {
-    if (e.code === 'KeyJ' && !e.repeat) input.aim = 'p';
+    // a firearm in hand: J fires (held for automatic fire); R reloads; 1-3 pick a slot, 4 or X the fists; G drops; B loadout
+    if (e.code === 'KeyJ' && GUN_IN.firearm) {
+      GUN_IN.fire = true;
+      if (!e.repeat) GUN_IN.tap = true;
+    } else if (e.code === 'KeyJ' && !e.repeat) input.aim = 'p';
+    if (!e.repeat && GUN_IN.key) {
+      if (e.code === 'KeyR') GUN_IN.key('reload');
+      else if (e.code === 'Digit1') GUN_IN.key('slot', 0);
+      else if (e.code === 'Digit2') GUN_IN.key('slot', 1);
+      else if (e.code === 'Digit3') GUN_IN.key('slot', 2);
+      else if (e.code === 'Digit4' || e.code === 'KeyX') GUN_IN.key('slot', -1);
+      else if (e.code === 'KeyG') GUN_IN.key('drop');
+      else if (e.code === 'KeyB') GUN_IN.key('loadout');
+    }
     if (e.code === 'KeyK' && !e.repeat) input.aim = 'k';
     if (e.code === 'KeyL' && !e.repeat) input.aim = 'e';
     if (e.code === 'KeyH' && !e.repeat) input.aim = 'h';
@@ -22,9 +36,12 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => {
   keys[e.code] = false;
+  if (e.code === 'KeyJ') GUN_IN.fire = false;
 });
 window.addEventListener('blur', () => {
   for (const k in keys) keys[k] = false;
+  GUN_IN.fire = false;
+  GUN_IN.ads = false;
 });
 export let lookId = null,
   lx = 0,
@@ -50,7 +67,12 @@ cv.addEventListener('pointerdown', (e) => {
     } catch (_) {}
   }
   if (locked && S.mode === 'play') {
-    input.aim = e.button === 2 ? 'k' : 'p';
+    // a firearm: left button fires (hold for automatic), right button aims while held
+    if (GUN_IN.firearm && e.button === 0) {
+      GUN_IN.fire = true;
+      GUN_IN.tap = true;
+    } else if (GUN_IN.firearm && e.button === 2) GUN_IN.ads = true;
+    else input.aim = e.button === 2 ? 'k' : 'p';
   }
 });
 cv.addEventListener('pointermove', (e) => {
@@ -72,7 +94,12 @@ cv.addEventListener('pointermove', (e) => {
 cv.addEventListener('pointerup', (e) => {
   if (e.pointerType === 'touch') return;
   mdown = false;
-  if (!locked && S.mode === 'play' && dragMoved < 6) input.aim = e.button === 2 ? 'k' : 'p';
+  if (e.button === 0) GUN_IN.fire = false;
+  if (e.button === 2) GUN_IN.ads = false;
+  if (!locked && S.mode === 'play' && dragMoved < 6) {
+    if (GUN_IN.firearm && e.button === 0) GUN_IN.tap = true;
+    else if (!GUN_IN.firearm) input.aim = e.button === 2 ? 'k' : 'p';
+  }
 });
 cv.addEventListener(
   'wheel',
@@ -173,9 +200,17 @@ document.addEventListener('pointerlockchange', () => {
       e.stopPropagation();
       if (S.mode === 'play') fn();
     });
+  // with a firearm in hand the attack button fires (held), Elbow becomes Aim (toggle) and Head becomes Reload
   bind('bA', () => {
-    input.aim = 'p';
+    if (GUN_IN.firearm) {
+      GUN_IN.fire = true;
+      GUN_IN.tap = true;
+    } else input.aim = 'p';
   });
+  const fireUp = () => (GUN_IN.fire = false);
+  $('bA').addEventListener('pointerup', fireUp);
+  $('bA').addEventListener('pointercancel', fireUp);
+  $('bA').addEventListener('pointerleave', fireUp);
   bind('bB', () => {
     input.aim = 'k';
   });
@@ -183,10 +218,12 @@ document.addEventListener('pointerlockchange', () => {
     input.aim = 's';
   });
   bind('bF', () => {
-    input.aim = 'e';
+    if (GUN_IN.firearm) GUN_IN.ads = !GUN_IN.ads;
+    else input.aim = 'e';
   });
   bind('bG', () => {
-    input.aim = 'h';
+    if (GUN_IN.firearm && GUN_IN.key) GUN_IN.key('reload');
+    else input.aim = 'h';
   });
   bind('bD', () => {
     touchBtn.d = true;

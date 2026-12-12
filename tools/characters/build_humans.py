@@ -15,7 +15,7 @@ Run:  python -I tools/characters/build_humans.py [--only name,...]
 """
 import bpy, json, math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # our own outfits.py (python -I drops it)
-import outfits, mhproxy, faction
+import outfits, mhproxy, faction, armor
 from mathutils import Vector, Quaternion, Matrix
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
@@ -621,6 +621,9 @@ def main():
             extra = outfits.build_street_outfits(ctx, c['gender'] < 0.5)
         else:
             extra = outfits.build_civilian_outfits(ctx, c['gender'] < 0.5)
+        # tactical armour (src/conflict/arms.ts) for the characters players and bots fight as
+        if name in FACTION or name.startswith('street'):
+            extra += armor.build_armor(ctx, c['gender'] < 0.5)
         mh_pieces, tex_avg = build_mh_pieces(name, ctx, arm, body, P, shift, remap, per_vertex)
         extra += mh_pieces
         for o in extra:

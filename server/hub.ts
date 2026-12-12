@@ -48,9 +48,9 @@ export type HubOpts = {
 };
 type Client = { sock: Sock; id: string; sub: string; chatAt: number; known: Set<string>; last: number };
 
-const COMMANDS = new Set(['pos', 'start', 'hit', 'arrest', 'bribe', 'dig', 'distract', 'join', 'leave', 'hurt']);
+const COMMANDS = new Set(['pos', 'start', 'hit', 'arrest', 'bribe', 'dig', 'distract', 'join', 'leave', 'hurt', 'loadout', 'equip', 'reload', 'shoot', 'drop', 'pickup']);
 // a player's slow-changing details: sent once a second and to a client that has not had them yet
-const STATIC_KEYS = ['name', 'side', 'bot', 'max', 'stats'];
+const STATIC_KEYS = ['name', 'side', 'bot', 'max', 'stats', 'ar'];
 /** Largest client message the hub reads; hosts should refuse larger frames before they get here. */
 export const MAX_MESSAGE = 4096;
 /** Other players within this distance (m) come ten times a second; everyone else once a second. */

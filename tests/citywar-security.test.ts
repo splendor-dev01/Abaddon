@@ -133,7 +133,8 @@ put('v1', H.x + 3, H.z - 20);
 A.s.players.v1.hp = A.s.players.v1.max;
 step(1);
 r = A.cmd('h1', { t: 'hit', to: 'v1', dmg: 999, k: 'p1', ry: Math.PI / 2 } as any);
-ok(r.ok && A.s.players.v1.max - A.s.players.v1.hp === CFG.maxDmg, `damage is capped at ${CFG.maxDmg}`);
+// armour can take part of it: what lands is at most the cap, and never nothing
+ok(r.ok && A.s.players.v1.max - A.s.players.v1.hp <= CFG.maxDmg && A.s.players.v1.max - A.s.players.v1.hp > CFG.maxDmg * 0.3, `damage is capped at ${CFG.maxDmg}`);
 
 /* ---------------------------------------------------------------- sign-in */
 section('sign-in: Supabase access tokens');

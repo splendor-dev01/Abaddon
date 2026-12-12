@@ -187,6 +187,23 @@ The game's lighting now also uses the slice's two CC0 Poly Haven HDRIs (`public/
 - **Server dependency:** `ws` 8.23.2 (MIT, github.com/websockets/ws), no dependencies of its own and no install
   scripts. Dev-only type packages: `@types/node`, `@types/ws` (MIT, DefinitelyTyped).
 
+- **Supply depots** (`DEPOTS` in `src/conflict/arms.ts`) are two street corners from the district's street grid in
+  `nyc-midtown.json` (10th Ave and W 46th St, Madison Ave and E 45th St: the avenue lines, with streets 42 and 47 and
+  the uniform block spacing between them), moved 11 m into the corner onto the sidewalk. The depots themselves are
+  fictional.
+
+## Weapons and armour (F1)
+
+- `public/assets/weapons/weapons.glb`: seven fictional weapons (P-9, K-7, R-16, S-12, L-50, KX-7 knife, riot baton),
+  casings and a 12-gauge shell, modelled in code by `tools/weapons/build_weapons.py` (Blender as the `bpy` module,
+  procedural PBR materials, no textures, no third-party models), compressed with the project's meshopt step. Names
+  and shapes are invented and carry no maker's marks; they are generic firearm forms, not copies of real products.
+- Armour pieces (helmets, vests, suit, gloves, knee and thigh guards, boots) are built per body inside the character
+  pipeline by `tools/characters/armor.py` from the CC0 MakeHuman bodies already listed above (same method as the
+  outfits: shells pushed from the body surface, rigid parts bound to bones).
+- Weapon and armour numbers (damage, range, rates, protection, weight) are game-design values, not real ballistics.
+- All weapon sounds are synthesized in the browser with WebAudio (`src/combat/guns.ts`); no recorded audio.
+
 ## Hero and Destroyer insignia
 
 `public/assets/characters/insignia_hero.png` (globe) and `insignia_destroyer.png` (spiked skull) are original

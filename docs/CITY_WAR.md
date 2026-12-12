@@ -296,11 +296,62 @@ outside fullscreen asks for fullscreen and landscape again.
 **Phones.** On touch devices the game uses the low preset with fewer pedestrians, cars and trees, a shorter draw
 distance, no antialiasing, and lets the frame governor drop the resolution further (to 45%).
 
+## Weapons, armour and loadouts
+
+Every player carries a loadout: a melee weapon, a sidearm and a primary, and armour by body part. The numbers are in
+`src/conflict/arms.ts`, shared by the authority and the game.
+
+| Weapon | Class | Damage | Range (full / max) | Rate | Magazine / reserve | Reload |
+| --- | --- | --- | --- | --- | --- | --- |
+| KX-7 combat knife | melee | 26 | 2.2 m reach | 0.42 s | | |
+| Riot baton | melee | 34 | 2.7 m reach | 0.78 s | | |
+| P-9 service pistol | sidearm | 19 | 14 / 45 m | 0.2 s, semi | 15 / 60 | 1.45 s |
+| K-7 compact SMG | primary | 13 | 12 / 40 m | 0.07 s, auto | 32 / 128 | 1.9 s |
+| R-16 assault rifle | primary | 19 | 30 / 95 m | 0.105 s, auto | 30 / 120 | 2.35 s |
+| S-12 pump shotgun | primary | 9 pellets x 11 | 6 / 26 m | 0.85 s, pump | 7 / 35 | 0.52 s a shell |
+| L-50 marksman rifle | primary | 78 | 120 / 220 m | 1.35 s, bolt | 5 / 25 | 3.1 s |
+
+Armour: patrol and ballistic helmets (head), soft body armour and a plate carrier (torso), an armoured tactical suit
+(torso, arms, legs), hard-knuckle gloves, knee and thigh guards, combat boots. Each piece protects its body zones by a
+share (at most 70% in total on a zone), has durability that what it stops wears down, and weighs something: above 6 kg
+carried, every kilogram slows the player by 1.6%, down to 78% at most. The plate carrier is 7.5 kg.
+
+**Who decides.** The client says only "I fire at this target, facing this way" (`shoot {to, ry, aim}`). The authority
+checks the weapon in hand, the round in the magazine, the reload, the draw time and the fire rate (a budget refilled by
+its clock), range, the aim cone and the line of fire through the buildings, then rolls the hit from the weapon's spread
+at that distance (worse moving, better aimed), the body zone, the damage with its range falloff and the zone multiplier,
+and the armour's share and wear. Ammunition, reloads (`reload`), slot changes (`equip`), drops and pick-ups are all
+the authority's. The loadout (`loadout`) can only change at the player's base, at a supply depot, or in the 30 s after
+entering the city, and not within 5 s of being hurt. A Destroyer who fires is wanted by the police for 30 s.
+
+**Supply depots.** Two, at street corners, from the street grid (`src/conflict/arms.ts` `DEPOTS`): 10th Ave and
+W 46th St, and Madison Ave and E 45th St. A ring marks them in the street.
+
+**On the street.** Someone who goes down drops their primary and a box of rounds. Weapons and boxes lie in the street
+for 3 minutes (40 at most); F picks one up.
+
+**In the game.** The weapons are original models (`tools/weapons/build_weapons.py`, Blender, about 13,000 triangles
+for all seven, 195 KB compressed). The characters hold them with two-bone arm IK on top of the motion capture: the right
+hand on the grip, the support hand on the handguard (the pump on the shotgun), the upper body turned into a rifle
+stance, the head down on the stock when aimed; low ready when not fighting. Recoil kicks the weapon and the camera;
+the pistol slide and the bolts cycle, the shotgun pumps and the marksman rifle works its bolt after every shot; reloads
+take the magazine out and put a new one in from the belt (the shotgun loads shell by shell). Muzzle flashes, tracers and
+ejected casings come from small pools; fire, reload, dry-fire and switch sounds are synthesized (WebAudio) and fall off
+with distance. Armour pieces are part of each character model (`tools/characters/armor.py`) and are shown as worn; a
+helmet hides the hair. Everyone sees everyone's weapon, shots, reloads and armour from the authority's view.
+
+**Controls.** Desktop: left button or J fires (hold for automatic fire), right button aims (over the shoulder; the
+marksman rifle looks through its scope), R reloads, 1-3 pick the melee weapon, sidearm or primary, 4 or X the fists,
+G drops the weapon in hand, F picks up, B opens the loadout. Phone: with a gun in hand the Punch button becomes Fire
+(hold), Elbow becomes Aim (toggle) and Head becomes Reload; the weapon chips above the ammunition count switch weapons.
+Aim assist picks the enemy closest to the crosshair (a wider cone on touch screens). Bots in solo play carry the same
+loadouts and shoot through the authority like anyone.
+
 ## Tests
 
 | Command | What it covers |
 | --- | --- |
-| `npm run test:citywar` | Rules scenarios (81 checks): factions and balance, movement validation, a full robbery (incident, 911, police, heroes, capture, outcome), arrests, prison, bribe success and failure, dig and tunnel, distraction, takeover, concurrent incidents, side-switch exploits, persistence through `save()`. |
+| `npm run test:citywar` | Rules scenarios (144 checks), with weapons (loadouts, ammunition, reloads, fire rate, each weapon's damage by distance, hits the client cannot invent, armour wear, melee weapons, pick-ups): factions and balance, movement validation, a full robbery (incident, 911, police, heroes, capture, outcome), arrests, prison, bribe success and failure, dig and tunnel, distraction, takeover, concurrent incidents, side-switch exploits, persistence through `save()`. |
 | `npm run test:security` | Server-side checks (57): walls (inside a building, cutting through one, out of the district, a building corner), hits through a building, facing and the spinning attack, sign-in tokens (valid, other key, expired, wrong issuer, anonymous, bad user id, forged user, `alg: none`, key caching), guest-to-account, saved progress, nearby-only updates, idle disconnect, stale-player cleanup. |
 | `npm run test:server` | Real WebSocket clients against the server, fast-forwarded ×10 (47 or 48 checks depending on the random bribe outcome, about 2 minutes). The scripted players walk along the streets, since the server refuses moves through buildings. Covers validation and anti-exploit, two Destroyers captured by two Heroes, Hero victory, disconnect and reconnect, server restart keeping prisoners and the city, locked back door, bribe (success or failure, both handled), serving a sentence, a Destroyer victory and a Hero victory running at the same time, and accounts (guest to account, a second device, forged and expired tokens refused). |
 | `npm run test:cloudflare` | The same network test against the Cloudflare Worker in wrangler's local runtime, saving to a Supabase stand-in (`tests/mock-supabase.mjs`; needs `npm run build:cloudflare` first). It adds saved progress: only account players are saved, and after the city row is deleted and the Worker restarted, an account gets its money and stats back. |
@@ -325,7 +376,7 @@ Browser checks (headless Chromium, screenshots) were run in both modes.
 - The server's walls are the building footprints. Parked cars, trees and street furniture are not walls on the
   server.
 - Incidents happen at storefronts. There are no building interiors.
-- Players fight hand to hand. Only police officers carry pistols.
+- The authority rolls hits from distance and spread; it does not trace bullets through cars or street furniture, only buildings.
 - Prisoners keep their own clothes. There is no prison uniform yet.
 - Bots exist only in solo play. On the server only real players fight. Police and prison guards are simulated by the
   server in both modes.

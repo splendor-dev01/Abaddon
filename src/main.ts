@@ -399,6 +399,7 @@ function update(dt) {
   updLocation(dt);
 }
 import { FSTAT } from './street/facades';
+import { GUN_IN } from './combat/gunInput';
 import { TSTAT } from './world/streaming';
 window.__fl = {
   SHADOW,
@@ -437,6 +438,7 @@ window.__fl = {
   gScene,
   gCam,
   cam,
+  GUN_IN,
 };
 boot().catch((e) => {
   console.error(e);
