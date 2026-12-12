@@ -103,8 +103,12 @@ export function mkFighter(o) {
 }
 // a character model loaded on demand (the other-gender Hero or Destroyer): re-dress everyone who was waiting for it
 onBaseLoaded.push((name) => {
-  for (const f of FIGHTERS)
-    if (f.rig && f.skin && f.rig.human.base !== name && fighterLook(f.skin, f.side).base === name) attachRig(f);
+  for (const f of FIGHTERS) {
+    if (!f.rig || !f.skin) continue;
+    // drawn in a stand-in body (Human.standIn), or in another look until this model was there (faction alternates)
+    const h = f.rig.human;
+    if ((h.standIn || h.base !== name) && fighterLook(f.skin, f.side).base === name) attachRig(f);
+  }
 });
 export function attachRig(f) {
   if (f.rig) {

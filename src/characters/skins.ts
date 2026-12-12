@@ -42,6 +42,7 @@ const HAIR_PIECES = [
 export const STREET_SET = SETS.findIndex((s) => s.id === 'street');
 /** Index of the faction set: the Hero (side h) or the Destroyer (side v), the default look of players. */
 export const FACTION_SET = SETS.findIndex((s) => s.id === 'faction');
+export const DUO_SET = SETS.findIndex((s) => s.id === 'duo');
 export function defaultSkin(side) {
   const p = (side === 'h' ? HERO_P : VILL_P)[0];
   return {
@@ -95,6 +96,7 @@ export function fighterLook(sk, side): Look {
   if (side === 'p' || side === 'g') return uniformLook(sk, side);
   const set = SETS[sk.sk] || SETS[0];
   if (set.id === 'street') return streetFighterLook(sk, side);
+  if (set.id === 'duo') return duoLook(sk.gd === 1);
   if (set.id === 'faction') {
     // Body picks the gender (0 man, 1 woman). The other-gender models load on first use; until then the character shows
     // in the faction's default body (fighters.ts re-dresses them when the model arrives)
@@ -337,5 +339,22 @@ export function streetLook(female: boolean): Look {
     rawSkin: true,
     // body faces at the borders of the clothes take the clothes' colours, so no skin shows through at joints
     regions: female ? { pelvis: 7, upperarm: 4, forearm: 1, thigh: 7, shin: 7, foot: 8 } : { torso: 6, pelvis: 7, upperarm: 1, forearm: 1, thigh: 7, shin: 7, foot: 8 },
+  };
+}
+
+/**
+ * The two characters of the ABADDON character sheet (reference/concepts/target-character-duo.png), built by
+ * tools/characters/duo.py: every garment and the hair carry their own base colour / ORM / normal maps, and the skin
+ * texture has the face painted from the drawing, so nothing here is tinted. A fixed design, like the faction armour.
+ */
+export function duoLook(female: boolean): Look {
+  const p = ['duo_tee', 'duo_jacket', 'duo_pants', 'duo_shoes', 'duo_gloves', 'duo_backpack', 'duo_acc', 'duo_hair', 'mh_lashes'];
+  return {
+    base: female ? 'duo_female' : 'duo_male',
+    pieces: p,
+    colors: { SKIN: female ? '#6b4330' : '#5b3a29' },
+    rawSkin: true,
+    // the body under the clothes is hidden by the garments' cover bits; borders keep the skin texture
+    regions: {},
   };
 }

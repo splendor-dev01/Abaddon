@@ -939,9 +939,10 @@ def _strap(bm, rl, a, b, out, w, t, role):
     add_prim(bm, rl, 'cube', M, role)
 
 
-def street_tee(ctx, name, female):
+def street_tee(ctx, name, female, z0=None):
     mid = _mid_y(ctx)
-    z0 = ctx.waist + 0.13 if female else ctx.hip.z - 0.03  # crop top ends under the ribs
+    if z0 is None:
+        z0 = ctx.waist + 0.13 if female else ctx.hip.z - 0.03  # crop top ends under the ribs
     sleeve = 0.32 if female else 0.42
     ez = ctx.spine1.z + (0.07 if female else -0.01)
 
@@ -962,7 +963,7 @@ def street_tee(ctx, name, female):
     return [tee, mark]
 
 
-def street_jacket(ctx, name, female):
+def street_jacket(ctx, name, female, base_off=0.021, decimate=0.5):
     mid = _mid_y(ctx)
     wr = abs(ctx.wr.x)
     hem = ctx.waist + 0.12 if female else ctx.hip.z - 0.0
@@ -988,7 +989,7 @@ def street_jacket(ctx, name, female):
     bust = min(tv, key=lambda c: c.y)  # most forward point of the chest
 
     def off(co):
-        o = 0.021 + 0.004 * _vnoise(co, 0.08)
+        o = base_off + 0.004 * _vnoise(co, 0.08)
         if co.y < mid and hem < co.z < bust.z and abs(co.x) < abs(ctx.sh.x) - 0.02:
             o += max(0.0, co.y - (bust.y + 0.005)) * 0.9  # fabric falls straight from the chest, it does not hug under it
         if abs(co.x) > abs(ctx.el.x) - 0.02:  # sleeves pushed up and bunched on the forearm
@@ -1023,7 +1024,7 @@ def street_jacket(ctx, name, female):
 
     bands = [0.05, 0.9, 1.0, 1.22, 1.72] if female else [1.08, 1.22, 1.72]
     cuts = _arm_cuts(ctx, bands) + [(Vector((0, 0, hem + 0.05)), Vector((0, 0, 1)))]
-    jacket = shell(ctx, name + '_body', pred, off, role, decimate=0.5, rim=0.004, rim_role=DARK, subdiv=1, cuts=cuts, lift=(1.2, 1.08))
+    jacket = shell(ctx, name + '_body', pred, off, role, decimate=decimate, rim=0.004, rim_role=DARK, subdiv=1, cuts=cuts, lift=(1.2, 1.08))
     # hood lying on the shoulders, and the collar around the neck
     nv = _verts(ctx, ['neck'])
     nyb = max(c.y for c in nv)
@@ -1049,13 +1050,14 @@ def street_jacket(ctx, name, female):
     return [jacket, rigid(ctx, name + '_hood', hood, hood_w)]
 
 
-def street_pants(ctx, name, female):
+def street_pants(ctx, name, female, high_waist=False):
     top = ctx.hip.z + (0.13 if female else 0.07)
     cuff0 = ctx.an.z + 0.035
+    regions = (R['pelvis'], R['thigh'], R['shin']) + ((R['torso'],) if high_waist else ())  # high: up over the belly
 
     def pred(i):
         r, c = ctx.region[i], ctx.co[i]
-        return r in (R['pelvis'], R['thigh'], R['shin']) and cuff0 < c.z < top
+        return r in regions and cuff0 < c.z < top
 
     def off(co):
         o = 0.026 if co.z > ctx.kn.z - 0.05 else 0.012 + 0.016 * _sstep(cuff0 + 0.05, cuff0 + 0.2, co.z)

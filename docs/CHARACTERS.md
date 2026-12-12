@@ -148,6 +148,60 @@ way. A player with a bare head wears real hair (male short02, female ponytail01)
 short hair that is part of those pieces. Helmet and hood hide the eyebrows and eyelashes. The asset list and the logo
 and trademark edits are in DATA_SOURCES.md.
 
+## ABADDON Duo (the character-sheet pair)
+
+`duo_male.glb` and `duo_female.glb` are the two characters of `reference/concepts/target-character-duo.png`, built by
+`tools/characters/duo.py` through `build_humans.py --only duo_male` / `--only duo_female`. They share the game's body,
+the 31-bone CMU rig (bone names and orientation unchanged) and all 16 clips with the other bases, so walking, running,
+melee, weapon draw, hit and get-up all play on them. In game: Skin "ABADDON Duo" in the character menu; Body picks him
+or her. The model downloads the first time somebody wears it (phones keep memory low).
+
+How each part is made:
+
+* **Face.** Five landmarks marked on the sheet per character (eyes, nose tip, mouth, chin) are matched to the same
+  points of the 3D head. A similarity fit puts the head in image space, then a radial-basis warp moves the front of
+  the face so the 3D landmarks land on the drawn ones (clamped to ±12 mm). The drawing is projected onto the fitted face
+  through that mapping and blended into the CC0 skin texture with a feathered mask. The drawing's own shading is partly
+  divided out so the game lighting does not shade it twice. The skin of the whole body is re-toned to the drawn face.
+  The eyes keep the 3D eyelids; the eye texture is recoloured to the sheet's dark brown irises.
+* **Clothes.** The streetwear shells of `outfits.py` (open jacket with white sleeve bands / white upper sleeves and
+  purple bands, tee or crop top, cargo joggers with side stripe / diagonal purple strap, belt, gloves, backpack),
+  unwrapped and painted into PBR maps (base colour, ORM = occlusion/roughness/metalness, normal) per garment.
+  Colour edges are evaluated per texel, from the garment's own coordinates, not per face. Fabric relief (fleece, rib,
+  twill, nylon, leather) is a height field turned into the normal map. Underarm membranes that a body-offset shell
+  makes between arm and torso are cut away.
+* **Shoes.** High-top sneakers lofted on a last (outsole, midsole, upper, padded collar, laces, tongue pull) and
+  painted per texel: white toe box and quarter, black mudguard, eyestay and heel; purple collar, chevron and outsole
+  for her. The side mark is the ABADDON chevron, not a commercial logo.
+* **Hair.** His: 320 coiled twists on the crown over a skin fade painted into the scalp. Hers: 40 cornrows snapped to
+  the scalp, a purple tie, a high ponytail and 16 long braids falling behind her shoulder. Hoops (her), a stud (him).
+* **Branding.** The chest mark, pocket tags, glove backs and backpack carry the ABADDON winged-V / chevron, drawn by
+  the build script.
+
+Mobile figures (measured on the built files):
+
+| | Him | Her |
+|---|---|---|
+| Triangles (body 27,036 + clothes + hair, without the armour set) | 72,624 | 76,610 |
+| Vertices | 52,834 | 57,108 |
+| Joints / clips | 33 / 16 | 33 / 16 |
+| Shipped GLB (meshopt + WebP) | 2.45 MB | 2.52 MB |
+| Uncompressed GLB (`assets-src/duo/*_raw.glb`) | 7.2 MB | 7.5 MB |
+
+Texture sizes per character: skin 2048², jacket and pants 1024², tee, shoes, backpack and hair 512², gloves 256²,
+accessories 128², eyes 1024² (resized to 256² in the shipped file). Every garment has base colour + ORM + normal.
+On phones the game halves large textures at load (`core/texcap.ts`); distance LOD (16 %) applies as for every person.
+
+Deliverables: `assets-src/duo/duo_male.blend`, `duo_female.blend` (editable, textures linked from `tex/`),
+`assets-src/duo/*_raw.glb` (rigged, uncompressed), `assets-src/duo/tex/` (every source map, PNG + JPEG),
+`public/assets/characters/duo_*.glb` (shipped). Views and poses: `docs/visual/duo/{male,female}_{views,poses}.png`.
+
+Limits, stated plainly: the sheet shows only the front, so sides and back are interpreted. The faces are 80–90 px wide
+in the sheet, so the painted face carries that resolution, and the 3D face shape is the MakeHuman head warped at five
+points, not a sculpt: the likeness is close in colour and features, not exact. The jacket is a body-offset shell, so
+it hugs the body more than the drawn jacket and its hood is simpler. Hands, laces and the backpack are lower in detail
+than the drawing.
+
 ## Limitations
 
 * Skin, clothes and hair have colour textures only: no normal, roughness or AO maps yet. The armour is untextured

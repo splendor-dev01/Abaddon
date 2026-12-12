@@ -15,7 +15,7 @@ Run:  python -I tools/characters/build_humans.py [--only name,...]
 """
 import bpy, json, math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # our own outfits.py (python -I drops it)
-import outfits, mhproxy, faction, armor
+import outfits, mhproxy, faction, armor, duo
 from mathutils import Vector, Quaternion, Matrix
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
@@ -41,6 +41,9 @@ CHARACTERS = {
     # the same two characters in the other gender (picked with Body on the setup screen)
     'hero_f':        dict(gender=0.0, age=0.45, muscle=0.7, weight=0.42, ethnic=(0.9, 0.03, 0.07)),
     'destroyer_m':   dict(gender=1.0, age=0.43, muscle=0.8, weight=0.4, ethnic=(0.6, 0.05, 0.35)),
+    # the two players of the owner's character sheet (reference/concepts/target-character-duo.png), textured (duo.py)
+    'duo_male':      dict(gender=1.0, age=0.44, muscle=0.6, weight=0.36, ethnic=(0.9, 0.03, 0.07)),
+    'duo_female':    dict(gender=0.0, age=0.42, muscle=0.55, weight=0.38, ethnic=(0.88, 0.04, 0.08)),
     'civ_male_a':    dict(gender=1.0, age=0.55, muscle=0.50, weight=0.55, ethnic=(0.8, 0.1, 0.1)),
     'civ_male_b':    dict(gender=1.0, age=0.80, muscle=0.40, weight=0.75, ethnic=(0.1, 0.1, 0.8)),
     'civ_male_c':    dict(gender=0.9, age=0.42, muscle=0.45, weight=0.35, ethnic=(0.1, 0.8, 0.1)),
@@ -73,6 +76,7 @@ FACTION_CLIPS = {
     'draw':   ('139_05.bvh', 61, 421, True, False),    # pull a gun (weapon handling; no weapon exists in the game yet)
 }
 FACTION = ('hero', 'destroyer', 'hero_f', 'destroyer_m')
+FULL_CLIPS = FACTION + ('duo_male', 'duo_female')  # characters that get the extra clips (weapon draw, sprint...)
 # MakeHuman system assets per character (assets-src/makehuman/system, vendored by vendor_mh_system.py).
 # skin: skin material; hair/suits/shoes: alternatives a civilian may wear; brows/lashes are always worn.
 MALE_FACE = dict(brows='eyebrow001', lashes='eyelashes01')
@@ -83,10 +87,12 @@ ASSETS = {
     # clothes: outfits.build_street_outfits; hair: the sculpted street_hair, or real (textured strand-card) MakeHuman hair
     'street_male':   dict(skin='young_african_male', hair=['short02', 'afro01', 'short04'], **MALE_FACE),
     'street_female': dict(skin='young_african_female', hair=['braid01', 'ponytail01', 'long01'], **FEMALE_FACE),
-    'hero':          dict(skin='young_african_male', hair=[], **MALE_FACE),
-    'destroyer':     dict(skin='young_african_female', hair=[], **FEMALE_FACE),
-    'hero_f':        dict(skin='young_african_female', hair=[], **FEMALE_FACE),
-    'destroyer_m':   dict(skin='young_african_male', hair=[], **MALE_FACE),
+    'hero':          dict(skin='young_african_male', hair=[], brows=None, lashes='eyelashes01'),
+    'duo_male':      dict(skin='young_african_male', hair=[], brows=None, lashes='eyelashes01'),
+    'duo_female':    dict(skin='young_african_female', hair=[], brows=None, lashes='eyelashes02'),
+    'destroyer':     dict(skin='young_african_female', hair=[], brows=None, lashes='eyelashes02'),
+    'hero_f':        dict(skin='young_african_female', hair=[], brows=None, lashes='eyelashes02'),
+    'destroyer_m':   dict(skin='young_african_male', hair=[], brows=None, lashes='eyelashes01'),
     'civ_male_a':    dict(skin='young_african_male', hair=['afro01', 'short04'], suits=['male_casualsuit01', 'male_casualsuit03', 'male_worksuit01'],
                           shoes=['shoes01', 'shoes02'], **MALE_FACE),
     'civ_male_b':    dict(skin='old_caucasian_male', hair=['short04', 'short02'], suits=['male_elegantsuit01', 'male_casualsuit02', 'male_casualsuit04'],
@@ -350,7 +356,8 @@ def build_mh_pieces(name, ctx, arm, body, P, shift, remap, per_vertex):
         out.append(ob)
         if alpha:
             tex_avg[piece_name] = image_mean(ob.data.materials[0].node_tree.nodes['Image Texture'].image)
-    add('eyebrows', a['brows'], 'mh_brows', alpha=True)
+    if a.get('brows'):  # the duo's brows are painted from the drawing
+        add('eyebrows', a['brows'], 'mh_brows', alpha=True)
     add('eyelashes', a['lashes'], 'mh_lashes', alpha=True)
     for h in a.get('hair', []):
         add('hair', h, 'mh_hair_' + h, alpha=True)
@@ -552,7 +559,7 @@ def main():
     bpy.context.scene.render.fps = OUT_FPS
     clip_samples = {}
     clip_travel = {}
-    want_faction = only is None or bool(only & set(FACTION))
+    want_faction = only is None or bool(only & set(FULL_CLIPS))
     all_clips = dict(CLIPS, **(FACTION_CLIPS if want_faction else {}))
     for cname, (fname, a, b, in_place, loop) in all_clips.items():
         src = import_bvh(os.path.join(SRC, 'mocap', 'cmu', fname))
@@ -619,10 +626,12 @@ def main():
             extra = outfits.build_player_outfits(ctx)
         elif name.startswith('street'):
             extra = outfits.build_street_outfits(ctx, c['gender'] < 0.5)
+        elif name.startswith('duo'):
+            extra = duo.build_duo(ctx, c['gender'] < 0.5, os.path.join(SYS, 'skins', skin, skin + '_diffuse.jpg'))
         else:
             extra = outfits.build_civilian_outfits(ctx, c['gender'] < 0.5)
         # tactical armour (src/conflict/arms.ts) for the characters players and bots fight as
-        if name in FACTION or name.startswith('street'):
+        if name in FACTION or name.startswith('street') or name.startswith('duo'):
             extra += armor.build_armor(ctx, c['gender'] < 0.5)
         mh_pieces, tex_avg = build_mh_pieces(name, ctx, arm, body, P, shift, remap, per_vertex)
         extra += mh_pieces
@@ -631,12 +640,12 @@ def main():
         cover_bits = outfits.tag_body_cover(ctx, extra)
         dst_hip_h = (arm.matrix_world @ arm.data.bones['Hips'].head_local).z
         for cname, (sname, s, in_place, src_hip_h) in clip_samples.items():
-            if cname in FACTION_CLIPS and name not in FACTION:
+            if cname in FACTION_CLIPS and name not in FULL_CLIPS:
                 continue
             retarget(bpy.data.objects[sname], arm, s, cname, in_place, dst_hip_h / src_hip_h)
         arm['abaddon'] = json.dumps({'hipHeight': round(dst_hip_h, 4), 'cover': cover_bits, 'texAvg': tex_avg,
                                      'clipSpeed': {k: round(v * dst_hip_h, 3) for k, v in clip_travel.items()
-                                                   if name in FACTION or k not in FACTION_CLIPS}})
+                                                   if name in FULL_CLIPS or k not in FACTION_CLIPS}})
         arm.animation_data.action = None  # rest pose stays the bind pose; the exporter samples each action
         # export only this character
         for o in bpy.context.scene.objects:
@@ -648,6 +657,9 @@ def main():
                                   export_skins=True, export_morph=False, export_apply=False, export_yup=True,
                                   export_image_format='AUTO', export_texcoords=True, export_normals=True, export_attributes=True, export_extras=True)
         log('wrote', path, os.path.getsize(path) // 1024, 'KB')
+        if name.startswith('duo'):  # the editable source scene (textures referenced from assets-src/duo/tex)
+            bpy.ops.wm.save_as_mainfile(filepath=os.path.join(SRC, 'duo', name + '.blend'), copy=True, relative_remap=True)
+            log('wrote', name + '.blend')
 
 
 main()

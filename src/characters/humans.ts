@@ -52,7 +52,11 @@ export const SETS = [
   // the faction characters (tools/characters/faction.py): the Hero for Team Save the World, the Destroyer for Team
   // Destroy the World. The player's side picks the character; the default for players since 2026-12-12
   { id: 'faction', n: 'Hero / Destroyer', hg: 0 },
+  // the two characters of the ABADDON character sheet (tools/characters/duo.py): their own PBR textures, a fixed design
+  { id: 'duo', n: 'ABADDON Duo', hg: 0 },
 ];
+/** The character-sheet pair: loaded only when somebody wears them (ensureBase). */
+export const DUO_BASES = ['duo_male', 'duo_female'];
 export const FACTION_BASES = ['hero', 'destroyer'];
 /** The same two characters in the other gender: loaded only when somebody in the game wears them (phone memory). */
 export const FACTION_ALT = ['hero_f', 'destroyer_m'];
@@ -505,11 +509,14 @@ export class Human {
   body: T.SkinnedMesh = null;
   extras: T.Object3D[] = [];
   base: string;
+  /** Drawn with another loaded body while look.base downloads (re-dressed by onBaseLoaded). */
+  standIn = false;
   constructor(look: Look) {
     LIVE.add(this);
     // a body not downloaded yet: stand in with a loaded one of the same kind and fetch it (fighters are re-dressed
     // when it lands, see onBaseLoaded)
     let B = BASES[look.base];
+    this.standIn = !B;
     if (!B) {
       ensureBase(look.base);
       const fem = /female|_f$|destroyer$/.test(look.base);
@@ -548,6 +555,12 @@ export class Human {
           }
           o.material = m;
           this.mhMats[o.name] = m;
+          this.pieces[o.name] = o;
+        } else if (o.name.startsWith('duo_') && !geo.getAttribute('_region') && !geo.getAttribute('_role')) {
+          // character-sheet garments and hair: their own base colour / ORM / normal maps (tools/characters/duo.py)
+          const m = o.material as T.MeshStandardMaterial;
+          m.envMap = envTex;
+          m.envMapIntensity = 0.45 * envScale;
           this.pieces[o.name] = o;
         } else if (geo.getAttribute('_role')) {
           o.material = this.pieceMat;

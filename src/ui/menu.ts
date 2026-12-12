@@ -13,6 +13,7 @@ import {
   cleanSkin,
   STREET_SET,
   FACTION_SET,
+  DUO_SET,
   HAIR_STYLES,
   defaultSkin,
 } from '../characters/skins';
@@ -106,8 +107,10 @@ export function refreshMenu(rebuild) {
   $('setNote').hidden = !street;
   // the faction armour is a fixed design: none of the colour or armour options apply to it, so they are not shown
   const faction = S.skin.sk === FACTION_SET;
-  $('custom').hidden = faction;
+  const duo = S.skin.sk === DUO_SET;
+  $('custom').hidden = faction || duo;
   $('factNote').hidden = !faction;
+  $('duoNote').hidden = !duo;
   $('segHair').hidden = $('hairH').hidden = !street;
   for (const id of ['tones', 'segHead', 'segCape'])
     for (const b of $(id).querySelectorAll('button')) (b as HTMLButtonElement).disabled = street;

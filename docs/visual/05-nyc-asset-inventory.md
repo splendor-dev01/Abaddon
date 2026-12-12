@@ -42,6 +42,7 @@ tracks **visual/geometry assets** and their approval state against the style gui
 | Asset | Source | Licence | State |
 |---|---|---|---|
 | 10 character GLBs | MakeHuman CC0 + MPFB2 CC0 rig + CMU mocap + original outfits | CC0/PD/original | ✅ |
+| ABADDON Duo (`duo_male.glb`, `duo_female.glb`) | MakeHuman CC0 body + CMU rig/clips; original clothes, shoes, hair, PBR maps; face projected from the approved sheet `target-character-duo.png` (`tools/characters/duo.py`) | CC0/PD/original | ✅ first version (selectable skin "ABADDON Duo") |
 | Portrait JPGs (UI) | generated for UI, labelled as UI art | generated origin | ✅ |
 
 ## E. UI

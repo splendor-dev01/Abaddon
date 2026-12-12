@@ -7,6 +7,8 @@
 <script type="module">
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 const q = new URLSearchParams(location.search);
 const names = (q.get('c') || 'player_male').split(',');
 const clip = q.get('clip') || '';
@@ -21,17 +23,21 @@ scene.add(new T.HemisphereLight(0xdfe8ff, 0x403830, 1.2));
 const sun = new T.DirectionalLight(0xfff2e0, 2.5); sun.position.set(2, 4, 3); sun.castShadow = true; scene.add(sun);
 const ground = new T.Mesh(new T.PlaneGeometry(20, 20), new T.MeshStandardMaterial({ color: 0x55585c }));
 ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
-const loader = new GLTFLoader();
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder); // the shipped files are meshopt-compressed
+// a neutral studio environment, as the game gives characters (metal reads as metal, not black)
+scene.environment = new T.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.5;
 const info = [];
 const mixers = [];
 const views = { front: [0, 1, 4.6], side: [4.6, 1, 0], back: [0, 1, -4.6], three: [3, 1.2, 3.6] };
 const v = views[q.get('view') || 'front'];
-cam.position.set(v[0] * Math.max(1, names.length * 0.5), v[1], v[2] * Math.max(1, names.length * 0.5));
-cam.lookAt(0, 0.9, 0);
+const dist = parseFloat(q.get('dist') || '1'), ty = parseFloat(q.get('ty') || '0.9');
+cam.position.set(v[0] * Math.max(1, names.length * 0.5) * dist, ty + (v[1] - 0.9) * dist, v[2] * Math.max(1, names.length * 0.5) * dist);
+cam.lookAt(0, ty, 0);
 let loaded = 0;
 names.forEach((n, i) => loader.load(`/public/assets/characters/${n}.glb`, g => {
   const o = g.scene; o.position.x = (i - (names.length - 1) / 2) * 0.9;
-  o.traverse(m => { if (m.isMesh) { m.castShadow = true; } });
+  const hide = (q.get('hide') || '').split(',').filter(Boolean); o.traverse(m => { if (m.isMesh) { m.castShadow = true; if (hide.some(h => m.name.startsWith(h))) m.visible = false; } });
   scene.add(o);
   const box = new T.Box3().setFromObject(o);
   info.push(`${n}: h=${(box.max.y - box.min.y).toFixed(3)} clips=[${g.animations.map(a => a.name + ':' + a.duration.toFixed(2)).join(' ')}]`);
