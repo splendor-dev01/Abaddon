@@ -20,8 +20,11 @@
   }
   window.__bootErr = show;
   try {
-    var c = document.createElement('canvas');
-    if (!(c.getContext('webgl2') || c.getContext('webgl'))) show('This browser cannot show 3D graphics. Update Chrome or try another browser.');
+    var c = document.createElement('canvas'), gl = c.getContext('webgl2') || c.getContext('webgl');
+    var ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+    if (!gl) show('This browser cannot show 3D graphics right now. ' + (ios ? 'Close other Safari tabs and reload; make sure Lockdown Mode is off (Settings, Privacy & Security); iOS 15 or newer is needed.' : 'Close other tabs and reload, or update your browser.'));
+    // give the test context straight back: Safari allows only a few at a time
+    else if (gl.getExtension('WEBGL_lose_context')) gl.getExtension('WEBGL_lose_context').loseContext();
   } catch (e) {}
   window.addEventListener('error', function (e) {
     var l = document.getElementById('loading'), tg = e.target;

@@ -11,13 +11,33 @@ export const LEGACY_LIGHT = Math.PI;
 
 export const cv = $('view') as HTMLCanvasElement;
 export function createRenderer() {
-  try {
-    // phones: no multisample antialiasing (a large share of a phone GPU's frame at native resolution)
-    return new T.WebGLRenderer({ canvas: cv, antialias: !isTouch, powerPreference: 'high-performance' });
-  } catch (e) {
-    fail('This browser couldn’t start 3D graphics. Try another browser or device.');
-    throw e;
-  }
+  // Phones (Safari on iPhone above all) can refuse a demanding context when memory is short: try lighter settings
+  // before giving up, and say why if none works.
+  const tries: T.WebGLRendererParameters[] = [
+    { canvas: cv, antialias: !isTouch, powerPreference: 'high-performance' },
+    { canvas: cv, antialias: false, powerPreference: 'default' },
+    { canvas: cv, antialias: false, powerPreference: 'low-power', stencil: false, failIfMajorPerformanceCaveat: false },
+  ];
+  let err: any = null;
+  for (const o of tries)
+    try {
+      return new T.WebGLRenderer(o);
+    } catch (e) {
+      err = e;
+      console.warn('3D context refused with', o.powerPreference, e);
+    }
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const tips = ios
+    ? 'On iPhone or iPad: close other Safari tabs and reload; make sure Lockdown Mode is off (Settings, Privacy &amp; Security); the game needs iOS 15 or newer.'
+    : 'Close other tabs and reload, or update your browser. Chrome, Edge, Firefox and Safari 15+ all work.';
+  const why = String((err && err.message) || err || '').replace(/[<>&]/g, '').slice(0, 160);
+  fail(
+    'This browser couldn’t start 3D graphics.<br><br>' +
+      tips +
+      '<br><br><button type="button" onclick="location.reload()" style="padding:12px 24px;border-radius:24px;border:0;background:#35d46a;color:#05070d;font:700 16px system-ui">Reload</button>' +
+      (why ? '<br><br><small style="opacity:.55">' + why + '</small>' : ''),
+  );
+  throw err;
 }
 export const renderer = createRenderer();
 // A phone that runs out of graphics memory loses the 3D context: say so and reload in the lighter mode, rather than
