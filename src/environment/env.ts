@@ -9,7 +9,8 @@ export const ENV = {
   auto: false,
   rain: false,
   // high everywhere (phones get their own high profile below); the lighter mode after a lost 3D context starts low
-  quality: LITE ? 'low' : 'high',
+  // phones that report little memory (navigator.deviceMemory, Chrome on Android) start a step lower
+  quality: LITE ? 'low' : isTouch && (navigator as any).deviceMemory && (navigator as any).deviceMemory <= 2 ? 'low' : isTouch && (navigator as any).deviceMemory && (navigator as any).deviceMemory <= 4 ? 'medium' : 'high',
   stats: false,
   day: 1,
   night: 0,

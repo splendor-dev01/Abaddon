@@ -2,6 +2,7 @@
 // original armour and clothing). One GLB per body base; every outfit piece is in it, hidden until equipped.
 // A whole character is drawn with one palette material: each vertex carries a material role (`_role`), and the
 // body carries a region (`_region`) so covered regions can be painted as suit/clothing or hidden.
+import { capImage, capObject } from '../core/texcap';
 import * as T from 'three';
 import { seen } from '../core/cull';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -88,7 +89,8 @@ async function loadFabrics() {
   const dir = import.meta.env.BASE_URL + 'assets/characters/fabric/';
   try {
     for (let k = 0; k < FABRICS.length; k++) {
-      const [n, arm] = await Promise.all([img(dir + FABRICS[k] + '_n.jpg'), img(dir + FABRICS[k] + '_arm.jpg')]);
+      const [n0, arm] = await Promise.all([img(dir + FABRICS[k] + '_n.jpg'), img(dir + FABRICS[k] + '_arm.jpg')]);
+      const n = capImage(n0); // phones: at most TEX_CAP pixels on a side (core/texcap.ts)
       const c = document.createElement('canvas');
       c.width = n.width;
       c.height = n.height;
@@ -130,19 +132,53 @@ export async function meshoptDecoder() {
   } else console.warn('WebAssembly is unavailable in this browser; characters are decoded in JavaScript (slower load)');
   return MeshoptDecoderJS as unknown as typeof MeshoptDecoder;
 }
+// Downloads start as early as possible (startCharacterDownloads at boot) and run while the city is built; loadHumans
+// then only waits for what is not there yet. Each file is fetched and parsed once.
+const fetching: Record<string, Promise<any>> = {};
+let _loader: Promise<GLTFLoader> | null = null;
+const charLoader = () => (_loader ||= meshoptDecoder().then((d) => new GLTFLoader().setMeshoptDecoder(d)));
+function fetchBase(n: string) {
+  return (fetching[n] ||= charLoader().then((l) => l.loadAsync(import.meta.env.BASE_URL + 'assets/characters/' + n + CHAR_EXT)));
+}
+/** The bodies the first screen needs: the faction pair (the player and the bots wear them until their own arrive). */
+export const CORE_BASES = ['hero', 'destroyer'];
+/** Every other body, loaded after the loading screen, one at a time (whoever needs one is re-dressed when it lands). */
+// phones keep memory low: the older armour sets (player_*) load only if someone actually wears one (ensureBase)
+export const LATER_BASES = () => ['civ_male_a', 'civ_female_a', ...STREET_BASES, ...CIV_BASES, ...(isTouch ? [] : PLAYER_BASES)].filter((n) => !CORE_BASES.includes(n));
+export function startCharacterDownloads(names = CORE_BASES) {
+  for (const n of names) fetchBase(n).catch(() => {});
+}
+export async function loadLaterBases(each?: (n: string) => void) {
+  for (const n of LATER_BASES()) {
+    if (BASES[n]) continue;
+    pending.add(n);
+    try {
+      await loadHumans(undefined, [n]);
+      onBaseLoaded.forEach((fn) => fn(n));
+      each && each(n);
+    } catch (e) {
+      console.warn('Could not load character ' + n, e);
+    } finally {
+      pending.delete(n);
+    }
+  }
+}
+export const baseLoaded = (n: string) => !!BASES[n];
 export async function loadHumans(onProgress?: (k: number) => void, only?: string[]) {
   // the character files are quantized and meshopt-compressed (tools/characters/compress.sh)
-  const loader = new GLTFLoader().setMeshoptDecoder(await meshoptDecoder());
   const names = only || [...FACTION_BASES, ...PLAYER_BASES, ...STREET_BASES, ...CIV_BASES];
   let done = 0;
   await Promise.all(
     names.map(async (n) => {
-      const g = await loader.loadAsync(import.meta.env.BASE_URL + 'assets/characters/' + n + CHAR_EXT);
-      let meta: any = {};
-      g.scene.traverse((o: any) => {
-        if (o.userData && o.userData.abaddon) meta = JSON.parse(o.userData.abaddon);
-      });
-      BASES[n] = { scene: g.scene, clips: g.animations, meta };
+      if (!BASES[n]) {
+        const g = await fetchBase(n);
+        capObject(g.scene); // phones: smaller textures (core/texcap.ts)
+        let meta: any = {};
+        g.scene.traverse((o: any) => {
+          if (o.userData && o.userData.abaddon) meta = JSON.parse(o.userData.abaddon);
+        });
+        BASES[n] = { scene: g.scene, clips: g.animations, meta };
+      }
       onProgress && onProgress(++done / names.length);
     }),
   );
@@ -471,7 +507,14 @@ export class Human {
   base: string;
   constructor(look: Look) {
     LIVE.add(this);
-    const B = BASES[look.base] || BASES.player_male;
+    // a body not downloaded yet: stand in with a loaded one of the same kind and fetch it (fighters are re-dressed
+    // when it lands, see onBaseLoaded)
+    let B = BASES[look.base];
+    if (!B) {
+      ensureBase(look.base);
+      const fem = /female|_f$|destroyer$/.test(look.base);
+      B = (fem ? BASES.destroyer || BASES.civ_female_a : BASES.hero || BASES.civ_male_a) || Object.values(BASES)[0];
+    }
     this.base = look.base;
     this.meta = B.meta;
     this.model = SkeletonUtils.clone(B.scene);

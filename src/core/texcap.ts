@@ -30,8 +30,31 @@ function shrink(t: T.Texture) {
   if (!g) return;
   g.drawImage(im, 0, 0, c.width, c.height);
   if (typeof im.close === 'function') im.close(); // ImageBitmap: free the full-size copy
+  // already on the GPU at full size: release that copy, so the smaller one replaces it (otherwise the old storage stays)
+  t.dispose();
   t.image = c;
   t.needsUpdate = true;
+}
+const on = () => isTouch && !OFF;
+/** Shrink one texture now, before its first upload (loaders call this as soon as the image is there). */
+export function capTexture(t: T.Texture | null | undefined) {
+  if (on() && t && (t as any).isTexture && !done.has(t)) shrink(t);
+}
+/** Shrink a plain image (for textures built by hand from images). */
+export function capImage<I>(im: I): I | HTMLCanvasElement {
+  if (!on() || !im) return im;
+  const t = new T.Texture(im as any);
+  shrink(t);
+  return t.image as any;
+}
+/** Shrink every material texture under an object (a glTF scene, right after loading). */
+export function capObject(root: T.Object3D) {
+  if (!on()) return;
+  root.traverse((o: any) => {
+    const m = o.material;
+    if (!m) return;
+    for (const mm of Array.isArray(m) ? m : [m]) for (const k of KEYS) capTexture(mm[k]);
+  });
 }
 
 let last = 0;

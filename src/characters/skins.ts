@@ -1,7 +1,7 @@
 // Player looks. The saved/networked skin record keeps the prototype's fields (su, ac, gl, tn, hg, cp, bd, em)
 // and adds sk (skin set: Vanguard, Shadow Operative, Rogue Commander, Dread Knight, Celestial) and gd (body).
 import { clamp, pick } from '../core/util';
-import { CAPE_PIECES, CIV_BASES, HEADGEAR_PIECES, Look, SETS, ensureBase, mhPieces } from './humans';
+import { CAPE_PIECES, CIV_BASES, HEADGEAR_PIECES, Look, SETS, baseLoaded, ensureBase, mhPieces } from './humans';
 /* ================= characters ================= */
 export const HEADS = ['Bare', 'Helmet', 'Mask', 'Horns', 'Hood', 'Halo'],
   CAPES = ['None', 'Short', 'Long'],
@@ -258,7 +258,7 @@ const HAIRS = ['#120d0a', '#2a1c12', '#4a3020', '#6b4a2e', '#a07a4f', '#d6c09a',
 const SHOES = ['#1a1a1a', '#3d2b1f', '#e6e6e6', '#5a4632', '#20242c'];
 
 /** A random everyday outfit for one of the civilian bodies. Ordinary people never wear armour. */
-export function civilianLook(base = pick(CIV_BASES)): Look {
+export function civilianLook(base = pick(CIV_BASES.some(baseLoaded) ? CIV_BASES.filter(baseLoaded) : CIV_BASES)): Look {
   const female = base.includes('female');
   const hairs = mhPieces(base, 'mh_hair_'),
     suits = mhPieces(base, 'mh_suit_'),

@@ -44,14 +44,34 @@ export const hash01 = (i) => {
 };
 export const col = (h) => new T.Color(h).convertSRGBToLinear();
 export const isTouch = (window.matchMedia && matchMedia('(pointer: coarse)').matches) || 'ontouchstart' in window;
-/** Lighter mode, chosen after the phone ran out of graphics memory once (see core/renderer.ts). */
-export const LITE = (() => {
+const lsGet = (k: string) => {
   try {
-    return localStorage.getItem('abaddon-lite') === '1';
+    return localStorage.getItem(k);
   } catch (e) {
-    return false;
+    return null;
   }
-})();
+};
+/** The last session on this phone ended while the game was on screen, without the page being hidden or closed: the
+ *  browser killed it ("Aw, Snap!", out of memory). markRunning keeps the flag that tells. */
+export const CRASHED = !!isTouch && lsGet('abaddon-run') === '1' && !/[?&]lite=off/.test(location.search);
+/** Lighter mode: chosen after the phone ran out of graphics memory once (core/renderer.ts) or after a crash. */
+export const LITE = lsGet('abaddon-lite') === '1' || CRASHED;
+if (CRASHED)
+  try {
+    localStorage.setItem('abaddon-lite', '1');
+  } catch (e) {}
+export function markRunning(on: boolean) {
+  try {
+    if (on) localStorage.setItem('abaddon-run', '1');
+    else localStorage.removeItem('abaddon-run');
+  } catch (e) {}
+}
+// the flag is set while the game is on screen and cleared whenever the page is hidden or closed normally
+if (isTouch) {
+  markRunning(true);
+  document.addEventListener('visibilitychange', () => markRunning(!document.hidden));
+  window.addEventListener('pagehide', () => markRunning(false));
+}
 export const HERO = '#35d46a',
   VILL = '#ff3348';
 export function canvasEl(w, h) {

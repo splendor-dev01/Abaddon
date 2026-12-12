@@ -2,6 +2,7 @@
 // slabs on sidewalks. scripts/data/fetch_polyhaven.py stores each texture normalised to a mid-grey mean, so
 // multiplying by 2 x texel adds the material's structure (mortar joints, aggregate, slab seams) and keeps the colour
 // the surface already has. Textures tile at their real size (public/assets/textures/textures.json).
+import { capTexture } from '../core/texcap';
 import * as T from 'three';
 import { maxAniso } from '../core/renderer';
 
@@ -21,6 +22,7 @@ export function detailTex(id: string, onReady: () => void) {
     entry.tex = loader.load(
       import.meta.env.BASE_URL + 'assets/textures/' + id + '.jpg',
       () => {
+        capTexture(entry.tex);
         entry.ready = true;
         entry.waiting.forEach((f) => f());
         entry.waiting = [];

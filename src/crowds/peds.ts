@@ -1,6 +1,6 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 import * as T from 'three';
-import { CIV_BASES, Human } from '../characters/humans';
+import { CIV_BASES, Human, baseLoaded, disposeHuman } from '../characters/humans';
 import { TONES, civilianLook } from '../characters/skins';
 import { groundAt } from '../world/district';
 import { G, gb, gbAdd, gbGeo } from '../core/geom';
@@ -340,16 +340,58 @@ const _fr = new T.Frustum(),
 let peopleT = 0;
 const HIDDEN = new T.Matrix4().makeScale(0, 0, 0);
 const _lat = new T.Vector3();
+/** The passer-by bodies in use: those loaded at start; growCrowd adds the rest when they arrive. */
+let CROWD: string[] = [];
+let PEOPLE_K = 0;
 function initPeople(k) {
+  PEOPLE_K = k;
   PEOPLE_RANGE = QUAL[ENV.quality].peopleR || 70;
+  CROWD = CIV_BASES.filter(baseLoaded);
+  if (!CROWD.length) return;
   for (let i = 0; i < k; i++) {
-    const base = CIV_BASES[i % CIV_BASES.length];
+    const base = CROWD[i % CROWD.length];
     const h = new Human(civilianLook(base));
     h.root.visible = false;
     scene.add(h.root);
     PEOPLE.push({ h, base, ped: -1 });
   }
-  PEDS.forEach((p, i) => (p.base = CIV_BASES[i % CIV_BASES.length]));
+  PEDS.forEach((p, i) => (p.base = CROWD[i % CROWD.length]));
+}
+/** More passer-by bodies have loaded: share the people slots and the pedestrians among all of them. */
+export function growCrowd() {
+  const all = CIV_BASES.filter(baseLoaded);
+  if (!PEOPLE.length) return void (PEOPLE_K && all.length && initPeople(PEOPLE_K));
+  if (all.length <= CROWD.length) return;
+  CROWD = all;
+  // rebuild the slots round-robin over every body, reusing the people already made where the body matches
+  const k = PEOPLE.length;
+  const old = PEOPLE.splice(0, k);
+  for (let i = 0; i < k; i++) {
+    const base = CROWD[i % CROWD.length];
+    const j = old.findIndex((s) => s.base === base);
+    if (j >= 0) {
+      const s = old.splice(j, 1)[0];
+      s.ped = -1;
+      s.h.root.visible = false;
+      PEOPLE.push(s);
+      continue;
+    }
+    const h = new Human(civilianLook(base));
+    h.root.visible = false;
+    scene.add(h.root);
+    PEOPLE.push({ h, base, ped: -1 });
+  }
+  for (const s of old) {
+    scene.remove(s.h.root);
+    disposeHuman(s.h);
+  }
+  PEDS.forEach((p, i) => {
+    const b = CROWD[i % CROWD.length];
+    if (p.base !== b) {
+      p.base = b;
+      p.look = null;
+    }
+  });
 }
 function assignPeople() {
   // nearest pedestrians per body base; keep existing assignments that are still near
@@ -364,7 +406,7 @@ function assignPeople() {
     const s = _fr.intersectsSphere(_sp) ? d : d * 3 + 40;
     (near[p.base] = near[p.base] || []).push([s, i]);
   });
-  for (const b of CIV_BASES) {
+  for (const b of CROWD) {
     const slots = PEOPLE.filter((s) => s.base === b);
     const list = (near[b] || [])
       .sort((a, c) => a[0] - c[0])
@@ -598,3 +640,5 @@ export function updPeds(dt, now) {
     pedLegR.instanceMatrix.needsUpdate =
       true;
 }
+/** For tests: the people slots by body and how many are showing someone. */
+export const crowdInfo = () => ({ bases: CROWD.slice(), slots: PEOPLE.length, shown: PEOPLE.filter((s) => s.ped >= 0).length });

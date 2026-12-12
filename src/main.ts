@@ -51,7 +51,7 @@ import * as T from 'three';
 import { updCamera } from './camera/camera';
 import { fly, startFlyover } from './camera/flyover';
 import { pose } from './characters/pose';
-import { cullHumans, loadHumans } from './characters/humans';
+import { CORE_BASES, cullHumans, loadHumans, loadLaterBases, startCharacterDownloads } from './characters/humans';
 import { cleanSkin } from './characters/skins';
 import { resetBots } from './combat/ai';
 import { FAULT_C, updBlood, updFlash, updParticles, updRings } from './combat/effects';
@@ -62,7 +62,7 @@ import { LEGACY_LIGHT, camera, renderer, scene } from './core/renderer';
 import { S, cam, player, setPlayer } from './core/state';
 import { $, HERO, VILL, clamp, fail, isTouch, lerp, nextFrame } from './core/util';
 import { resize } from './core/viewport';
-import { PEDS, initPeds, updPeds } from './crowds/peds';
+import { PEDS, crowdInfo, growCrowd, initPeds, updPeds } from './crowds/peds';
 import { CW, initCityWar, updCityWar } from './conflict/citywar';
 import { BW, TS } from './data/nyc';
 import { ENV, QUAL, sky, stars, updEnv, updRain } from './environment/env';
@@ -116,6 +116,8 @@ async function boot() {
   await initLook();
   setProg(0.025, 'Midtown at street level: NYC Open Data footprints, sidewalks, curbs, trees, hydrants');
   await loadDistrict();
+  // character downloads run in the background while the city is built below
+  startCharacterDownloads();
   // the street-level district replaces the simplified buildings it covers, block by block
   claimBuildings(TILE_ARR);
   setProg(0.03, 'Reading NYC Open Data footprints for ' + BLD.length.toLocaleString() + ' Midtown buildings');
@@ -188,7 +190,7 @@ async function boot() {
     }
   }
   setProg(0.87, 'Loading people: MakeHuman bodies with motion-captured movement');
-  await loadHumans((k) => setProg(0.87 + 0.01 * k, 'Loading people: MakeHuman bodies with motion-captured movement'));
+  await loadHumans((k) => setProg(0.87 + 0.01 * k, 'Loading people: MakeHuman bodies with motion-captured movement'), CORE_BASES);
   setProg(0.88, 'Traffic, crowds and both teams');
   await nextFrame();
   initTraffic();
@@ -216,6 +218,7 @@ async function boot() {
   {
     camera.position.set(TS.x, 30, TS.z - 60);
     camera.lookAt(TS.x, 0, TS.z);
+    capTextures(scene, 1e12); // phones: shrink what has loaded before the first upload (core/texcap.ts)
     const ms = await warmShaders(scene, camera, () => renderCity(S.time), [[gScene, gCam]]);
     console.info('Shaders compiled in ' + Math.round(ms) + ' ms (' + renderer.info.programs!.length + ' programs)');
   }
@@ -223,6 +226,8 @@ async function boot() {
   camera.position.set(TS.x - BW.x * 200, 140, TS.z - BW.z * 200);
   camera.lookAt(TS.x, 20, TS.z);
   $('loading').hidden = true;
+  // the other bodies (streetwear, the older sets, more passers-by) arrive after the loading screen
+  loadLaterBases(growCrowd);
   let seen = false;
   try {
     seen = localStorage.getItem('faultline.nyc.seen') === '1';
@@ -439,6 +444,7 @@ window.__fl = {
   gCam,
   cam,
   GUN_IN,
+  crowdInfo,
 };
 boot().catch((e) => {
   console.error(e);

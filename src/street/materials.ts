@@ -1,6 +1,7 @@
 // Materials for the street slice. PBR sets are Poly Haven CC0 scans (public/assets/street/assets.json, fetched by
 // scripts/data/fetch_street_assets.py). Geometry carries metric UVs; each material scales its textures by the
 // scan's real-world size. Vertex colours tint each building so neighbours using the same scan still differ.
+import { capTexture } from '../core/texcap';
 import * as T from 'three';
 import { maxAniso } from '../core/renderer';
 
@@ -18,7 +19,7 @@ export const assetManifest = () => manifest;
 function tex(file: string, srgb: boolean, size: number) {
   const key = file + size;
   if (cache[key]) return cache[key];
-  const t = loader.load(BASE + 'tex/' + file);
+  const t = loader.load(BASE + 'tex/' + file, capTexture);
   t.wrapS = t.wrapT = T.RepeatWrapping;
   t.anisotropy = maxAniso;
   t.colorSpace = srgb ? T.SRGBColorSpace : T.NoColorSpace;

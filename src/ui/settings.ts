@@ -2,7 +2,7 @@
 import { renderer, scene, sun } from '../core/renderer';
 import { GOV, pixelRatio } from '../core/governor';
 import { player } from '../core/state';
-import { $ } from '../core/util';
+import { $, LITE } from '../core/util';
 import { resize } from '../core/viewport';
 import { PEDS, pedHead, pedLegL, pedLegR, pedTorso } from '../crowds/peds';
 import { zoneAt } from '../data/nyc';
@@ -29,6 +29,13 @@ export function applyQuality() {
   }
   resize();
 }
+$('sLite').hidden = !LITE;
+$('sLiteOff').addEventListener('click', () => {
+  try {
+    localStorage.removeItem('abaddon-lite');
+  } catch (e) {}
+  location.reload();
+});
 export function syncSettings() {
   $('sTod').value = ENV.tod;
   $('sTodL').textContent = fmtTime(ENV.tod);

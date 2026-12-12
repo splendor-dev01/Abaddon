@@ -199,7 +199,8 @@ export async function buildDistrict(scene: T.Scene, x: number, z: number, step?:
   for (const c of withGame) c.lo = merged.add(gameBuildings(c.game, 'lo'), c.cx, c.cz);
   merged.finish(scene);
   const near = [...DIST.cells.values()]
-    .filter((c) => Math.hypot(c.cx - x, c.cz - z) < DR())
+    // phones build the nearest blocks behind the loading screen; the rest stream in while playing (stepJob)
+    .filter((c) => Math.hypot(c.cx - x, c.cz - z) < DR() * (isTouch ? 0.6 : 1))
     .sort((a, b) => Math.hypot(a.cx - x, a.cz - z) - Math.hypot(b.cx - x, b.cz - z));
   for (const c of near) {
     buildDetail(c);
@@ -208,7 +209,8 @@ export async function buildDistrict(scene: T.Scene, x: number, z: number, step?:
   showCells(x, z);
   bakeAround(x, z);
   // never hold the game's loading screen on a texture that fails to arrive
-  await Promise.race([texturesReady(), new Promise((r) => setTimeout(r, 8000))]);
+  // (a phone waits at most 3 s: a texture arriving later just appears)
+  await Promise.race([texturesReady(), new Promise((r) => setTimeout(r, isTouch ? 3000 : 8000))]);
 }
 
 /** Building a detailed block, in steps (one building or one finished mesh per step). */

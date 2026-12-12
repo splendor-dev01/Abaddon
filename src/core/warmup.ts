@@ -8,7 +8,9 @@
 import * as T from 'three';
 import { renderer } from './renderer';
 
-export async function warmShaders(scene: T.Scene, camera: T.Camera, renderOnce: () => void, extra: [T.Object3D, T.Camera][] = []) {
+// budgetMs: the loading screen waits at most this long; programs still compiling finish in the background (the
+// driver keeps compiling them) and the forced full draw is skipped, so a slow device is not held on the loading screen.
+export async function warmShaders(scene: T.Scene, camera: T.Camera, renderOnce: () => void, extra: [T.Object3D, T.Camera][] = [], budgetMs = 4000) {
   const t0 = performance.now();
   const hidden: T.Object3D[] = [];
   const counts: [T.InstancedMesh, number][] = [];
@@ -28,13 +30,18 @@ export async function warmShaders(scene: T.Scene, camera: T.Camera, renderOnce: 
   for (const m of mats) m.visible = true;
   try {
     const R = renderer as any;
-    if (R.compileAsync) await R.compileAsync(scene, camera);
-    else renderer.compile(scene, camera);
-    for (const [s, c] of extra) {
-      if (R.compileAsync) await R.compileAsync(s, c);
-      else renderer.compile(s, c);
-    }
-    renderOnce();
+    const all = (async () => {
+      if (R.compileAsync) await R.compileAsync(scene, camera);
+      else renderer.compile(scene, camera);
+      for (const [s, c] of extra) {
+        if (R.compileAsync) await R.compileAsync(s, c);
+        else renderer.compile(s, c);
+      }
+      return true;
+    })();
+    const done = await Promise.race([all, new Promise((r) => setTimeout(() => r(false), budgetMs))]);
+    if (done) renderOnce();
+    else console.info('Shader warm-up: budget reached, the rest compiles in the background');
   } catch (e) {
     console.warn('Shader warm-up incomplete; shaders compile when first drawn', e);
   }
