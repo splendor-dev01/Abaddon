@@ -8,7 +8,7 @@
 //   - cloudflare/worker.ts: a Cloudflare Durable Object, saves to Supabase.
 // A host only moves bytes: it hands the hub each connection (a Sock), each message, each close, calls tick() every
 // 100 ms and saves snapshot() (and progress(), for accounts) wherever it keeps data.
-import { Authority } from '../src/conflict/rules.ts';
+import { Authority, RULES_VERSION } from '../src/conflict/rules.ts';
 import type { Cmd, Side, Stats } from '../src/conflict/rules.ts';
 import type { Walls } from '../src/conflict/walls.ts';
 
@@ -111,6 +111,7 @@ export class Hub {
     const c = this.A.s.city;
     return JSON.stringify({
       game: 'ABADDON City War',
+      rules: RULES_VERSION,
       city: c.name,
       control: c.control,
       status: c.status,

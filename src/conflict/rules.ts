@@ -13,6 +13,9 @@ export type IncStage = 'crime' | 'police' | 'standoff' | 'heroes' | 'escape' | '
 export type CityStatus = 'HERO_CONTROLLED' | 'DESTROYER_CONTROLLED' | 'CONTESTED' | 'UNDER_ATTACK' | 'RECOVERING';
 
 /** Balancing. All times in seconds, distances in metres, money in ABADDON credits (in-game only, never real money). */
+/** Bumped when the rules change in a way worth checking on a live server (shown in /status). */
+export const RULES_VERSION = 2;
+
 export const CFG = {
   sentence: 240, // 4 minutes behind bars
   heroDown: 8, // heroes recover at their base after this
