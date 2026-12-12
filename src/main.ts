@@ -77,6 +77,7 @@ import { openCommand, pickFaction } from './ui/command';
 import { newRound, updHud } from './ui/hud';
 import { enterCity, loadProfile, refreshMenu } from './ui/menu';
 import { drawMini } from './ui/minimap';
+import { capTextures } from './core/texcap';
 import { applyQuality, updLocation, updStats } from './ui/settings';
 import { GOV, govern } from './core/governor';
 import { buildBillboards, updBillboards } from './world/billboards';
@@ -246,6 +247,7 @@ function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   update(dt);
+  capTextures(scene, now);
   render();
 }
 function render() {

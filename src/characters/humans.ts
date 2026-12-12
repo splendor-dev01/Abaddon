@@ -12,7 +12,7 @@ import { MeshoptDecoder as MeshoptDecoderJS } from './vendor/meshopt_decoder_ref
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { renderer } from '../core/renderer';
-import { col } from '../core/util';
+import { col, isTouch } from '../core/util';
 import { MeshoptSimplifier } from 'meshoptimizer';
 
 export const ROLE = {
@@ -34,6 +34,9 @@ const HIDE = -1;
 
 export const PLAYER_BASES = ['player_male', 'player_female'];
 export const CIV_BASES = ['civ_male_a', 'civ_male_b', 'civ_male_c', 'civ_female_a', 'civ_female_b', 'civ_female_c'];
+// phones: two passer-by bodies instead of six (about 10 MB less to download and much less graphics memory); the crowd
+// still varies through clothing colours, skins and hair
+if (isTouch) CIV_BASES.splice(0, CIV_BASES.length, 'civ_male_a', 'civ_female_a');
 // the streetwear pair of the W 125th St slice (street.html): the game's default fighters
 export const STREET_BASES = ['street_male', 'street_female'];
 // Playable skins (silhouette sets). Index = skin field `sk`.

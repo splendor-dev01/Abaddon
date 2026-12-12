@@ -1,6 +1,6 @@
 // Renderer, scene, main camera and the two scene lights (split from the prototype, behavior unchanged).
 import * as T from 'three';
-import { $, fail, isTouch } from './util';
+import { $, LITE, fail, isTouch } from './util';
 
 /**
  * three.js r155+ uses physical light units. The prototype was tuned on r128's legacy units, where
@@ -20,10 +20,21 @@ export function createRenderer() {
   }
 }
 export const renderer = createRenderer();
+// A phone that runs out of graphics memory loses the 3D context: say so and reload in the lighter mode, rather than
+// leaving a frozen or blank page.
+cv.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  try {
+    localStorage.setItem('abaddon-lite', '1');
+  } catch (_) {}
+  fail(
+    'Your phone ran out of graphics memory.<br><br><button type="button" onclick="location.reload()" style="padding:12px 24px;border-radius:24px;border:0;background:#35d46a;color:#05070d;font:700 16px system-ui">Reload in lighter mode</button>',
+  );
+});
 renderer.outputColorSpace = T.SRGBColorSpace;
 renderer.toneMapping = T.AgXToneMapping; // filmic look locked by docs/visual/03-visual-style-guide.md
 renderer.toneMappingExposure = 1.4;
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = !LITE;
 renderer.shadowMap.type = T.PCFShadowMap; // PCFSoftShadowMap was removed in r180; three already fell back to this
 export const scene = new T.Scene();
 scene.fog = new T.Fog(0xffffff, 300, 2200);

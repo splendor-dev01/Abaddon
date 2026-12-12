@@ -44,6 +44,14 @@ export const hash01 = (i) => {
 };
 export const col = (h) => new T.Color(h).convertSRGBToLinear();
 export const isTouch = (window.matchMedia && matchMedia('(pointer: coarse)').matches) || 'ontouchstart' in window;
+/** Lighter mode, chosen after the phone ran out of graphics memory once (see core/renderer.ts). */
+export const LITE = (() => {
+  try {
+    return localStorage.getItem('abaddon-lite') === '1';
+  } catch (e) {
+    return false;
+  }
+})();
 export const HERO = '#35d46a',
   VILL = '#ff3348';
 export function canvasEl(w, h) {

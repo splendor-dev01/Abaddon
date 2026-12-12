@@ -8,11 +8,54 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<script>
+// Boot guard: a phone that cannot run the game says why on the loading screen, with a Reload button, instead of
+// leaving a blank page.
+(function () {
+  function show(msg) {
+    var b = document.getElementById('bootErr'), t = document.getElementById('bootErrT');
+    if (!b || !t) return;
+    t.textContent = msg;
+    b.style.display = 'block';
+  }
+  window.__bootErr = show;
+  try {
+    var c = document.createElement('canvas');
+    if (!(c.getContext('webgl2') || c.getContext('webgl'))) show('This browser cannot show 3D graphics. Update Chrome or try another browser.');
+  } catch (e) {}
+  window.addEventListener('error', function (e) {
+    var l = document.getElementById('loading'), tg = e.target;
+    // script errors, and the game's own scripts failing to download; a missing picture is not fatal
+    var script = tg && tg.tagName === 'SCRIPT';
+    if (!(e instanceof ErrorEvent) && !script) return;
+    if (l && !l.hidden) show('Something went wrong while loading: ' + (e.message || 'a file failed to load') + '. Check your connection and reload.');
+  }, true);
+  window.addEventListener('unhandledrejection', function (e) {
+    var l = document.getElementById('loading');
+    if (l && !l.hidden) show('Something went wrong while loading: ' + ((e.reason && e.reason.message) || e.reason) + '. Check your connection and reload.');
+  });
+  // a slow connection is not an error: say it is still coming
+  setTimeout(function () {
+    var l = document.getElementById('loading'), s = document.getElementById('lstep');
+    if (l && !l.hidden && s && document.getElementById('bootErr').style.display !== 'block') s.textContent += ' (slow connection, still loading…)';
+  }, 30000);
+})();
+</script>
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="color-scheme" content="dark">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800;900&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!-- fonts never hold up the first paint: on a slow or filtered mobile network the page used to stay blank until they came -->
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800;900&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<!-- painted straight from this file, before any script or stylesheet arrives: the dark loading screen, never a blank page -->
+<style>
+html,body{margin:0;height:100%;background:#05070d;color:#e9eef8;overflow:hidden;font-family:"Instrument Sans",system-ui,sans-serif}
+#loading{position:fixed;inset:0;display:grid;place-items:center;background:#05070d;z-index:50;text-align:center;padding:16px}
+#loading h1{font:900 clamp(20px,5vw,40px)/1.05 system-ui,sans-serif;letter-spacing:.04em;margin:0 0 6px}
+#loading[hidden]{display:none}
+#bootErr{display:none;margin-top:14px;color:#ffb3a8;font-size:14px;max-width:560px}
+#bootErr button{margin-top:10px;padding:10px 22px;border-radius:22px;border:0;background:#35d46a;color:#05070d;font:700 15px system-ui}
+</style>
 </head>
 <body>
 <canvas id="view" tabindex="0" aria-label="3D city. Move with W A S D."></canvas>
@@ -119,7 +162,7 @@
 </div>
 
 
-<div id="loading" class="screen"><div class="lbox"><h1>ABADDON: THE FINAL CONFLICT</h1><p class="lsub">New York City · Midtown Manhattan</p><div class="lbar"><i id="lprog"></i></div><p id="lstep">Starting</p>
+<div id="loading" class="screen"><div class="lbox"><h1>ABADDON: THE FINAL CONFLICT</h1><p class="lsub">New York City · Midtown Manhattan</p><div class="lbar"><i id="lprog"></i></div><p id="lstep">Starting</p><div id="bootErr"><p id="bootErrT"></p><button type="button" onclick="location.reload()">Reload</button></div>
   <p class="lsrc">Building footprints: NYC Open Data. Streets: US Census TIGER/Line. Coastlines: NYC borough boundaries and Natural Earth.</p></div></div>
 <div id="intro" class="screen clear" hidden><p id="iLine" class="iline"></p><button class="skip" id="skip" type="button">Skip intro</button></div>
 <div id="choose" class="screen clear" hidden>

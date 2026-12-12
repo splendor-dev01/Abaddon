@@ -268,6 +268,14 @@ rate-limited to one blow per 0.5 s. Your attacks go to the others in the positio
 the move), so they see you punch, kick, elbow or headbutt; damage between players still goes through `hit` on the
 authority.
 
+**Phones: memory.** Phones give a browser tab far less memory than a desktop, and the full game came to about 400 MB of
+textures, enough for Chrome to drop the page (a blank grey tab). On touch devices every texture is scaled to at most
+512 x 512 pixels in area (src/core/texcap.ts; `?texcap=off` turns it off for comparison), only two passer-by bodies are
+loaded instead of six, and if the 3D context is still lost the game says so and reloads in a lighter mode (no shadows,
+a smaller crowd and draw distance, 320 x 320 textures). The loading screen is painted from index.html itself and the
+fonts no longer block the first paint, and any startup error shows on the loading screen with a Reload button. Every tap
+outside fullscreen asks for fullscreen and landscape again.
+
 **Phones.** On touch devices the game uses the low preset with fewer pedestrians, cars and trees, a shorter draw
 distance, no antialiasing, and lets the frame governor drop the resolution further (to 45%).
 

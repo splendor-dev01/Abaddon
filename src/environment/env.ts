@@ -1,7 +1,7 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 import * as T from 'three';
 import { LEGACY_LIGHT, camera, hemi, renderer, scene, sun } from '../core/renderer';
-import { TAU, canvasEl, clamp, col, crand, isTouch, lerp, mulberry, rnd, smooth } from '../core/util';
+import { TAU, canvasEl, clamp, col, crand, isTouch, LITE, lerp, mulberry, rnd, smooth } from '../core/util';
 import { GA, GBv } from '../data/nyc';
 /* ================= environment: sky, time of day, weather ================= */
 export const ENV = {
@@ -21,6 +21,7 @@ export const QUAL = {
 // Phones: the low preset is lighter still (shorter view, fewer people and cars rendered as full bodies), so the game
 // runs on ordinary handsets; the frame-rate governor lowers resolution further if needed.
 if (isTouch) Object.assign(QUAL.low, { R: 520, fog: 1100, peds: 260, people: 12, peopleR: 55, cars: 70, trees: 380 });
+if (LITE) Object.assign(QUAL.low, { R: 420, fog: 900, peds: 160, people: 6, peopleR: 40, cars: 40, trees: 200 });
 export const skyU = {
   top: { value: new T.Color() },
   hor: { value: new T.Color() },

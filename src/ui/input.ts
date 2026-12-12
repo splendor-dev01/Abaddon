@@ -88,18 +88,22 @@ document.addEventListener('pointerlockchange', () => {
 // touch
 (function () {
   if (!isTouch) return;
+  // The game fills the whole screen: every tap while not fullscreen (the first one, or after the back gesture left it)
+  // asks for fullscreen and landscape. Browsers only allow this from a tap.
   const landscape = () => {
     const d: any = document.documentElement;
     const o: any = screen.orientation;
+    const doc: any = document;
+    if (doc.fullscreenElement || doc.webkitFullscreenElement) return;
     try {
-      const fs = !document.fullscreenElement && d.requestFullscreen ? d.requestFullscreen({ navigationUI: 'hide' }) : null;
-      Promise.resolve(fs)
+      const req = d.requestFullscreen ? d.requestFullscreen({ navigationUI: 'hide' }) : d.webkitRequestFullscreen ? d.webkitRequestFullscreen() : null;
+      Promise.resolve(req)
         .then(() => o && o.lock && o.lock('landscape'))
         .catch(() => {});
     } catch (_) {}
   };
-  window.addEventListener('pointerup', landscape, { once: true });
-  window.addEventListener('touchend', landscape, { once: true });
+  window.addEventListener('pointerup', landscape);
+  window.addEventListener('touchend', landscape);
   $('touch').hidden = false;
   $('hint').hidden = true;
   const zone = $('joyZone'),
