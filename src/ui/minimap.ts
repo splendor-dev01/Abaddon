@@ -12,10 +12,15 @@ export const MINI_HOOK = {
   world: null as null | ((ctx: CanvasRenderingContext2D) => void),
   screen: null as null | ((ctx: CanvasRenderingContext2D, px: number, pz: number, rot: number, sc: number, cx: number) => void),
 };
+const miniEl = () => document.getElementById('mini');
+/** Dot colour for a side: heroes green, destroyers red, police pale blue. */
+const sideColor = (side: string) => (side === 'h' ? HERO : side === 'p' ? '#cfe0ff' : VILL);
 export function drawMini() {
+  // the big map (Map button) zooms out to show most of the district
+  const big = !!miniEl()?.classList.contains('big');
   const W = 280,
     cx = 140,
-    sc = 0.85;
+    sc = big ? 0.15 : 0.85;
   const px = player.x,
     pz = player.z;
   mctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -33,7 +38,7 @@ export function drawMini() {
   mctx.rotate(rot);
   mctx.scale(sc, sc);
   mctx.translate(-px, -pz);
-  const R = 180;
+  const R = big ? 960 : 180;
   const seen = new Set();
   mctx.lineCap = 'round';
   for (let i = Math.floor((px - R) / RG); i <= Math.floor((px + R) / RG); i++)
@@ -73,15 +78,16 @@ export function drawMini() {
   mctx.arc(TS.x, TS.z, 9, 0, TAU);
   mctx.fill();
   for (const f of FIGHTERS) {
-    if (!f.active || f.dead > 0 || f === player) continue;
+    if (!f.active || f.dead > 0 || f === player || f.type === 'remote') continue;
     if (f.side === 'g' || f.inPrison) continue;
-    mctx.fillStyle = f.side === 'h' ? HERO : f.side === 'p' ? '#cfe0ff' : VILL;
+    mctx.fillStyle = sideColor(f.side);
     mctx.beginPath();
-    mctx.arc(f.x, f.z, f.type === 'remote' ? 6 : 4, 0, TAU);
+    mctx.arc(f.x, f.z, 4 / sc, 0, TAU);
     mctx.fill();
   }
   if (MINI_HOOK.world) MINI_HOOK.world(mctx);
   mctx.restore();
+  drawPlayers(px, pz, rot, sc, cx, big);
   if (MINI_HOOK.screen) MINI_HOOK.screen(mctx, px, pz, rot, sc, cx);
   mctx.save();
   mctx.translate(cx, cx);
@@ -103,5 +109,51 @@ export function drawMini() {
     mctx.beginPath();
     mctx.arc(cx + Math.cos(ang) * (cx - 12), cx + Math.sin(ang) * (cx - 12), 6, 0, TAU);
     mctx.fill();
+  }
+}
+
+/**
+ * Every real player in the city, wherever they are: a dot with a white ring in their team's colour, held on the edge
+ * of the map (pointing their way) when they are beyond it. The big map adds their names.
+ */
+function drawPlayers(px: number, pz: number, rot: number, sc: number, cx: number, big: boolean) {
+  const c = Math.cos(rot),
+    s = Math.sin(rot),
+    edge = cx - 10;
+  mctx.font = '700 15px "Instrument Sans",system-ui,sans-serif';
+  mctx.textBaseline = 'middle';
+  for (const f of FIGHTERS) {
+    if (f.type !== 'remote' || !f.active || f.inPrison) continue;
+    const dx = (f.x - px) * sc,
+      dz = (f.z - pz) * sc;
+    let x = dx * c - dz * s,
+      y = dx * s + dz * c;
+    const d = Math.hypot(x, y),
+      off = d > edge;
+    if (off) {
+      x *= edge / d;
+      y *= edge / d;
+    }
+    x += cx;
+    y += cx;
+    mctx.globalAlpha = f.dead > 0 ? 0.45 : 1;
+    mctx.beginPath();
+    mctx.arc(x, y, off ? 5 : big ? 7 : 6.5, 0, TAU);
+    mctx.fillStyle = sideColor(f.side);
+    mctx.fill();
+    mctx.lineWidth = 2;
+    mctx.strokeStyle = '#fff';
+    mctx.stroke();
+    if (big && !off) {
+      const name = String(f.name || '').slice(0, 16);
+      const right = x < cx + 60;
+      mctx.textAlign = right ? 'left' : 'right';
+      mctx.lineWidth = 4;
+      mctx.strokeStyle = 'rgba(5,7,13,.85)';
+      mctx.strokeText(name, x + (right ? 11 : -11), y);
+      mctx.fillStyle = sideColor(f.side);
+      mctx.fillText(name, x + (right ? 11 : -11), y);
+    }
+    mctx.globalAlpha = 1;
   }
 }

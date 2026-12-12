@@ -325,8 +325,13 @@ function update(dt) {
       f.bar.userData.fill.material.color.set(f.side === 'h' ? HERO : f.side === 'v' ? VILL : f.side === 'p' ? '#cfe0ff' : '#9aa3ad');
     }
     if (f.tag) {
-      f.tag.visible = f.active && f.dead <= 0 && f.type === 'remote';
-      f.tag.position.set(f.x, f.y + 2.55, f.z);
+      // a fixed size on screen (a little larger up close), so a name reads the same across the street or down the
+      // block; hidden past 300 m so a full city does not bury the view in names
+      f.tag.position.set(f.x, f.y + 2.5, f.z);
+      const d = camera.position.distanceTo(f.tag.position);
+      f.tag.visible = f.active && f.dead <= 0 && f.type === 'remote' && d < 300;
+      const k = clamp(14 / Math.max(d, 1), 1, 1.3);
+      f.tag.scale.set(0.5 * k, 0.156 * k, 1);
     }
   }
   if (S.mode === 'play') netTick(dt);

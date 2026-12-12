@@ -138,22 +138,40 @@ export function attachRig(f) {
     scene.add(f.tag);
   }
 }
+/** The name tag over a real player: their name on a dark pill edged in their team's colour, with the team above. */
 export function nameSprite(name, side) {
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 64;
+  c.width = 512;
+  c.height = 160;
   const g = c.getContext('2d');
-  g.font = '700 30px "Instrument Sans",system-ui,sans-serif';
+  const col = side === 'h' ? HERO : side === 'p' ? '#cfe0ff' : VILL;
+  const label = side === 'h' ? 'HERO' : side === 'p' ? 'POLICE' : 'VILLAIN';
+  const text = String(name || 'Player').slice(0, 18);
+  g.font = '800 54px "Instrument Sans",system-ui,sans-serif';
+  const w = Math.min(500, Math.max(200, g.measureText(text).width + 56));
+  const x0 = 256 - w / 2;
+  g.beginPath();
+  g.roundRect(x0, 52, w, 92, 46);
+  g.fillStyle = 'rgba(5,7,13,.78)';
+  g.fill();
+  g.lineWidth = 6;
+  g.strokeStyle = col;
+  g.stroke();
   g.textAlign = 'center';
-  g.lineWidth = 7;
+  g.textBaseline = 'middle';
+  g.fillStyle = '#ffffff';
+  g.fillText(text, 256, 100, w - 40);
+  g.font = '800 30px "Instrument Sans",system-ui,sans-serif';
+  g.lineWidth = 6;
   g.strokeStyle = 'rgba(5,7,13,.9)';
-  g.strokeText(name, 128, 40);
-  g.fillStyle = side === 'h' ? HERO : VILL;
-  g.fillText(name, 128, 40);
+  g.strokeText(label, 256, 26);
+  g.fillStyle = col;
+  g.fillText(label, 256, 26);
   const t = new T.CanvasTexture(c);
   t.colorSpace = T.SRGBColorSpace;
-  const s = new T.Sprite(new T.SpriteMaterial({ map: t, transparent: true, depthTest: false, toneMapped: false }));
-  s.scale.set(2.2, 0.55, 1);
+  t.anisotropy = 4;
+  const s = new T.Sprite(new T.SpriteMaterial({ map: t, transparent: true, depthTest: false, toneMapped: false, sizeAttenuation: false }));
+  s.scale.set(0.5, 0.156, 1);
   s.renderOrder = 22;
   return s;
 }

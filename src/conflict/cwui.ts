@@ -1,3 +1,4 @@
+import { feedLine } from '../ui/hud';
 // City War interface: emergency alerts, the operation card (what happened, where, stage, objective, police,
 // time), Manhattan's status, credits, the action prompt, the down/arrest overlay and the prison panel.
 // Everything shown comes from the authority's state; every control here does something.
@@ -28,6 +29,7 @@ export function buildCwUi() {
   root.className = 'cw';
   root.innerHTML = `
   <div class="cw-city" id="cwCity"><b>MANHATTAN</b><span id="cwCityS"></span><em id="cwCash"></em><small id="cwMode"></small></div>
+  <div class="cw-people"><button type="button" class="cw-online" id="cwOnline" hidden></button><ol class="cw-roster" id="cwRoster" hidden></ol></div>
   <div class="cw-op" id="cwOp" hidden>
     <div class="cw-op-h"><span class="cw-dot"></span><b id="cwOpT"></b></div>
     <p id="cwOpW"></p>
@@ -100,6 +102,9 @@ function wireHud() {
   });
   inp?.addEventListener('keyup', (e) => e.stopPropagation());
   el('ahMap')?.addEventListener('click', () => el('mini').classList.toggle('big'));
+  // a tap on the big map closes it again (on a phone it covers the screen)
+  el('mini')?.addEventListener('click', () => el('mini').classList.remove('big'));
+  el('cwOnline')?.addEventListener('click', () => (el('cwRoster').hidden = !el('cwRoster').hidden));
 }
 let hudWired = false;
 function updAbaddonHud(v: View, me, objective: string, title: string, kind: string, L: Link) {
@@ -167,6 +172,54 @@ const fmt = (s: number) => {
   return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 };
 let lastT = performance.now();
+/* who is in the city right now: the count, the roster, and a line in the feed when someone joins or leaves */
+const seenOnline = new Map<string, { name: string; side: string }>();
+let onlineKey = '';
+const TEAM = (side: string) => (side === 'h' ? 'Heroes' : 'Villains');
+function updOnline(v: View, me, L: Link) {
+  const btn = el('cwOnline'),
+    list = el('cwRoster');
+  if (L.kind === 'local' || !L.connected) {
+    btn.hidden = true;
+    list.hidden = true;
+    seenOnline.clear();
+    return;
+  }
+  const real = Object.values(v.players).filter((p: any) => !p.bot);
+  // the first view after connecting sets who was already here; after that, arrivals and departures are announced
+  const first = seenOnline.size === 0;
+  const now = new Set<string>();
+  for (const p of real as any[]) {
+    if (!p.online) continue;
+    now.add(p.id);
+    if (!first && p.id !== me.id && !seenOnline.has(p.id)) {
+      feedLine(`${p.name} joined the ${TEAM(p.side)}`, p.side === 'h' ? 'h' : 'v');
+      cwToast(`${p.name} joined the ${TEAM(p.side)}`);
+    }
+    seenOnline.set(p.id, { name: p.name, side: p.side });
+  }
+  for (const [id, p] of seenOnline)
+    if (!now.has(id)) {
+      seenOnline.delete(id);
+      if (id !== me.id) feedLine(`${p.name} left the city`, p.side === 'h' ? 'h' : 'v');
+    }
+  const on = (real as any[]).filter((p) => p.online);
+  const h = on.filter((p) => p.side === 'h'),
+    vl = on.filter((p) => p.side !== 'h');
+  btn.hidden = false;
+  btn.innerHTML = `<i class="dot h"></i>${h.length} Heroes <i class="dot v"></i>${vl.length} Villains online ▾`;
+  const key = on.map((p) => p.id + p.name + p.side + p.st).join('|');
+  if (key === onlineKey) return;
+  onlineKey = key;
+  list.replaceChildren(
+    ...[...h, ...vl].map((p) => {
+      const li = document.createElement('li');
+      li.className = p.side === 'h' ? 'h' : 'v';
+      li.textContent = p.name + (p.id === me.id ? ' (you)' : '') + (p.st === 'IMPRISONED' ? ' · in prison' : p.st === 'DOWN' ? ' · down' : '');
+      return li;
+    }),
+  );
+}
 export function updCwUi(v: View, me, action, arrestT: number, L: Link) {
   if (!root) return;
   const now = performance.now(),
@@ -184,6 +237,7 @@ export function updCwUi(v: View, me, action, arrestT: number, L: Link) {
   el('cwCash').textContent = typeof me.cash === 'number' ? me.cash.toLocaleString() + ' credits' : '';
   el('cwMode').textContent =
     L.kind === 'local' ? 'Solo city war: the rules run on this device, against bots.' : L.connected ? 'City War server: connected' : 'City War server: reconnecting…';
+  updOnline(v, me, L);
   // the old round line under the control bar
   const ri = document.getElementById('roundInfo');
   if (ri) ri.textContent = `Manhattan control · Heroes ${c.totals.heroWins} – ${c.totals.destroyerWins} Destroyers · ${c.totals.arrests} arrests`;

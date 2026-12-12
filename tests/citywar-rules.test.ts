@@ -337,5 +337,19 @@ section('street crowd: self-reported blows and attack sync');
   ok(G.view('b').players.a.atk === 41, 'the attack code reaches the other players');
 }
 
+section('one shared city: who every player sees');
+{
+  const H = mk(12);
+  H.cmd('a', { t: 'join', name: 'Ana', side: 'h' });
+  H.cmd('b', { t: 'join', name: 'Bo', side: 'v' });
+  H.cmd('c', { t: 'join', name: 'Cy', side: 'h' });
+  const va = H.view('a');
+  ok(['a', 'b', 'c'].every((id) => va.players[id] && va.players[id].online), 'every online player is in every view, both teams');
+  ok(va.players.b.name === 'Bo' && va.players.b.side === 'v', 'with their name and team');
+  H.cmd('c', { t: 'leave' });
+  ok(!H.view('a').players.c, 'a player who left is not sent to the others');
+  ok(H.view('c').players.c, 'but is still in their own view');
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

@@ -1040,8 +1040,19 @@ export class Authority {
   view(forId?: string) {
     const s = this.s;
     const players: Record<string, any> = {};
+    // players who left are kept by the authority (sentences keep running) but not sent to everyone else, unless a live
+    // operation still names them or they are still serving a sentence: the update stays small however many people have
+    // ever played
+    const named = new Set<string>();
+    for (const inc of Object.values(s.incidents))
+      if (!isOver(inc)) {
+        for (const id of inc.by) named.add(id);
+        if (inc.loot.carrier) named.add(inc.loot.carrier);
+      }
     for (const p of Object.values(s.players)) {
       const own = p.id === forId;
+      const serving = p.st === 'IMPRISONED' && p.sentenceEnd > s.now;
+      if (!p.online && !p.bot && !own && !serving && !named.has(p.id)) continue;
       players[p.id] = {
         id: p.id,
         name: p.name,

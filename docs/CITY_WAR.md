@@ -236,6 +236,21 @@ returns the same player, with the same sentence, money and stats. Messages are c
 per connection. Chat is limited to one message per 1.5 s and 140 characters, with control characters and markup
 stripped. Crew chat reaches only your side.
 
+## One shared city
+
+Everyone who plays online is in the same city, wherever they are in the world: the Worker sends every connection to
+one Durable Object (`idFromName('city')`), and every player receives every other online player, of both teams.
+
+- **Name tags.** Each other player has a tag over their head: their name on a dark pill edged in their team's colour,
+  with HERO or VILLAIN above it. Tags keep a fixed size on screen (a little larger up close) and show up to 300 m away.
+- **Map.** Heroes are green dots and villains red, with a white ring for real players. Players beyond the edge of the
+  minimap stay on its rim, in their direction, so everyone in the city is always on the map. The Map button opens a
+  zoomed-out map with names; tap it to close.
+- **Who is here.** The pill on the right counts the heroes and villains online; tap it for the list. The feed and a toast
+  announce each player who joins (and their team) and each who leaves.
+- Players who left are not sent to the others (the server keeps them, and their sentences run), except prisoners still
+  serving and anyone a live operation still names.
+
 ## Street fighting and phones
 
 **Controls.** WASD/joystick move, J punch, K kick, L elbow, H headbutt, E skill, Q dodge, Space jump. On a phone the

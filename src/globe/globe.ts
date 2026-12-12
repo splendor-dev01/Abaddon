@@ -79,7 +79,7 @@ export function buildGlobe() {
     const x = ((C[2] + 180) / 360) * W,
       y = ((90 - C[1]) / 180) * H;
     const gr = g.createRadialGradient(x, y, 0, x, y, 22);
-    const cc = C[3] === 'h' ? '61,184,255' : C[3] === 'v' ? '255,90,43' : '214,200,255';
+    const cc = C[3] === 'h' ? '53,212,106' : C[3] === 'v' ? '255,90,43' : '214,200,255';
     gr.addColorStop(0, 'rgba(' + cc + ',.9)');
     gr.addColorStop(1, 'rgba(' + cc + ',0)');
     g.fillStyle = gr;
