@@ -79,7 +79,7 @@ import { enterCity, loadProfile, refreshMenu } from './ui/menu';
 import { drawMini } from './ui/minimap';
 import { capTextures } from './core/texcap';
 import { applyQuality, updLocation, updStats } from './ui/settings';
-import { GOV, govern } from './core/governor';
+import { GOV, SHADOW, govern, shadowFrame } from './core/governor';
 import { buildBillboards, updBillboards } from './world/billboards';
 import { buildBuildings, initFacades } from './world/buildings';
 import { BLD, LODB } from './world/collision';
@@ -254,7 +254,7 @@ function render() {
   if (S.view === 'globe') renderer.render(gScene, gCam);
   else {
     // draw only what somebody can see (core/cull.ts): after the camera has moved, right before rendering
-    updateCull();
+    updateCull(shadowFrame());
     cullHumans();
     drawTraffic();
     drawParked();
@@ -381,6 +381,7 @@ function update(dt) {
 import { FSTAT } from './street/facades';
 import { TSTAT } from './world/streaming';
 window.__fl = {
+  SHADOW,
   LOOK,
   T,
   renderCity,

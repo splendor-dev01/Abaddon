@@ -8,29 +8,122 @@ import { groundAt } from '../world/district';
 export const ease = (t) => t * t * (3 - 2 * t);
 const ATTACK_CLIP = { p1: 'punch', p2: 'punch_l', b1: 'punch', k: 'kick', b2: 'kick', s: 'jump', e: 'punch', h: 'guard' };
 const _up = new T.Vector3(0, 1, 0);
-/** Wind-up, strike at ~40% of the move, recover. */
-const strikeCurve = (u: number) => (u < 0.4 ? ease(clamp(u / 0.4, 0, 1)) : 1 - ease(clamp((u - 0.4) / 0.6, 0, 1)));
+/** 0 before a0, rises to 1 at a1 (fast, eased), holds, falls back to 0 between b0 and b1. */
+const env = (u: number, a0: number, a1: number, b0: number, b1: number) =>
+  u < a1 ? ease(clamp((u - a0) / (a1 - a0), 0, 1)) : 1 - ease(clamp((u - b0) / (b1 - b0), 0, 1));
+const _pa = new T.Vector3(),
+  _pb = new T.Vector3(),
+  _cur = new T.Vector3(),
+  _qa = new T.Quaternion(),
+  _qi = new T.Quaternion(),
+  _wq = new T.Quaternion(),
+  _pq2 = new T.Quaternion(),
+  _fw = new T.Vector3(),
+  _d1 = new T.Vector3(),
+  _d2 = new T.Vector3(),
+  _d3 = new T.Vector3();
 /**
- * Moves with no motion-capture take of their own, built on a real clip plus bone rotations:
- * the elbow strike is the right straight punch with the forearm folded across and the shoulders turning into it;
- * the headbutt is the boxing guard with a short lean back and a sharp drive of the spine, neck and head forward.
- * `side` is the character's lateral axis in world space (+X, the character's left).
+ * Point a limb segment (bone -> child joint) along a world direction, blended by w, on top of the animated pose. This
+ * is what makes a strike reach where it should: the clip gives the rhythm, the aim gives the extension.
+ */
+function aim(h, bone: string, child: string, dir: T.Vector3, w: number) {
+  const b = h.bones[bone],
+    c = h.bones[child];
+  if (!b || !c || !b.parent || w <= 0.001) return;
+  b.getWorldPosition(_pa);
+  c.getWorldPosition(_pb);
+  _cur.subVectors(_pb, _pa).normalize();
+  _qa.setFromUnitVectors(_cur, dir);
+  _qi.identity().slerp(_qa, Math.min(1, w));
+  b.getWorldQuaternion(_wq).premultiply(_qi);
+  b.parent.getWorldQuaternion(_pq2);
+  b.quaternion.copy(_pq2.invert().multiply(_wq));
+  b.updateMatrixWorld(true);
+}
+/** Unit vector f*a + s*b + up*c (forward, the character's left, up). */
+const dirOf = (out: T.Vector3, f: T.Vector3, s: T.Vector3, a: number, b: number, c: number) =>
+  out.copy(f).multiplyScalar(a).addScaledVector(s, b).addScaledVector(_up, c).normalize();
+/**
+ * Strikes, built on the motion-capture clips (which give the rhythm) with the limbs aimed so each blow lands where a
+ * real one would, timed so the full extension is the moment the game deals the damage:
+ * - punches: from the guard the fist drives straight out at head height, the arm fully extended, the shoulder and hips
+ *   turning into it and the weight going forward, then snaps back to the guard;
+ * - kick: the knee comes up to hip height (chamber), the leg snaps out straight at waist-to-chest height while the upper
+ *   body leans back for balance, then re-chambers and comes down;
+ * - elbow: the arm cocks out to the side, then the torso whips round and the elbow, forearm folded across the chest,
+ *   swings through at face height;
+ * - headbutt: both hands reach out and grab the opponent's head, the body pulls back, then the spine, neck and head drive
+ *   forward and down through the target.
+ * `side` is the character's lateral axis in world space (+X, the character's left); forward is the character's +Z.
  */
 export function strikeOverlay(h, k: string, u: number, side: T.Vector3) {
-  if (k === 'e') {
-    const a = strikeCurve(u);
-    h.addWorldRot('RightForeArm', _up, 1.9 * a);
-    h.addWorldRot('RightArm', side, -0.35 * a);
-    h.addWorldRot('Spine1', _up, 0.55 * a);
-    h.addWorldRot('Spine', side, 0.12 * a);
+  const root = h.bones.Hips;
+  if (!root) return;
+  // forward = up x left... with +X the character's left and +Y up, forward (+Z) is left x up
+  _fw.crossVectors(side, _up).normalize();
+  if (k === 'p1' || k === 'p2' || k === 'b1') {
+    const right = k !== 'p2',
+      sg = right ? 1 : -1;
+    const ext = env(u, 0.06, 0.34, 0.5, 0.88);
+    h.addWorldRot('Spine', _up, 0.3 * ext * sg);
+    h.addWorldRot('Spine1', _up, 0.24 * ext * sg);
+    h.addWorldRot('Spine', side, 0.14 * ext);
+    root.updateMatrixWorld(true);
+    const S = right ? 'Right' : 'Left';
+    // straight out from the shoulder at head height, slightly in towards the centre line
+    dirOf(_d1, _fw, side, 1, 0.13 * sg, 0.04);
+    aim(h, S + 'Arm', S + 'ForeArm', _d1, 0.96 * ext);
+    aim(h, S + 'ForeArm', S + 'Hand', _d1, 0.98 * ext);
+  } else if (k === 'k' || k === 'b2') {
+    const lift = env(u, 0.02, 0.22, 0.66, 0.94);
+    const ext = env(u, 0.2, 0.38, 0.52, 0.7);
+    h.addWorldRot('Spine', side, -0.32 * lift);
+    h.addWorldRot('Spine1', side, -0.14 * lift);
+    h.addWorldRot('Spine', _up, -0.18 * lift);
+    root.updateMatrixWorld(true);
+    // thigh: forward and level in the chamber, rising to waist-chest height at full extension
+    dirOf(_d1, _fw, side, 1, 0.04, -0.05).lerp(dirOf(_d3, _fw, side, 0.9, 0.02, 0.42), ext).normalize();
+    aim(h, 'RightUpLeg', 'RightLeg', _d1, 0.97 * lift);
+    // shin: folded under the knee in the chamber, in line with the thigh at full extension
+    dirOf(_d2, _fw, side, -0.3, 0, -1).lerp(_d1, ext).normalize();
+    aim(h, 'RightLeg', 'RightFoot', _d2, 0.97 * lift);
+    // toes pointed through the kick
+    dirOf(_d3, _fw, side, 0.2, 0, -1).lerp(_d1, ext).normalize();
+    aim(h, 'RightFoot', 'RightToeBase', _d3, 0.8 * lift);
+  } else if (k === 'e') {
+    const w = env(u, 0.04, 0.3, 0.52, 0.88);
+    const sw = env(u, 0.14, 0.38, 0.52, 0.88); // the swing itself
+    h.addWorldRot('Spine', _up, (0.42 * sw - 0.2 * (w - sw)) * 1);
+    h.addWorldRot('Spine1', _up, 0.32 * sw - 0.12 * (w - sw));
+    h.addWorldRot('Spine', side, 0.12 * sw);
+    root.updateMatrixWorld(true);
+    // upper arm: cocked out to the right, then swung forward at shoulder height (the elbow leads)
+    dirOf(_d1, _fw, side, 0.1, -1, 0.08).lerp(dirOf(_d3, _fw, side, 1, -0.08, 0.1), sw).normalize();
+    aim(h, 'RightArm', 'RightForeArm', _d1, 0.95 * w);
+    // forearm: folded tight across the chest, the fist at the left shoulder
+    dirOf(_d2, _fw, side, 0.6, 0.2, 0.35).lerp(dirOf(_d3, _fw, side, -0.25, 1, 0.12), sw).normalize();
+    aim(h, 'RightForeArm', 'RightHand', _d2, 0.95 * w);
   } else if (k === 'h') {
-    const back = u < 0.3 ? ease(u / 0.3) : 0;
-    const a = strikeCurve(clamp((u - 0.15) / 0.85, 0, 1));
-    const lean = 0.5 * a - 0.22 * back * (1 - a);
-    h.addWorldRot('Spine', side, lean);
-    h.addWorldRot('Spine1', side, lean * 0.6);
-    h.addWorldRot('Neck', side, lean * 0.7);
-    h.addWorldRot('Head', side, lean * 0.4);
+    const grab = env(u, 0, 0.24, 0.72, 0.96);
+    const back = env(u, 0.06, 0.28, 0.3, 0.42);
+    const drive = env(u, 0.3, 0.46, 0.56, 0.9);
+    // the torso stays fairly upright (about 20 degrees forward at the blow); the neck and head snap through, the step in
+    // (the move's lunge) carries the body weight behind the forehead. About 50 degrees in all, 25 back in the wind-up.
+    h.addWorldRot('Spine', side, 0.2 * drive - 0.14 * back);
+    h.addWorldRot('Spine1', side, 0.14 * drive - 0.1 * back);
+    h.addWorldRot('Neck', side, 0.3 * drive - 0.12 * back);
+    h.addWorldRot('Head', side, 0.24 * drive - 0.08 * back);
+    root.updateMatrixWorld(true);
+    // both hands up and out to the opponent's head, closing in behind it
+    for (const [S, sg] of [
+      ['Right', 1],
+      ['Left', -1],
+    ] as const) {
+      dirOf(_d1, _fw, side, 1, 0.12 * sg, 0.32);
+      aim(h, S + 'Arm', S + 'ForeArm', _d1, 0.9 * grab);
+      dirOf(_d2, _fw, side, 0.75, 0.55 * sg, 0.3);
+      aim(h, S + 'ForeArm', S + 'Hand', _d2, 0.9 * grab);
+    }
   }
 }
 const _x = new T.Vector3(),

@@ -351,5 +351,23 @@ section('one shared city: who every player sees');
   ok(H.view('c').players.c, 'but is still in their own view');
 }
 
+section('spawning: spread out on the street, never on top of each other');
+{
+  const fs = await import('node:fs');
+  const { makeWalls } = await import('../src/conflict/walls.ts');
+  const K = mk(13);
+  K.walls = makeWalls(JSON.parse(fs.readFileSync(new URL('../public/data/nyc-midtown.json', import.meta.url), 'utf8')));
+  const pts: { x: number; z: number }[] = [];
+  for (let i = 0; i < 12; i++) {
+    K.cmd('h' + i, { t: 'join', name: 'H' + i, side: i % 2 ? 'h' : 'v' });
+    pts.push(K.s.players['h' + i]);
+  }
+  ok(pts.every((p) => K.walls!.depth(p.x, p.z) === 0), 'every spawn is outside the buildings');
+  let close = 0;
+  for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) if (Math.hypot(pts[i].x - pts[j].x, pts[i].z - pts[j].z) < 2) close++;
+  ok(close === 0, 'no two players start within 2 m of each other');
+  ok(pts.every((p, i) => Math.hypot(p.x - BASES[i % 2 ? 'h' : 'v'].x, p.z - BASES[i % 2 ? 'h' : 'v'].z) <= CFG.spawnR + 1), "everyone starts near their team's base");
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

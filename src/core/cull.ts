@@ -12,11 +12,11 @@ const _m = new T.Matrix4();
 const _s = new T.Sphere();
 let shadowOn = true;
 
-export function updateCull() {
+export function updateCull(shadowNow = true) {
   camera.updateMatrixWorld();
   _m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
   VIEW.setFromProjectionMatrix(_m);
-  shadowOn = sun.castShadow && sun.visible;
+  shadowOn = sun.castShadow && sun.visible && shadowNow;
   if (shadowOn) {
     sun.updateMatrixWorld();
     sun.target.updateMatrixWorld();

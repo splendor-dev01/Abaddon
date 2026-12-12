@@ -1,8 +1,8 @@
 // Frame-rate governor: keeps the game smooth on whatever machine runs it.
 //
 // It watches real frame times. When frames are slow it first lowers the render resolution (cheap to change, and the
-// biggest GPU cost on most machines), then the quality preset. When there is headroom again it raises the resolution
-// back. Turned off by an explicit ?quality= in the URL, by the player picking a preset in Settings, or by unticking
+// biggest GPU cost on most machines), then redraws the shadows less often. It never changes the quality preset mid-run:
+// that recompiles every material, which shows as a pause. When there is headroom again it gives both back. Turned off by an explicit ?quality= in the URL, by the player picking a preset in Settings, or by unticking
 // "Keep it smooth".
 import { ENV, QUAL } from '../environment/env';
 import { renderer } from './renderer';
@@ -23,11 +23,23 @@ export const GOV = {
 const q = params.get('quality');
 if (q === 'low' || q === 'medium' || q === 'high') ENV.quality = q;
 
+/**
+ * Shadows: the shadow map is redrawn every `every` frames (2 on desktop, 3 on phones; the governor raises it when frames
+ * are slow). Between redraws the shadow camera stays where it was, so the shadows do not slide.
+ */
+export const SHADOW = { every: isTouch ? 3 : 2, base: isTouch ? 3 : 2, n: 0 };
+/** Call once per frame before rendering: true when this frame redraws the shadow map. */
+export function shadowFrame() {
+  if (!renderer.shadowMap.enabled) return false;
+  const u = ++SHADOW.n % SHADOW.every === 0;
+  renderer.shadowMap.needsUpdate = u;
+  return u;
+}
 let acc = 0,
   n = 0,
   good = 0,
   hold = 0;
-const MIN_SCALE = isTouch ? 0.45 : 0.55;
+const MIN_SCALE = isTouch ? 0.5 : 0.6;
 export function pixelRatio() {
   const base = Math.min(window.devicePixelRatio || 1, QUAL[ENV.quality].pr);
   return Math.max(0.5, base * GOV.scale);
@@ -54,22 +66,21 @@ export function govern(frameMs: number) {
   }
   if (avg > 21) {
     good = 0;
+    // never a preset change mid-run: switching shadows or detail recompiles every material (a freeze of a second or
+    // more). Resolution first (the biggest GPU cost, free to change), then how often the shadows are redrawn.
     if (GOV.scale > MIN_SCALE + 0.01) {
       GOV.scale = Math.max(MIN_SCALE, GOV.scale * (avg > 40 ? 0.75 : 0.87));
       apply();
-    } else if (ENV.quality !== 'low') {
-      // resolution alone is not enough: a lighter preset, at full resolution again
-      ENV.quality = ENV.quality === 'high' ? 'medium' : 'low';
-      GOV.scale = 1;
-      GOV.onQuality && GOV.onQuality(ENV.quality);
-    } else return;
+    } else if (SHADOW.every < 4) SHADOW.every++;
+    else return;
     GOV.changes++;
     hold = 1;
-  } else if (avg < 13.5 && GOV.scale < 1) {
-    // sustained headroom: give back resolution slowly
+  } else if (avg < 13.5 && (GOV.scale < 1 || SHADOW.every > SHADOW.base)) {
+    // sustained headroom: give back shadows, then resolution, slowly
     if (++good >= 3) {
       good = 0;
-      GOV.scale = Math.min(1, GOV.scale * 1.1);
+      if (SHADOW.every > SHADOW.base) SHADOW.every--;
+      else GOV.scale = Math.min(1, GOV.scale * 1.1);
       apply();
       GOV.changes++;
       hold = 1;

@@ -4,11 +4,12 @@
 // instanced bodies as the traffic (src/street/traffic.ts templates); they are solid for players and bots.
 // Every car, parked or moving, also gets a soft contact shadow on the road, which grounds it at any hour.
 import * as T from 'three';
-import { mulberry } from '../core/util';
+import { isTouch, mulberry } from '../core/util';
 import { ENV } from '../environment/env';
 import { VEHICLE_PAINTS, VehicleKind, vehicleTemplate } from '../street/traffic';
 import { PUSHERS } from './collision';
 import { seen } from '../core/cull';
+import { camera } from '../core/renderer';
 import { DIST } from './district';
 
 type Slot = { x: number; z: number; yaw: number; kind: VehicleKind; color: number; L: number; W: number; idx: number };
@@ -19,7 +20,7 @@ const gkey = (x: number, z: number) => Math.floor(x / GC) * 65536 + Math.floor(z
 type Part = 'paint' | 'glass' | 'trim' | 'rubber' | 'ao';
 const KINDS: VehicleKind[] = ['sedan', 'suv', 'van', 'taxi'];
 const MESH: Partial<Record<VehicleKind, Record<Part, T.InstancedMesh>>> = {};
-const MAX = () => (ENV.quality === 'low' ? 140 : ENV.quality === 'medium' ? 260 : 420);
+const MAX = () => (ENV.quality === 'low' ? 140 : ENV.quality === 'medium' ? 260 : isTouch ? 200 : 320);
 
 const PMATS = {
   paint: new T.MeshPhysicalMaterial({ roughness: 0.34, metalness: 0.45, clearcoat: 1, clearcoatRoughness: 0.1 }),
@@ -176,21 +177,36 @@ export function initParked(scene: T.Scene) {
       mesh.name = `parked:${k}:${part}`;
       mesh.frustumCulled = false;
       mesh.receiveShadow = part !== 'ao';
-      // parked cars cast sun shadows only on the higher settings
-      mesh.castShadow = ENV.quality === 'high' && (part === 'paint' || part === 'trim');
+      // the detailed model casts no shadow: a box per nearby car does (SHADOW_BOX below). As one instanced mesh, every
+      // parked car in view, down the whole avenue, used to go through the shadow pass at full detail.
+      mesh.castShadow = false;
       if (part === 'ao') mesh.renderOrder = 1;
       scene.add(mesh);
       parts[part] = mesh;
     }
     MESH[k] = parts;
   }
+  // shadow-only boxes: drawn into the sun's shadow map, invisible in the view (no colour, no depth)
+  const box = new T.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+  SHADOW_BOX = new T.InstancedMesh(box, new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), 96);
+  SHADOW_BOX.name = 'parked:shadow';
+  SHADOW_BOX.count = 0;
+  SHADOW_BOX.frustumCulled = false;
+  SHADOW_BOX.castShadow = true;
+  scene.add(SHADOW_BOX);
 }
+let SHADOW_BOX: T.InstancedMesh | null = null;
+/** Roof height of each kind, for its shadow box (m). */
+const ROOF: Record<string, number> = { sedan: 1.42, taxi: 1.5, suv: 1.78, van: 2.05 };
+/** Parked cars within this distance of the camera cast a shadow (beyond it the shadow is a few pixels). */
+const SHADOW_R = 70;
 
 const _m = new T.Matrix4(),
   _q = new T.Quaternion(),
   _p = new T.Vector3(),
   _s = new T.Vector3(1, 1, 1),
   _up = new T.Vector3(0, 1, 0),
+  _sb = new T.Vector3(),
   _c = new T.Color();
 let at = { x: 1e9, z: 1e9 };
 /** Show the parked cars nearest (x, z). Cheap when the player has not moved far. */
@@ -223,8 +239,18 @@ export function drawParked() {
   const casts = ENV.quality === 'high';
   const n: Record<string, number> = {};
   for (const k of KINDS) n[k] = 0;
+  let nb = 0;
+  const cx = camera.position.x,
+    cz = camera.position.z;
   for (const sl of ACTIVE) {
-    if (!seen(sl.x, 0.8, sl.z, sl.L / 2 + 0.5, casts)) continue;
+    if (casts && SHADOW_BOX && nb < 96 && (sl.x - cx) ** 2 + (sl.z - cz) ** 2 < SHADOW_R * SHADOW_R && seen(sl.x, 0.8, sl.z, sl.L / 2 + 0.5, true)) {
+      _p.set(sl.x, 0.02, sl.z);
+      _q.setFromAxisAngle(_up, sl.yaw);
+      _sb.set(sl.W * 0.92, ROOF[sl.kind] || 1.5, sl.L * 0.95);
+      _m.compose(_p, _q, _sb);
+      SHADOW_BOX.setMatrixAt(nb++, _m);
+    }
+    if (!seen(sl.x, 0.8, sl.z, sl.L / 2 + 0.5, false)) continue;
     const P = MESH[sl.kind]!;
     const i = n[sl.kind]++;
     _p.set(sl.x, 0.02, sl.z);
@@ -232,6 +258,10 @@ export function drawParked() {
     _m.compose(_p, _q, _s);
     for (const p in P) P[p as Part].setMatrixAt(i, _m);
     P.paint.setColorAt(i, _c.setHex(sl.color));
+  }
+  if (SHADOW_BOX) {
+    SHADOW_BOX.count = nb;
+    SHADOW_BOX.instanceMatrix.needsUpdate = true;
   }
   for (const k of KINDS) {
     const P = MESH[k]!;

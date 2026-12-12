@@ -23,6 +23,7 @@ import { loadManifest, texturesReady } from '../street/materials';
 import { POOL, POOL_BOX, LightRig, bakeLightPool } from '../street/lightpool';
 import { WET } from '../street/wet';
 import { ENV, QUAL } from '../environment/env';
+import { isTouch } from '../core/util';
 import { buildBuildings as gameBuildings, disposeGroup } from './buildings';
 import { MergedBlocks, MergedHandle } from './loTiles';
 import { D0, Uw, Vw } from '../data/nyc';
@@ -254,7 +255,8 @@ function buildDetail(c: Cell) {
   stepJob(1e9);
 }
 /** Milliseconds of block building allowed per frame: small enough not to show as a hitch. */
-const BUDGET = () => (ENV.quality === 'low' ? 3 : ENV.quality === 'medium' ? 4 : 6);
+// the same small slice on every preset (and smaller on phones): a higher preset streams in a little later, never in a hitch
+const BUDGET = () => (isTouch ? 2.5 : 3.5);
 function dropDetail(c: Cell) {
   if (!c.detail) return;
   const ts = performance.now();

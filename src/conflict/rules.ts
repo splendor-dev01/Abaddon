@@ -25,6 +25,8 @@ export const CFG = {
   hitRange: 4.6,
   hitGap: 0.22,
   maxSpeed: 15,
+  /** Players enter the city at a random clear street spot within this many metres of their team's base. */
+  spawnR: 150,
   wallSlack: 0.3, // server: how deep (m) a reported position may be inside a footprint (rounding)
   wallCut: 0.8, // server: how deep the straight line between two reports may cut a building corner
   facingCos: 0.17, // server: melee target within about 80 degrees of the attacker's facing
@@ -389,7 +391,7 @@ export class Authority {
           return { ok: false, why: 'That side is full. Join the other side to keep the teams fair.', a: { side: p.side } };
         p.side = c.side;
         p.sideLock = s.now + CFG.sideLock;
-        this.place(p, this.bases[p.side]);
+        this.place(p, this.spawnPoint(p.side), 0);
       }
       return { ok: true, a: { side: p.side } };
     }
@@ -404,8 +406,7 @@ export class Authority {
       st: 'ACTIVE',
       hp: 140,
       max: 140,
-      x: this.bases[c.side].x,
-      z: this.bases[c.side].z,
+      ...this.spawnPoint(c.side),
       pt: s.now,
       cash: CFG.startCash,
       downAt: 0,
@@ -436,9 +437,29 @@ export class Authority {
     if (c.bot) p.max = p.hp = 70;
     return { ok: true, a: { side: p.side, created: true } };
   }
-  place(p: Player, at: { x: number; z: number }) {
-    p.x = at.x + (this.rng() - 0.5) * 6;
-    p.z = at.z + (this.rng() - 0.5) * 6;
+  /**
+   * Where a player enters the city: a random clear spot on the street within SPAWN_R of their team's base, so people who
+   * join together are spread out (and never stand inside each other). With the building footprints (server), the spot
+   * is outside every building with room around it; without them (solo), a few metres around the base.
+   */
+  spawnPoint(side: Side): { x: number; z: number } {
+    const b = this.bases[side],
+      w = this.walls;
+    if (w)
+      for (let i = 0; i < 80; i++) {
+        const a = this.rng() * Math.PI * 2,
+          r = 10 + this.rng() * (CFG.spawnR - 10);
+        const x = b.x + Math.cos(a) * r,
+          z = b.z + Math.sin(a) * r;
+        if (!w.inDistrict(x, z, 0)) continue;
+        if (w.depth(x, z) > 0 || w.depth(x + 1.5, z) > 0 || w.depth(x - 1.5, z) > 0 || w.depth(x, z + 1.5) > 0 || w.depth(x, z - 1.5) > 0) continue;
+        return { x, z };
+      }
+    return { x: b.x + (this.rng() - 0.5) * 8, z: b.z + (this.rng() - 0.5) * 8 };
+  }
+  place(p: Player, at: { x: number; z: number }, jitter = 6) {
+    p.x = at.x + (this.rng() - 0.5) * jitter;
+    p.z = at.z + (this.rng() - 0.5) * jitter;
     p.pt = this.s.now;
     p.tele++;
   }
@@ -742,7 +763,7 @@ export class Authority {
         p.st = 'ACTIVE';
         if (p.side === 'h') {
           p.hp = p.max;
-          this.place(p, this.bases.h);
+          this.place(p, this.spawnPoint('h'), 0);
         } else {
           p.hp = Math.round(p.max * CFG.recoverHp);
           this.ev('recover', `${p.name} got back up and slipped away.`, { to: p.id, side: 'v' });
@@ -790,7 +811,7 @@ export class Authority {
       p.stats.escapes++;
       s.city.totals.escapes++;
     }
-    this.place(p, this.bases[p.side]);
+    this.place(p, this.spawnPoint(p.side), 0);
     this.ev(how === 'served' ? 'released' : 'escaped', `${p.name} ${msg}`, { to: p.id, side: how === 'served' ? '' : 'v' });
   }
   dispatch(inc: Incident, n: number, extraDelay = 0) {

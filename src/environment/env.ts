@@ -8,7 +8,8 @@ export const ENV = {
   tod: 17.6,
   auto: false,
   rain: false,
-  quality: isTouch ? 'low' : 'medium',
+  // high everywhere (phones get their own high profile below); the lighter mode after a lost 3D context starts low
+  quality: LITE ? 'low' : 'high',
   stats: false,
   day: 1,
   night: 0,
@@ -16,11 +17,17 @@ export const ENV = {
 export const QUAL = {
   low: { R: 650, fog: 1600, shadow: false, peds: 380, people: 24, peopleR: 80, cars: 110, pr: 1, trees: 700 },
   medium: { R: 750, fog: 2500, shadow: true, peds: 800, people: 32, peopleR: 95, cars: 190, pr: 1.5, trees: 1800 },
-  high: { R: 1100, fog: 3400, shadow: true, peds: 1100, people: 64, peopleR: 140, cars: 250, pr: 2, trees: 3200 },
+  // high keeps every look (shadows, the long view, full-size textures) and drops what cost most for least: full-body
+  // people 64 -> 40 (the rest of the crowd still walks as light figures), simulated pedestrians 1100 -> 900
+  high: { R: 1000, fog: 3400, shadow: true, peds: 900, people: 40, peopleR: 120, cars: 250, pr: 2, trees: 3200 },
 };
 // Phones: the low preset is lighter still (shorter view, fewer people and cars rendered as full bodies), so the game
 // runs on ordinary handsets; the frame-rate governor lowers resolution further if needed.
 if (isTouch) Object.assign(QUAL.low, { R: 520, fog: 1100, peds: 260, people: 12, peopleR: 55, cars: 70, trees: 380 });
+// Phones on high: shadows, the high materials and a long view, sized for a phone's GPU and memory (the frame governor
+// lowers resolution and the shadow redraw rate if a phone still struggles; it never switches presets mid-run)
+if (isTouch) Object.assign(QUAL.high, { R: 760, fog: 2400, peds: 520, people: 18, peopleR: 80, cars: 140, pr: 1.5, trees: 1500 });
+if (isTouch) Object.assign(QUAL.medium, { R: 640, fog: 1800, peds: 380, people: 14, peopleR: 65, cars: 100, pr: 1.25, trees: 900 });
 if (LITE) Object.assign(QUAL.low, { R: 420, fog: 900, peds: 160, people: 6, peopleR: 40, cars: 40, trees: 200 });
 export const skyU = {
   top: { value: new T.Color() },

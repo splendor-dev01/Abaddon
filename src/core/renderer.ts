@@ -55,6 +55,9 @@ renderer.outputColorSpace = T.SRGBColorSpace;
 renderer.toneMapping = T.AgXToneMapping; // filmic look locked by docs/visual/03-visual-style-guide.md
 renderer.toneMappingExposure = 1.4;
 renderer.shadowMap.enabled = !LITE;
+// the shadow map is rendered on a schedule (core/governor.ts SHADOW), not every frame: it is a second pass over every
+// shadow caster, and the sun's shadows barely change between two frames
+renderer.shadowMap.autoUpdate = false;
 renderer.shadowMap.type = T.PCFShadowMap; // PCFSoftShadowMap was removed in r180; three already fell back to this
 export const scene = new T.Scene();
 scene.fog = new T.Fog(0xffffff, 300, 2200);

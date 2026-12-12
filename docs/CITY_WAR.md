@@ -248,6 +248,9 @@ one Durable Object (`idFromName('city')`), and every player receives every other
   zoomed-out map with names; tap it to close.
 - **Who is here.** The pill on the right counts the heroes and villains online; tap it for the list. The feed and a toast
   announce each player who joins (and their team) and each who leaves.
+- **Spawning.** New players (and respawns, releases and side switches) enter at a random clear street spot within
+  150 m of their team's base (`CFG.spawnR`), outside every building, so people who join together are spread out and
+  never stand inside each other.
 - Players who left are not sent to the others (the server keeps them, and their sentences run), except prisoners still
   serving and anyone a live operation still names.
 
@@ -267,6 +270,20 @@ pedestrian punching you back is reported with the `hurt` command: it can only hu
 rate-limited to one blow per 0.5 s. Your attacks go to the others in the position message (`a`, a sequence number and
 the move), so they see you punch, kick, elbow or headbutt; damage between players still goes through `hit` on the
 authority.
+
+**Quality and smoothness.** Every device starts on high (phones on a phone-sized high profile). High keeps the long
+view, shadows and full textures; what it cost most for least was trimmed: the shadow map is redrawn every 2nd frame
+(3rd on phones) instead of every frame, trees are in 160 m cells so far ones skip the shadow pass, parked cars cast
+their shadows from boxes within 70 m instead of their full models, 40 full-body people instead of 64. Measured in a
+browser: about 3.65 million triangles per frame on average instead of 6.4 million. The frame governor never switches the
+preset mid-run any more (that recompiled every material, a visible pause); it lowers the resolution, then redraws shadows
+less often, and gives both back when there is headroom. Block streaming uses the same small time slice on every preset.
+
+**Strikes.** The motion-capture clips give each move its rhythm; the limbs are then aimed so each blow lands where a real
+one would, at full extension the moment the damage is dealt: punches fully extended at head height with the shoulder and
+hips turning in; the kick chambers the knee to hip height and snaps the leg out straight at waist-to-chest height; the
+elbow cocks out and swings through at face height with the forearm folded; the headbutt grabs with both hands, pulls
+back and snaps the neck and head forward with a step in (src/characters/pose.ts).
 
 **Phones: memory.** Phones give a browser tab far less memory than a desktop, and the full game came to about 400 MB of
 textures, enough for Chrome to drop the page (a blank grey tab). On touch devices every texture is scaled to at most

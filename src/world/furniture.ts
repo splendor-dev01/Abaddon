@@ -191,19 +191,38 @@ export function buildFurniture() {
     }
   }
   const all = trees.concat(parkTrees);
-  FURN.trees = instanced(treeGeo, new T.MeshStandardMaterial({ vertexColors: true }), all.length);
+  // Trees in 160 m cells, one instanced mesh per cell sharing one geometry and material: each cell has its own bounds,
+  // so the renderer skips the cells out of view and, above all, out of the sun's shadow box (about 90 m around the
+  // player). As a single mesh, every tree in the city went through the shadow pass every frame.
+  const CELL = 160,
+    cells = new Map<string, number[]>();
   all.forEach((t, i) => {
-    _o.position.set(t[0], 0, t[1]);
-    _o.rotation.set(0, hash01(i) * TAU, 0);
-    _o.scale.setScalar(t[2]);
-    _o.updateMatrix();
-    FURN.trees.setMatrixAt(i, _o.matrix);
-    _col.setHSL(0.25 + hash01(i * 3) * 0.08, 0.45 + hash01(i * 5) * 0.2, 0.32 + hash01(i * 7) * 0.12);
-    FURN.trees.setColorAt(i, _col);
+    const k = Math.floor(t[0] / CELL) + ',' + Math.floor(t[1] / CELL);
+    if (!cells.has(k)) cells.set(k, []);
+    cells.get(k).push(i);
   });
-  FURN.trees.count = all.length;
-  FURN.trees.castShadow = ENV.quality === 'high';
-  FURN.trees.receiveShadow = true;
+  const tGeo = treeGeo(),
+    tMat = new T.MeshStandardMaterial({ vertexColors: true });
+  FURN.treeCells = [];
+  for (const idx of cells.values()) {
+    const m = new T.InstancedMesh(tGeo, tMat, idx.length);
+    idx.forEach((i, j) => {
+      const t = all[i];
+      _o.position.set(t[0], 0, t[1]);
+      _o.rotation.set(0, hash01(i) * TAU, 0);
+      _o.scale.setScalar(t[2]);
+      _o.updateMatrix();
+      m.setMatrixAt(j, _o.matrix);
+      _col.setHSL(0.25 + hash01(i * 3) * 0.08, 0.45 + hash01(i * 5) * 0.2, 0.32 + hash01(i * 7) * 0.12);
+      m.setColorAt(j, _col);
+    });
+    m.computeBoundingSphere();
+    m.castShadow = ENV.quality === 'high';
+    m.receiveShadow = true;
+    scene.add(m);
+    FURN.treeCells.push(m);
+  }
+  FURN.trees = FURN.treeCells[0] || null;
   FURN.lamps = instanced(lampGeo, new T.MeshStandardMaterial({ vertexColors: true }), lamps.length);
   FURN.glow = instanced(lampGlowGeo, new T.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), lamps.length);
   lamps.forEach((l, i) => {
