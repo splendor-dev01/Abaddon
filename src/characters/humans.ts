@@ -53,6 +53,8 @@ export const SETS = [
   { id: 'faction', n: 'Hero / Destroyer', hg: 0 },
 ];
 export const FACTION_BASES = ['hero', 'destroyer'];
+/** The same two characters in the other gender: loaded only when somebody in the game wears them (phone memory). */
+export const FACTION_ALT = ['hero_f', 'destroyer_m'];
 export const HEADGEAR_PIECES = ['hg_bare', 'hg_helmet', 'hg_mask', 'hg_horns', 'hg_hood', 'hg_halo'];
 export const CAPE_PIECES = [null, 'cape_short', 'cape_long'];
 
@@ -160,6 +162,20 @@ export function setHumanEnv(tex: T.Texture, intensity = 1) {
 }
 let envScale = 1;
 export const humansReady = () => Object.keys(BASES).length > 0;
+const pending = new Set<string>();
+/** Called with a base's name once ensureBase has loaded it (fighters.ts re-dresses whoever was waiting for it). */
+export const onBaseLoaded: ((name: string) => void)[] = [];
+/** Load a base that is not loaded at start (FACTION_ALT). Returns true when it is already there. */
+export function ensureBase(name: string): boolean {
+  if (BASES[name]) return true;
+  if (pending.has(name) || !humansReady()) return false;
+  pending.add(name);
+  loadHumans(undefined, [name])
+    .then(() => onBaseLoaded.forEach((fn) => fn(name)))
+    .catch((e) => console.warn('Could not load character ' + name, e))
+    .finally(() => pending.delete(name));
+  return false;
+}
 /** Names of the MakeHuman pieces a base carries with a given prefix (e.g. 'mh_hair_', 'mh_suit_'). */
 export function mhPieces(base: string, prefix: string): string[] {
   const B = BASES[base];

@@ -1,7 +1,7 @@
 // Player looks. The saved/networked skin record keeps the prototype's fields (su, ac, gl, tn, hg, cp, bd, em)
 // and adds sk (skin set: Vanguard, Shadow Operative, Rogue Commander, Dread Knight, Celestial) and gd (body).
 import { clamp, pick } from '../core/util';
-import { CAPE_PIECES, CIV_BASES, HEADGEAR_PIECES, Look, SETS, mhPieces } from './humans';
+import { CAPE_PIECES, CIV_BASES, HEADGEAR_PIECES, Look, SETS, ensureBase, mhPieces } from './humans';
 /* ================= characters ================= */
 export const HEADS = ['Bare', 'Helmet', 'Mask', 'Horns', 'Hood', 'Halo'],
   CAPES = ['None', 'Short', 'Long'],
@@ -54,7 +54,9 @@ export function defaultSkin(side) {
     bd: 1,
     em: side === 'h' ? 0 : 2,
     sk: FACTION_SET,
-    gd: 0,
+    // the key art's Hero is a man and its Destroyer a woman; Body on the setup screen picks the other
+    gd: side === 'v' ? 1 : 0,
+    gx: 0, // 1 once the player has picked Body themselves (then it is kept when they change sides)
     hr: 0,
   };
 }
@@ -71,8 +73,9 @@ export function cleanSkin(s, side) {
   // records saved before skin sets existed keep their old look's faction default
   o.sk = typeof s.sk === 'number' ? clamp(s.sk | 0, 0, SETS.length - 1) : d.sk;
   o.gd = clamp(s.gd | 0, 0, 1);
+  o.gx = s.gx ? 1 : 0;
   o.hr = clamp(s.hr | 0, 0, HAIR_STYLES[0].length - 1);
-  if (s.v === 2 || s.v === 3) o.v = s.v;
+  if (s.v === 2 || s.v === 3 || s.v === 4) o.v = s.v;
   return o;
 }
 
@@ -92,7 +95,12 @@ export function fighterLook(sk, side): Look {
   if (side === 'p' || side === 'g') return uniformLook(sk, side);
   const set = SETS[sk.sk] || SETS[0];
   if (set.id === 'street') return streetFighterLook(sk, side);
-  if (set.id === 'faction') return side === 'v' ? destroyerLook() : heroLook();
+  if (set.id === 'faction') {
+    // Body picks the gender (0 man, 1 woman). The other-gender models load on first use; until then the character shows
+    // in the faction's default body (fighters.ts re-dresses them when the model arrives)
+    if (side === 'v') return sk.gd === 0 && ensureBase('destroyer_m') ? destroyerLook(true) : destroyerLook();
+    return sk.gd === 1 && ensureBase('hero_f') ? heroLook(true) : heroLook();
+  }
   const base = sk.gd === 1 ? 'player_female' : 'player_male';
   // bare heads wear real (MakeHuman) hair; the original sculpted hair piece hg_bare stays in the model as a fallback
   const realHair = sk.hg === 0 ? mhPieces(base, 'mh_hair_')[0] : null;
@@ -158,10 +166,10 @@ function streetFighterLook(sk, side): Look {
  * cargo trousers with blue pockets, knee pads, blue high-tops with glowing soles. Built by tools/characters/faction.py;
  * roles as described there (CLOTH is the metal hardware).
  */
-export function heroLook(): Look {
+export function heroLook(female = false): Look {
   return {
-    base: 'hero',
-    pieces: ['hero_outfit', 'hero_hair', 'hero_beard', 'mh_brows', 'mh_lashes'],
+    base: female ? 'hero_f' : 'hero',
+    pieces: female ? ['hero_outfit', 'hero_hair', 'mh_brows', 'mh_lashes'] : ['hero_outfit', 'hero_hair', 'hero_beard', 'mh_brows', 'mh_lashes'],
     colors: {
       SKIN: '#5b3a29',
       SUIT: '#121318', // jacket
@@ -186,9 +194,9 @@ export function heroLook(): Look {
  * plates and sleeves, black crop top, lower-face mask, black cargo trousers with red slash stripes, belts and a hanging
  * strap, black gloves with red backs, combat boots with red soles, braids in a very high ponytail with red strands.
  */
-export function destroyerLook(): Look {
+export function destroyerLook(male = false): Look {
   return {
-    base: 'destroyer',
+    base: male ? 'destroyer_m' : 'destroyer',
     pieces: ['destroyer_outfit', 'destroyer_mask', 'destroyer_hair', 'mh_brows', 'mh_lashes'],
     colors: {
       SKIN: '#7a4a33',
@@ -205,8 +213,10 @@ export function destroyerLook(): Look {
     },
     rm: { SUIT: [0.6, 0], ARMOR: [0.42, 0.05], ACCENT: [0.55, 0], TRIM: [0.6, 0], CLOTH: [0.3, 0.9], CLOTH2: [0.84, 0], LEATHER: [0.4, 0.05], HAIR: [0.6, 0], DARK: [0.8, 0] },
     rawSkin: true,
-    // the midriff stays skin: the crop top and the cropped jacket end under the ribs
-    regions: { pelvis: 7, upperarm: 2, forearm: 2, hand: 8, thigh: 7, shin: 7, foot: 8 },
+    // the woman's midriff stays skin (the crop top and the cropped jacket end under the ribs); the man wears a tee
+    regions: male
+      ? { torso: 1, pelvis: 7, upperarm: 2, forearm: 2, hand: 8, thigh: 7, shin: 7, foot: 8 }
+      : { pelvis: 7, upperarm: 2, forearm: 2, hand: 8, thigh: 7, shin: 7, foot: 8 },
   };
 }
 

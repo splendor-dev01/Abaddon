@@ -389,5 +389,19 @@ section('spawning: a hero back on their feet comes back near the opponents too')
   ok(K.walls!.depth(pt.x, pt.z) === 0, 'and outside the buildings');
 }
 
+section('body choice: each player picks a male or female figure, and everyone sees it');
+{
+  const K = mk(5);
+  K.cmd('a', { t: 'join', name: 'A', side: 'h', gd: 1 });
+  K.cmd('b', { t: 'join', name: 'B', side: 'v', gd: 7 as any });
+  K.cmd('c', { t: 'join', name: 'C', side: 'v' });
+  ok(K.s.players.a.gd === 1, 'a valid choice is kept');
+  ok(K.s.players.b.gd === undefined, 'anything but 0 or 1 is ignored');
+  K.cmd('a', { t: 'join', name: 'A', side: 'h', gd: 0 });
+  ok(K.s.players.a.gd === 0, 'joining again can change it');
+  const v = K.view('c').players;
+  ok(v.a.gd === 0 && !('gd' in v.b), 'other players receive the choice, and nothing when none was made');
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

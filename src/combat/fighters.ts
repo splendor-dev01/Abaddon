@@ -1,8 +1,8 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 import * as T from 'three';
-import { disposeHuman } from '../characters/humans';
+import { disposeHuman, onBaseLoaded } from '../characters/humans';
 import { makeRig } from '../characters/rig';
-import { HERO_P, STREET_SET, TONES, VILL_P } from '../characters/skins';
+import { HERO_P, STREET_SET, TONES, VILL_P, fighterLook } from '../characters/skins';
 import { scene } from '../core/renderer';
 import { HERO, VILL, pick } from '../core/util';
 /* ================= fighters ================= */
@@ -101,6 +101,11 @@ export function mkFighter(o) {
   FIGHTERS.push(f);
   return f;
 }
+// a character model loaded on demand (the other-gender Hero or Destroyer): re-dress everyone who was waiting for it
+onBaseLoaded.push((name) => {
+  for (const f of FIGHTERS)
+    if (f.rig && f.skin && f.rig.human.base !== name && fighterLook(f.skin, f.side).base === name) attachRig(f);
+});
 export function attachRig(f) {
   if (f.rig) {
     scene.remove(f.rig.root);

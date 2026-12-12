@@ -9,6 +9,8 @@ import { camera, scene } from '../core/renderer';
 import { HERO_BASE, VILL_BASE } from '../data/nyc';
 import { groundAt } from '../world/district';
 import { FACTION_SET } from '../characters/skins';
+/** A remote player's body: what they picked, else their faction's default (Hero a man, Destroyer a woman). */
+const remoteGd = (p: any) => (p.gd === 0 || p.gd === 1 ? p.gd : p.side === 'v' ? 1 : 0);
 import { FIGHTERS, botSkin, mkFighter, removeFighter, attachRig } from '../combat/fighters';
 import { ACODE, CW_HOOK, KFROM, hostile, startAttack } from '../combat/attacks';
 import { BOT_HOOK } from '../combat/ai';
@@ -154,7 +156,7 @@ function miniScreen(ctx: CanvasRenderingContext2D, px: number, pz: number, rot: 
 function connect() {
   const url = cwServerUrl();
   if (url) {
-    const l = new NetLink(url, { name: S.name || 'Player', side: S.side as Side });
+    const l = new NetLink(url, { name: S.name || 'Player', side: S.side as Side, gd: S.skin && S.skin.gd === 1 ? 1 : 0 });
     l.onStatus = (s) => {
       CW.serverStatus = s;
       cwToast(s === 'connected' ? 'Connected to the City War server.' : 'Lost the City War server. Reconnecting…');
@@ -173,7 +175,7 @@ function connect() {
     CW.link = new LocalLink(BASES);
   }
   CW.link.onResult = onResult;
-  CW.link.send({ t: 'join', name: S.name || 'You', side: S.side as Side });
+  CW.link.send({ t: 'join', name: S.name || 'You', side: S.side as Side, gd: S.skin && S.skin.gd === 1 ? 1 : 0 });
 }
 function onResult(c, r) {
   if (r.ok) return;
@@ -298,12 +300,17 @@ function syncFighters(v: View, dt: number) {
       let f = byCw.get(p.id);
       if (!f) {
         // other players wear their faction's character (Hero or Destroyer); server bots keep streetwear
-        const skin = p.bot ? botSkin(p.side) : { ...botSkin(p.side), sk: FACTION_SET };
+        const skin = p.bot ? botSkin(p.side) : { ...botSkin(p.side), sk: FACTION_SET, gd: remoteGd(p) };
         f = mkFighter({ type: 'remote', side: p.side, name: p.name, skin, x: p.x, z: p.z, hp: p.max });
         f.cw = p.id;
         f.cwRemote = true;
         f.max = p.max;
         byCw.set(p.id, f);
+      }
+      // they picked another body (rejoined): dress them again
+      if (!p.bot && f.skin && f.skin.gd !== remoteGd(p)) {
+        f.skin = { ...f.skin, gd: remoteGd(p) };
+        attachRig(f);
       }
       const at = p.st === 'IMPRISONED' ? { x: PRISON_O.x + p.px, z: PRISON_O.z + p.pz } : { x: p.x, z: p.z };
       f.tx = at.x;

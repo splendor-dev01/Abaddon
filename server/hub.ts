@@ -265,9 +265,10 @@ export class Hub {
     // one connection per player: a new tab takes over from the old one
     for (const o of this.clients) if (o.id === id) o.sock.close(4000, 'replaced');
     const side: Side = d.side === 'v' ? 'v' : 'h';
-    let r = A.cmd(id, { t: 'join', name: String(d.name || 'Player'), side });
+    const gd = d.gd === 1 ? 1 : d.gd === 0 ? 0 : undefined;
+    let r = A.cmd(id, { t: 'join', name: String(d.name || 'Player'), side, gd });
     if (!r.ok && !A.s.players[id])
-      r = A.cmd(id, { t: 'join', name: String(d.name || 'Player'), side: side === 'h' ? 'v' : 'h' });
+      r = A.cmd(id, { t: 'join', name: String(d.name || 'Player'), side: side === 'h' ? 'v' : 'h', gd });
     const p = A.s.players[id];
     if (!p) return (sock.close(1013, r.why || 'cannot join'), null);
     if (prog) {

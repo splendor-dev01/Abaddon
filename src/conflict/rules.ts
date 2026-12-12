@@ -186,6 +186,8 @@ export type Player = {
   name: string;
   side: Side;
   bot: boolean;
+  /** Body the player picked (0 man, 1 woman): cosmetic, so others draw the right character. */
+  gd?: number;
   online: boolean;
   st: PState;
   hp: number;
@@ -283,7 +285,7 @@ export type WorldState = {
   events: GameEvent[];
 };
 export type Cmd =
-  | { t: 'join'; name: string; side: Side; bot?: boolean; n?: number }
+  | { t: 'join'; name: string; side: Side; bot?: boolean; gd?: number; n?: number }
   | { t: 'pos'; x: number; z: number; ry?: number; a?: number; n?: number }
   | { t: 'hurt'; dmg: number; n?: number }
   | { t: 'start'; site: string; n?: number }
@@ -382,14 +384,16 @@ export class Authority {
     }
     return { ok: false, why: 'unknown command' };
   }
-  join(pid: string, c: { name: string; side: Side; bot?: boolean }): Result {
+  join(pid: string, c: { name: string; side: Side; bot?: boolean; gd?: number }): Result {
     const s = this.s;
     if (c.side !== 'h' && c.side !== 'v') return { ok: false, why: 'bad side' };
     const name = String(c.name || 'Player').replace(/[^\w .\-']/g, '').slice(0, 18) || 'Player';
     let p = s.players[pid];
+    const gd = c.gd === 0 || c.gd === 1 ? c.gd : undefined;
     if (p) {
       p.online = true;
       p.name = name;
+      if (gd !== undefined) p.gd = gd;
       if (p.side !== c.side) {
         // switching sides cannot be used to dodge a sentence or an active operation
         if (p.st !== 'ACTIVE') return { ok: false, why: 'You cannot change sides while down or in custody.', a: { side: p.side } };
@@ -411,6 +415,7 @@ export class Authority {
       name,
       side: c.side,
       bot: !!c.bot,
+      ...(gd !== undefined ? { gd } : {}),
       online: true,
       st: 'ACTIVE',
       hp: 140,
@@ -1109,6 +1114,7 @@ export class Authority {
         id: p.id,
         name: p.name,
         side: p.side,
+        ...(p.gd === 0 || p.gd === 1 ? { gd: p.gd } : {}),
         bot: p.bot,
         online: p.online,
         st: p.st,

@@ -38,6 +38,9 @@ CHARACTERS = {
     # faction characters (Hero, Team Save the World; Destroyer, Team Destroy the World), after the "Choose your side" art
     'hero':          dict(gender=1.0, age=0.46, muscle=0.82, weight=0.5, ethnic=(0.92, 0.02, 0.06)),
     'destroyer':     dict(gender=0.0, age=0.44, muscle=0.72, weight=0.36, ethnic=(0.55, 0.05, 0.40)),
+    # the same two characters in the other gender (picked with Body on the setup screen)
+    'hero_f':        dict(gender=0.0, age=0.45, muscle=0.7, weight=0.42, ethnic=(0.9, 0.03, 0.07)),
+    'destroyer_m':   dict(gender=1.0, age=0.43, muscle=0.8, weight=0.4, ethnic=(0.6, 0.05, 0.35)),
     'civ_male_a':    dict(gender=1.0, age=0.55, muscle=0.50, weight=0.55, ethnic=(0.8, 0.1, 0.1)),
     'civ_male_b':    dict(gender=1.0, age=0.80, muscle=0.40, weight=0.75, ethnic=(0.1, 0.1, 0.8)),
     'civ_male_c':    dict(gender=0.9, age=0.42, muscle=0.45, weight=0.35, ethnic=(0.1, 0.8, 0.1)),
@@ -69,7 +72,7 @@ FACTION_CLIPS = {
     'getup':  ('111_06.bvh', 649, 1009, True, False),  # get up from the floor
     'draw':   ('139_05.bvh', 61, 421, True, False),    # pull a gun (weapon handling; no weapon exists in the game yet)
 }
-FACTION = ('hero', 'destroyer')
+FACTION = ('hero', 'destroyer', 'hero_f', 'destroyer_m')
 # MakeHuman system assets per character (assets-src/makehuman/system, vendored by vendor_mh_system.py).
 # skin: skin material; hair/suits/shoes: alternatives a civilian may wear; brows/lashes are always worn.
 MALE_FACE = dict(brows='eyebrow001', lashes='eyelashes01')
@@ -82,6 +85,8 @@ ASSETS = {
     'street_female': dict(skin='young_african_female', hair=['braid01', 'ponytail01', 'long01'], **FEMALE_FACE),
     'hero':          dict(skin='young_african_male', hair=[], **MALE_FACE),
     'destroyer':     dict(skin='young_african_female', hair=[], **FEMALE_FACE),
+    'hero_f':        dict(skin='young_african_female', hair=[], **FEMALE_FACE),
+    'destroyer_m':   dict(skin='young_african_male', hair=[], **MALE_FACE),
     'civ_male_a':    dict(skin='young_african_male', hair=['afro01', 'short04'], suits=['male_casualsuit01', 'male_casualsuit03', 'male_worksuit01'],
                           shoes=['shoes01', 'shoes02'], **MALE_FACE),
     'civ_male_b':    dict(skin='old_caucasian_male', hair=['short04', 'short02'], suits=['male_elegantsuit01', 'male_casualsuit02', 'male_casualsuit04'],

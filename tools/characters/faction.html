@@ -28,9 +28,9 @@ sun.shadow.mapSize.set(2048, 2048); scene.add(sun);
 const rim = new T.DirectionalLight(0x9fc4ff, 1.4); rim.position.set(-3, 2.5, -3); scene.add(rim);
 const ground = new T.Mesh(new T.CircleGeometry(6, 48), new T.MeshStandardMaterial({ color: 0x4a4d52, roughness: 0.9 }));
 ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
-await loadHumans(null, q.get('street') ? ['street_male', 'street_female'] : ['hero', 'destroyer']);
+await loadHumans(null, q.get('street') ? ['street_male', 'street_female'] : (q.get('alt') ? ['hero', 'destroyer', 'hero_f', 'destroyer_m'] : ['hero', 'destroyer']));
 const rigs = who.map((s, i) => {
-  const rg = q.get('street') ? { root: new Human(streetLook(s === 'v')).root } : makeRig(defaultSkin(s), s);
+  const rg = q.get('street') ? { root: new Human(streetLook(s === 'v')).root } : makeRig(q.get('alt') ? { ...defaultSkin(s), gd: s === 'v' ? 0 : 1 } : defaultSkin(s), s);
   if (!rg.human) rg.human = rg.root.userData.human || { setShadow() {}, actions: {}, mixer: { setTime() {} }, base: 'street' };
   rg.root.position.x = (i - (who.length - 1) / 2) * 1.0;
   scene.add(rg.root);

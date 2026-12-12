@@ -78,7 +78,7 @@ export class NetLink implements Link {
   }
   constructor(
     public url: string,
-    public hello: { name: string; side: Side },
+    public hello: { name: string; side: Side; gd?: number },
   ) {
     this.open();
   }

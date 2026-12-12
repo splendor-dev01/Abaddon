@@ -1221,8 +1221,9 @@ def street_backpack(ctx, name):
     return rigid(ctx, name, build, lambda co: [('Spine1', 0.8), ('Spine', 0.2)])
 
 
-def street_hair_male(ctx, name, height=0.04):
-    """Short twists on top, faded sides: a shell over the scalp whose thickness follows the hairstyle."""
+def street_hair_male(ctx, name, height=0.04, tip_role=None):
+    """Short twists on top, faded sides: a shell over the scalp whose thickness follows the hairstyle. tip_role: the
+    tallest twists are dyed (that role) at their tips."""
     hc, hr = ctx.hc, ctx.hr
     zt = ctx.eye_z + 0.02
 
@@ -1246,7 +1247,14 @@ def street_hair_male(ctx, name, height=0.04):
         coil = _vnoise(co, 0.0075) * 0.7 + _vnoise(co, 0.016) * 0.3
         return 0.002 + height * fade * (0.45 + 0.55 * coil ** 1.5)
 
-    return shell(ctx, name, pred, off, lambda c, n: HAIR, decimate=0.8, rim=0.0, relax=4, subdiv=1, lift=(1.0, 1.0))
+    def role(c, n):
+        if tip_role is not None and c.z > zt + 0.03:
+            coil = _vnoise(c, 0.0075) * 0.7 + _vnoise(c, 0.016) * 0.3
+            if coil > 0.62:
+                return tip_role
+        return HAIR
+
+    return shell(ctx, name, pred, off, role, decimate=0.8, rim=0.0, relax=4, subdiv=1, lift=(1.0, 1.0))
 
 
 def street_hair_female(ctx, name, strand=None, tie_role=None, braid_r=0.0058, earring=ARMOR):

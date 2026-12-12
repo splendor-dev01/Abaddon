@@ -47,6 +47,7 @@ export function segBuild(id, labels, key) {
     b.setAttribute('aria-pressed', S.skin[key] === i ? 'true' : 'false');
     b.addEventListener('click', () => {
       S.skin[key] = i;
+      if (key === 'gd') S.skin.gx = 1;
       refreshMenu(true);
     });
     el.appendChild(b);
@@ -103,6 +104,10 @@ export function refreshMenu(rebuild) {
   // the Streetwear set has its own hair and photographed skin: these controls only change the armour sets
   const street = S.skin.sk === STREET_SET;
   $('setNote').hidden = !street;
+  // the faction armour is a fixed design: none of the colour or armour options apply to it, so they are not shown
+  const faction = S.skin.sk === FACTION_SET;
+  $('custom').hidden = faction;
+  $('factNote').hidden = !faction;
   $('segHair').hidden = $('hairH').hidden = !street;
   for (const id of ['tones', 'segHead', 'segCape'])
     for (const b of $(id).querySelectorAll('button')) (b as HTMLButtonElement).disabled = street;
@@ -127,18 +132,18 @@ for (const [id, k] of [
 $('sideH').addEventListener('click', () => {
   if (menuMode !== 'start') return;
   S.side = 'h';
-  S.skin = Object.assign(defaultSkin('h'), { tn: S.skin.tn, bd: S.skin.bd, gd: S.skin.gd });
+  S.skin = Object.assign(defaultSkin('h'), { tn: S.skin.tn, bd: S.skin.bd }, S.skin.gx ? { gd: S.skin.gd, gx: 1 } : {});
   refreshMenu(true);
 });
 $('sideV').addEventListener('click', () => {
   if (menuMode !== 'start') return;
   S.side = 'v';
-  S.skin = Object.assign(defaultSkin('v'), { tn: S.skin.tn, bd: S.skin.bd, gd: S.skin.gd });
+  S.skin = Object.assign(defaultSkin('v'), { tn: S.skin.tn, bd: S.skin.bd }, S.skin.gx ? { gd: S.skin.gd, gx: 1 } : {});
   refreshMenu(true);
 });
 export function saveProfile() {
   try {
-    localStorage.setItem('faultline.nyc.v1', JSON.stringify({ side: S.side, name: S.name, skin: { ...S.skin, v: 3 } }));
+    localStorage.setItem('faultline.nyc.v1', JSON.stringify({ side: S.side, name: S.name, skin: { ...S.skin, v: 4 } }));
   } catch (e) {}
 }
 export function loadProfile() {
@@ -152,7 +157,9 @@ export function loadProfile() {
       // stay available in the wardrobe
       // profiles saved before the Hero and Destroyer existed (2026-12-12) move to them once; every other set stays
       // available in the wardrobe
-      if (!o.skin || o.skin.v !== 3) S.skin.sk = FACTION_SET;
+      if (!o.skin || (o.skin.v !== 3 && o.skin.v !== 4)) S.skin.sk = FACTION_SET;
+      // profiles from before the Body choice applied to them (2026-12-12): their faction's own gender, once
+      if (!o.skin || o.skin.v !== 4) Object.assign(S.skin, { gd: o.side === 'v' ? 1 : 0, gx: 0 });
       S.skinSet = true;
     }
   } catch (e) {}

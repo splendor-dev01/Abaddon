@@ -48,7 +48,7 @@ def _ring_y(ctx, regions, z, x=None, dz=0.02, dx=0.03, front=True):
 
 
 # ---------------------------------------------------------------- shared parts
-def jacket(ctx, name, hem, sleeve_end, role, off_extra=None, open_gap=None, crop=False, arm_bands=(0.12, 0.9), extra_cuts=()):
+def jacket(ctx, name, hem, sleeve_end, role, off_extra=None, open_gap=None, crop=False, arm_bands=(0.12, 0.9), extra_cuts=(), bust_wrap=False):
     """Jacket shell over torso and arms. role(c, n, s, torso, front) gives the role of each face. open_gap(z) -> half
     width of an open front (None: closed)."""
     mid = _mid_y(ctx)
@@ -71,6 +71,11 @@ def jacket(ctx, name, hem, sleeve_end, role, off_extra=None, open_gap=None, crop
         o = 0.02 + 0.004 * _vnoise(co, 0.08)
         if not crop and co.y < mid and hem < co.z < bust.z and abs(co.x) < abs(ctx.sh.x) - 0.02:
             o += max(0.0, co.y - (bust.y + 0.005)) * 0.45  # falls from the chest
+        if bust_wrap and co.y < mid and abs(co.x) < abs(ctx.sh.x) - 0.02:
+            # stretched across the bust like a real fitted jacket: pushed out to a smooth surface just in front of it
+            w = (1 - _sstep(0.07, 0.15, abs(co.x))) * (1 - _sstep(0.06, 0.14, abs(co.z - bust.z)))
+            if w > 0 and co.y > bust.y - 0.008:
+                o += (co.y - (bust.y - 0.008)) * w * 0.95
         if abs(co.x) > abs(ctx.el.x) - 0.02:
             d = (co - ctx.el).length if co.x > 0 else (co - mirror(ctx.el)).length
             o += 0.005 * (0.5 + 0.5 * math.sin(d * 110 + _vnoise(co, 0.04) * 3))  # bunched sleeve
@@ -85,7 +90,8 @@ def jacket(ctx, name, hem, sleeve_end, role, off_extra=None, open_gap=None, crop
     seam = abs(ctx.sh.x) - 0.01
     cuts = (_arm_cuts(ctx, list(arm_bands)) + [(Vector((0, 0, hem + 0.04)), Vector((0, 0, 1)))] + list(extra_cuts)
             + [(Vector((seam, 0, 0)), Vector((1, 0, 0))), (Vector((-seam, 0, 0)), Vector((1, 0, 0)))])
-    return shell(ctx, name, pred, off, rf, decimate=DECIMATE_JACKET, rim=0.004, rim_role=DARK, subdiv=1, cuts=cuts, lift=(1.2, 1.08))
+    return shell(ctx, name, pred, off, rf, decimate=DECIMATE_JACKET, rim=0.004, rim_role=DARK, subdiv=1, cuts=cuts, lift=(1.2, 1.08),
+                 **({'smooth': 12} if bust_wrap else {}))
 
 
 def collar(ctx, name, height, role_out, role_in, flare=1.1, back_hood=False, hood_role=None, open_front=False):
@@ -323,14 +329,17 @@ def knee_pads(ctx, name, base, plate, accent):
     return rigid(ctx, name, build, w)
 
 
-def chest_harness(ctx, name, role, z_top_side=1, buckle=METAL):
+def chest_harness(ctx, name, role, z_top_side=1, buckle=METAL, bridge=False):
     """A diagonal strap from one shoulder to the opposite hip, front and back, with a quick-release buckle."""
     s = z_top_side
     sv = _verts(ctx, ['torso'], lambda c: abs(c.x - s * abs(ctx.sh.x) * 0.55) < 0.02)
     sh_top = max(c.z for c in sv) + 0.022
 
     def fy(x, z):
-        return _ring_y(ctx, ['torso', 'pelvis'], z, x, 0.025, 0.025, True) - 0.032
+        y = _ring_y(ctx, ['torso', 'pelvis'], z, x, 0.025, 0.025, True) - 0.032
+        if bridge:  # over a bust the strap bridges across the front, like the jacket under it
+            y = min([y] + [_ring_y(ctx, ['torso'], z, xx, 0.025, 0.025, True) - 0.04 for xx in (-0.1, -0.05, 0.05, 0.1)])
+        return y
 
     def by(x, z):
         return _ring_y(ctx, ['torso', 'pelvis'], z, x, 0.025, 0.025, False) + 0.03
@@ -353,7 +362,7 @@ def chest_harness(ctx, name, role, z_top_side=1, buckle=METAL):
 
 
 # ---------------------------------------------------------------- Hero
-def hero_outfit(ctx):
+def hero_outfit(ctx, female=False):
     p = 'hero_'
     pants_top = ctx.hip.z + 0.09
     zb = pants_top - 0.035
@@ -403,10 +412,10 @@ def hero_outfit(ctx):
 
     def outfit():
         parts = [jacket(ctx, p + 'jacket', hem, 1.48, role, off_extra=cuff_bulk, arm_bands=(0.12, 0.62, 0.68, 1.3),
-                        extra_cuts=cuts)]
+                        extra_cuts=cuts, bust_wrap=female)]
         parts.append(collar(ctx, p + 'collar', 0.075, SUIT, ACCENT, back_hood=True, hood_role=ARMOR))
         parts.append(shoulder_plates(ctx, p + 'shoulders', TRIM, ARMOR, band=ARMOR, band_s=0.5))
-        parts.append(chest_harness(ctx, p + 'harness', LEATHER, z_top_side=1))
+        parts.append(chest_harness(ctx, p + 'harness', LEATHER, z_top_side=1, bridge=female))
         parts.append(gloves(ctx, p + 'gloves', LEATHER, ARMOR))
 
         def pant_role(c, n, a):
@@ -423,6 +432,10 @@ def hero_outfit(ctx):
         parts.append(high_tops(ctx, p + 'sneakers', ARMOR, LEATHER, GLOW, DARK, top_extra=0.09))
         return parts
 
+    if female:
+        # the Hero as a woman: the same kit; a short natural afro instead of the twists and beard
+        return [piece(ctx, 'hero_outfit', outfit),
+                piece(ctx, 'hero_hair', lambda: street_hair_male(ctx, 'hero_hair', height=0.05))]
     return [piece(ctx, 'hero_outfit', outfit),
             piece(ctx, 'hero_hair', lambda: street_hair_male(ctx, 'hero_hair', height=0.034)),
             piece(ctx, 'hero_beard', lambda: beard(ctx, 'hero_beard'))]
@@ -450,11 +463,12 @@ def beard(ctx, name):
 
 
 # ---------------------------------------------------------------- Destroyer
-def destroyer_outfit(ctx):
+def destroyer_outfit(ctx, male=False):
     p = 'destroyer_'
     pants_top = ctx.waist + 0.035  # high-waisted
     zb = pants_top - 0.03
-    hem = ctx.waist + 0.17  # cropped jacket: ends under the ribs
+    # cropped jacket ending under the ribs; the man's version comes down to the belt over a black tee
+    hem = pants_top + 0.05 if male else ctx.waist + 0.17
     shx = abs(ctx.sh.x)
     sp_x, sp_z = shx * 0.7, ctx.spine1.z - 0.02
 
@@ -496,11 +510,11 @@ def destroyer_outfit(ctx):
                 pcuts.append((Vector((0, 0, uu)), nrm))
 
     def outfit():
-        parts = [jacket(ctx, p + 'jacket', hem, 1.86, role, open_gap=gap, crop=True,
+        parts = [jacket(ctx, p + 'jacket', hem, 1.86, role, open_gap=gap, crop=not male,
                         arm_bands=(0.12, 0.5, 0.56, 1.04, 1.1), extra_cuts=jcuts)]
         parts.append(collar(ctx, p + 'collar', 0.085, SUIT, ACCENT, flare=1.15, open_front=True))
         parts.append(shoulder_plates(ctx, p + 'shoulders', ARMOR, SUIT, lines=(0.28,), radius=0.11, off=0.032))
-        parts.append(crop_top(ctx, p + 'top', hem))
+        parts.append(crop_top(ctx, p + 'top', hem, z0=pants_top - 0.03 if male else None, smooth=0 if male else 12))
         parts.append(gloves(ctx, p + 'gloves', LEATHER, ARMOR, cuff_s=1.8))
 
         def pant_role(c, n, a):
@@ -521,16 +535,21 @@ def destroyer_outfit(ctx):
         parts.append(high_tops(ctx, p + 'boots', LEATHER, LEATHER, ACCENT, ACCENT, top_extra=0.2, boot=True))
         return parts
 
+    if male:
+        # the Destroyer as a man: the same mask and kit; short twists dyed red at the tips instead of the braids
+        return [piece(ctx, 'destroyer_outfit', outfit),
+                piece(ctx, 'destroyer_mask', lambda: face_mask(ctx, 'destroyer_mask')),
+                piece(ctx, 'destroyer_hair', lambda: street_hair_male(ctx, 'destroyer_hair', height=0.04))]
     return [piece(ctx, 'destroyer_outfit', outfit),
             piece(ctx, 'destroyer_mask', lambda: face_mask(ctx, 'destroyer_mask')),
             piece(ctx, 'destroyer_hair', lambda: street_hair_female(ctx, 'destroyer_hair', strand=lambda k: ACCENT if k % 3 == 1 else HAIR,
                                                                    tie_role=LEATHER, braid_r=0.0085, earring=METAL))]
 
 
-def crop_top(ctx, name, jacket_hem):
+def crop_top(ctx, name, jacket_hem, z0=None, smooth=12):
     """Black crop top under the open jacket: ends under the bust, red band along the neckline and the hem. The fabric
     spans the chest smoothly (it does not follow the body's surface detail)."""
-    z0 = ctx.waist + 0.15
+    z0 = ctx.waist + 0.15 if z0 is None else z0  # given: a full-length tee tucked into the belt
     zt = ctx.neck.z - 0.07
     mid = _mid_y(ctx)
     tv = _verts(ctx, ['torso'], lambda c: c.y < mid and c.z > z0)
@@ -555,7 +574,7 @@ def crop_top(ctx, name, jacket_hem):
         return SUIT
 
     cuts = [(Vector((0, 0, zt - 0.025)), Vector((0, 0, 1))), (Vector((0, 0, z0 + 0.022)), Vector((0, 0, 1)))]
-    return shell(ctx, name, pred, off, role, decimate=0.5, rim=0.0, subdiv=1, cuts=cuts, lift=(1.3, 1.1), smooth=12)
+    return shell(ctx, name, pred, off, role, decimate=0.5, rim=0.0, subdiv=1, cuts=cuts, lift=(1.3, 1.1), smooth=smooth)
 
 
 def hanging_strap(ctx, name, zb):
@@ -603,4 +622,6 @@ def face_mask(ctx, name):
 
 
 def build_faction_outfits(ctx, which):
-    return hero_outfit(ctx) if which == 'hero' else destroyer_outfit(ctx)
+    if which.startswith('hero'):
+        return hero_outfit(ctx, female=which == 'hero_f')
+    return destroyer_outfit(ctx, male=which == 'destroyer_m')
