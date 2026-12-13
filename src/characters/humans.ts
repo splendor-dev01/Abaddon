@@ -4,6 +4,7 @@
 // body carries a region (`_region`) so covered regions can be painted as suit/clothing or hidden.
 import { capImage, capObject } from '../core/texcap';
 import * as T from 'three';
+import { addRim, contactShadow, placeContactShadow } from './charlook';
 import { seen } from '../core/cull';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -493,6 +494,9 @@ export function cullHumans() {
     const e = h.root.matrixWorld.elements;
     const sc = h.model.scale.y || 1;
     h.model.visible = seen(e[12], e[13] + 0.95 * sc, e[14], 1.6 * sc, h.shadow);
+    // the contact shadow is for people near enough to have a real shadow too; far ones skip the draw
+    h.blob.visible = h.model.visible && h.shadow && h.root.visible;
+    if (h.blob.visible) placeContactShadow(h.blob, h.root, h.bones.Hips, sc);
   }
 }
 export class Human {
@@ -511,6 +515,8 @@ export class Human {
   base: string;
   /** Drawn with another loaded body while look.base downloads (re-dressed by onBaseLoaded). */
   standIn = false;
+  /** Soft shadow disc under the person (charlook.ts). */
+  blob = contactShadow();
   constructor(look: Look) {
     LIVE.add(this);
     // a body not downloaded yet: stand in with a loaded one of the same kind and fetch it (fighters are re-dressed
@@ -573,6 +579,12 @@ export class Human {
         }
       }
     });
+    this.root.add(this.blob);
+    // sky rim on every lit material of this person (shared glTF materials are patched once)
+    addRim(this.pieceMat);
+    if (this.bodyMat) addRim(this.bodyMat);
+    for (const m of Object.values(this.mhMats)) addRim(m);
+    for (const o of Object.values(this.pieces)) addRim((o as any).material);
     this.mixer = new T.AnimationMixer(this.model);
     for (const c of B.clips) this.actions[c.name] = this.mixer.clipAction(c);
     this.setLook(look);
@@ -706,6 +718,7 @@ export function disposeHuman(h: Human) {
   LIVE.delete(h);
   h.mixer.stopAllAction();
   h.pieceMat.dispose();
+  (h.blob.material as T.Material).dispose();
   h.bodyMat && h.bodyMat.dispose();
   for (const m of Object.values(h.mhMats)) m.dispose();
 }

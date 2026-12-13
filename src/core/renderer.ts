@@ -1,6 +1,6 @@
 // Renderer, scene, main camera and the two scene lights (split from the prototype, behavior unchanged).
 import * as T from 'three';
-import { $, LITE, fail, isTouch } from './util';
+import { $, CRASHED, LITE, fail, isTouch } from './util';
 
 /**
  * three.js r155+ uses physical light units. The prototype was tuned on r128's legacy units, where
@@ -14,7 +14,9 @@ export function createRenderer() {
   // Phones (Safari on iPhone above all) can refuse a demanding context when memory is short: try lighter settings
   // before giving up, and say why if none works.
   const tries: T.WebGLRendererParameters[] = [
-    { canvas: cv, antialias: !isTouch, powerPreference: 'high-performance' },
+    // phones draw straight to the screen (no post), where multisampling is resolved on chip by mobile GPUs; it is left
+    // off in lite mode and after a crash
+    { canvas: cv, antialias: !LITE && !CRASHED, powerPreference: 'high-performance' },
     { canvas: cv, antialias: false, powerPreference: 'default' },
     { canvas: cv, antialias: false, powerPreference: 'low-power', stencil: false, failIfMajorPerformanceCaveat: false },
   ];

@@ -90,7 +90,10 @@ export async function initLook() {
 
 function buildPost() {
   const size = renderer.getSize(new T.Vector2());
-  const c = new EffectComposer(renderer);
+  // the composer's own targets have no multisampling, so without this the renderer's antialias is lost and every
+  // edge in the city shows stair steps: render the scene into a 4x multisampled half-float target instead
+  const rt = new T.WebGLRenderTarget(size.x, size.y, { type: T.HalfFloatType, samples: 4 });
+  const c = new EffectComposer(renderer, rt);
   c.addPass(new RenderPass(scene, camera));
   LOOK.bloom = new UnrealBloomPass(new T.Vector2(size.x, size.y), 0.28, 0.45, 1.25);
   c.addPass(LOOK.bloom);
