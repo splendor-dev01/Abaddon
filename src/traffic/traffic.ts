@@ -160,6 +160,11 @@ export function initTraffic() {
       z: 0,
       yaw: 0,
       idx: 0,
+      // V4: drivers differ: calm ones keep under the limit and wait; impatient ones push on and lean on the horn
+      pers: Math.random() < 0.25 ? 0 : Math.random() < 0.75 ? 1 : 2,
+      wait: 0,
+      honk: 0,
+      stopT: 0,
       color: kind === 'taxi' ? '#f2b705' : kind === 'bus' ? '#e8e9ea' : '#' + pick(VEHICLE_PAINTS).toString(16).padStart(6, '0'),
     };
     placeCar(c);
@@ -183,12 +188,54 @@ envHooks.push((day) => {
   VMATS.beam.visible = on > 0.02;
 });
 export let simClock = 0;
+/** speed factor and patience (seconds before the horn) by temperament: calm, ordinary, impatient */
+const PERS_V = [0.85, 1, 1.15];
+const PERS_WAIT = [7, 4, 1.5];
+/** Police cars with their sirens on (vehicles/puppets.ts): traffic near them slows and lets them through. */
+export const YIELD: { x: number; z: number }[] = [];
+let hornCtx: (() => AudioContext | null) | null = null;
+/** Set by vehicles/drive.ts so traffic can use the shared audio context. */
+export function setHornCtx(f: () => AudioContext | null) {
+  hornCtx = f;
+}
+/** A car horn at (x, z): two detuned square waves, fading with distance from the player. */
+export function honkAt(x: number, z: number, len: number) {
+  const ctx = hornCtx && hornCtx();
+  if (!ctx || !player) return;
+  const d = Math.hypot(x - player.x, z - player.z);
+  if (d > 90) return;
+  const vol = 0.05 * Math.min(1, 12 / Math.max(12, d));
+  const g = ctx.createGain();
+  g.gain.value = 0;
+  g.gain.setTargetAtTime(vol, ctx.currentTime, 0.01);
+  g.gain.setTargetAtTime(0, ctx.currentTime + len, 0.03);
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = 1800;
+  lp.connect(g).connect(ctx.destination);
+  for (const f of [392, 494]) {
+    const o = ctx.createOscillator();
+    o.type = 'square';
+    o.frequency.value = f + Math.random() * 6;
+    o.connect(lp);
+    o.start();
+    o.stop(ctx.currentTime + len + 0.3);
+  }
+}
 export function updTraffic(dt) {
   simClock += dt;
   const ph = sigPhase(simClock);
   updSignals(simClock);
   const buckets = new Map();
   for (const c of CARS) {
+    if (c.gone) {
+      // a car a player took (vehicles/drive.ts carjacking): it comes back elsewhere once the player is far away
+      if (player && Math.hypot(player.x - c.x, player.z - c.z) > 220 && (c.goneT -= dt) < 0) {
+        c.gone = false;
+        placeCar(c);
+      }
+      continue;
+    }
     const k = c.e * 2 + (c.dir > 0 ? 1 : 0);
     let l = buckets.get(k);
     if (!l) {
@@ -198,6 +245,7 @@ export function updTraffic(dt) {
     l.push(c);
   }
   for (const c of CARS) {
+    if (c.gone) continue;
     const e = EDGES[c.e];
     let target = c.vmax;
     const k = c.e * 2 + (c.dir > 0 ? 1 : 0);
@@ -215,6 +263,8 @@ export function updTraffic(dt) {
       if (!green && toEnd > stop - 1.5 && toEnd < stop + 16)
         target = Math.min(target, Math.max(0, (toEnd - stop) * 0.9));
     }
+    target *= PERS_V[c.pers || 0];
+    let blocked = false;
     if (player && player.active && player.dead <= 0) {
       const dx = player.x - c.x,
         dz = player.z - c.z,
@@ -222,7 +272,29 @@ export function updTraffic(dt) {
         fz = Math.cos(c.yaw);
       const ahead = dx * fx + dz * fz,
         side = Math.abs(-dx * fz + dz * fx);
-      if (ahead > 0 && ahead < 10 && side < 1.8) target = Math.min(target, Math.max(0, (ahead - 4) * 0.8));
+      if (ahead > 0 && ahead < 10 && side < 1.8) {
+        target = Math.min(target, Math.max(0, (ahead - 4) * 0.8));
+        blocked = target < 1;
+      }
+    }
+    // an accident (vehicles/drive.ts): this car stops where it is for a while
+    if (c.stopT > 0) {
+      c.stopT -= dt;
+      target = 0;
+    }
+    // police with lights and siren going: slow down and let them through
+    for (const y of YIELD) if (Math.abs(y.x - c.x) < 30 && Math.abs(y.z - c.z) < 30) target = Math.min(target, 3);
+    // stuck behind the player (on foot or in a car): the horn, sooner for impatient drivers
+    if (blocked) {
+      c.wait += dt;
+      if (c.wait > PERS_WAIT[c.pers || 0] && c.honk <= 0) {
+        c.honk = 2.5 + Math.random() * 3;
+        honkAt(c.x, c.z, c.pers === 2 ? 0.9 : 0.4);
+      }
+    } else c.wait = 0;
+    if (c.honk > 0) {
+      c.honk -= dt;
+      if (c.stopT > 0 && c.honk > 1.9 && c.honk - dt <= 1.9) honkAt(c.x, c.z, 0.9);
     }
     c.v += (target - c.v) * Math.min(1, dt * (target < c.v ? 4 : 1.6));
     c.s += c.v * dt;
@@ -260,7 +332,7 @@ export function drawTraffic() {
   for (const k in FLEET) n[k] = 0;
   for (const c of CARS) {
     const P = FLEET[c.vk];
-    if (!P) continue;
+    if (!P || c.gone) continue;
     const fx = Math.sin(c.yaw),
       fz = Math.cos(c.yaw);
     // one sphere around the car and its beam: centre 10 m ahead, radius to cover body (bus 12 m) and beam

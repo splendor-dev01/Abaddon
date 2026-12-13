@@ -13,7 +13,9 @@ import { camera } from '../core/renderer';
 import { DIST } from './district';
 import { tagShadow } from '../environment/shadows';
 
-export type Slot = { x: number; z: number; yaw: number; kind: VehicleKind; color: number; L: number; W: number; idx: number; hidden?: boolean };
+export type Slot = { x: number; z: number; yaw: number; kind: VehicleKind; color: number; L: number; W: number; idx: number; hidden?: boolean;
+  /** drawn by its real model (vehicles/drive.ts): still solid, but the stand-in is not drawn */
+  shown?: boolean };
 const SLOTS: Slot[] = [];
 const GRID = new Map<number, Slot[]>();
 const GC = 24;
@@ -250,14 +252,14 @@ export function drawParked() {
   const cx = camera.position.x,
     cz = camera.position.z;
   for (const sl of ACTIVE) {
-    if (casts && SHADOW_BOX && nb < 96 && !sl.hidden && (sl.x - cx) ** 2 + (sl.z - cz) ** 2 < SHADOW_R * SHADOW_R && seen(sl.x, 0.8, sl.z, sl.L / 2 + 0.5, true)) {
+    if (casts && SHADOW_BOX && nb < 96 && !sl.hidden && !sl.shown && (sl.x - cx) ** 2 + (sl.z - cz) ** 2 < SHADOW_R * SHADOW_R && seen(sl.x, 0.8, sl.z, sl.L / 2 + 0.5, true)) {
       _p.set(sl.x, 0.02, sl.z);
       _q.setFromAxisAngle(_up, sl.yaw);
       _sb.set(sl.W * 0.92, ROOF[sl.kind] || 1.5, sl.L * 0.95);
       _m.compose(_p, _q, _sb);
       SHADOW_BOX.setMatrixAt(nb++, _m);
     }
-    if (sl.hidden || !seen(sl.x, 0.8, sl.z, sl.L / 2 + 0.5, false)) continue;
+    if (sl.hidden || sl.shown || !seen(sl.x, 0.8, sl.z, sl.L / 2 + 0.5, false)) continue;
     const P = MESH[sl.kind]!;
     const i = n[sl.kind]++;
     _p.set(sl.x, 0.02, sl.z);

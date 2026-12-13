@@ -108,6 +108,37 @@ Steering sensitivity is a setting. The phone layout keeps the centre of the scre
 
 (Updated as each stage lands, with what was tested and what is still missing.)
 
+**V2–V6 (December 2026).** Everything that awards or takes credits, condition, ownership, heat, arrests or event
+results is decided in `src/conflict/rules.ts` (the City War authority, run in-page for solo, by `server/hub.ts` on Node
+and in the Cloudflare Durable Object). Clients send commands; the authority checks place, speed, car and credits.
+
+- V2: eight classes (sedan, compact, SUV, sports, muscle, van, police, taxi), each its own Blender model (≈340 KB,
+  67–71k triangles). Measured in the sim tests (`npm run test:vehicles`, headless, not a device benchmark): 0–100 km/h
+  sedan 7.3 s, sports 4.7 s, van 9.7 s; top speeds 157–293 km/h, each under the class's server limit. Damage: the
+  authority works out condition from the impact speed, capped by the speed it measured; engine power drops below 60,
+  steering pulls below 40, dead at 0; dents and broken lamps on the model. Repairs at three garages, paid in credits.
+  Smoke, skid marks, drift score (display only), indicators, hazards, siren, per-class engine sound.
+- V3: security tiers and a timed break-in game (the authority keeps the time; noise can only add to the alarm chance),
+  alarms, carjacking with the driver fleeing or fighting back, plates and car history, police attention (heat).
+- V4: three patrol cars and up to four pursuit units per suspect drive the street grid (tested: 3,600 samples, none
+  off a road). Speeding near police, red lights, hitting a pedestrian and leaving a crash scene add heat; the player's
+  own game reports the last three and can only add heat by doing so. Witness descriptions name the car, colour, plate,
+  road and direction; out of sight the heat cools but the car stays flagged until resprayed. Busted after 3 s stopped
+  next to a unit: impound (and prison for a Destroyer, a fine for a Hero). Roadblocks of three cruisers on the road
+  ahead at heat 3+. Traffic: driver temperaments, horns when blocked, stopping after a crash, yielding to sirens.
+- V5: dealer (credits only, reputation needed for the fast classes), selling, chop shop for stolen cars, insurance
+  (free impound release, half-price repairs), engine, tyre and armour upgrades, owned cars saved with the account's
+  progress (Supabase `player_progress.stats`, checked when loaded) and brought to a garage in a new city. Taxi fares,
+  deliveries and car recovery with routes and timing kept by the authority; a time trial, a race and a drift event
+  with par and gold times, cooldowns on pay, head-to-head bonus and an event board; driving reputation.
+- V6: other players' cars are drawn from the view (class, colour, heading) with interpolation, and only within
+  260 m (160 m on touch) while the hub already sends far players once a second. Heroes can box in a wanted
+  Destroyer's car to arrest them; Destroyers can drive off with the take; an armoured convoy with two escorts runs
+  every 8 minutes while both sides are online, can be rammed to a stop and cracked, or escorted in.
+
+Not done yet: motorcycles; traffic cars do not swerve or pull to the kerb (they slow and stop); police units are moved
+by the authority along the grid rather than simulated with tyre physics; no phone measurements of the new parts.
+
 ## 8. Sources
 
 - [GTA Wiki: Wanted Level in GTA V](https://gta.wiki/wiki/Wanted_Level_in_GTA_V)

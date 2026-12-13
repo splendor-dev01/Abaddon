@@ -82,6 +82,9 @@ import { capTextures } from './core/texcap';
 import { geoFreeInfo, sweepGeometry } from './core/geofree';
 import { applyQuality, updLocation, updStats } from './ui/settings';
 import { DRIVE, DRIVE_DEBUG, driving, updDriving } from './vehicles/drive';
+import { VFX_DEBUG } from './vehicles/fx';
+import { PUPPET_DEBUG, updPuppets } from './vehicles/puppets';
+import { TRADE, updTrade } from './vehicles/trade';
 import { updControls } from './ui/controls';
 import { updVehHud } from './vehicles/hud';
 import { GOV, SHADOW, govern, shadowFrame } from './core/governor';
@@ -327,6 +330,8 @@ function update(dt) {
   }
   separate();
   updDriving(sdt);
+  updPuppets(sdt);
+  updTrade(sdt);
   updCityWar(sdt);
   updTraffic(sdt);
   updPeds(sdt, S.time);
@@ -465,6 +470,9 @@ window.__fl = {
   geoFreeInfo,
   DRIVE,
   DRIVE_DEBUG,
+  VFX: VFX_DEBUG,
+  PUP: PUPPET_DEBUG,
+  TRADE,
   SH,
   KEY,
   setShadowProfile,

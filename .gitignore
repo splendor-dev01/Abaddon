@@ -11,3 +11,4 @@ shots/
 server/data/
 .wrangler/
 .dev.vars
+*.blend1

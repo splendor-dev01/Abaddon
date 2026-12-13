@@ -67,7 +67,7 @@ export function collide(spec: VehicleSpec, s: VehicleState, off: number, others:
   _pb = 0;
   slotsNear(s.x, s.z, R, (sl) => _boxes.push(box(sl.x, sl.z, sl.yaw, sl.L / 2, sl.W / 2)));
   for (const c of CARS as any[]) {
-    if (Math.abs(c.x - s.x) > R + 7 || Math.abs(c.z - s.z) > R + 7) continue;
+    if (c.gone || Math.abs(c.x - s.x) > R + 7 || Math.abs(c.z - s.z) > R + 7) continue;
     const t = vehicleTemplate(c.vk);
     _boxes.push(box(c.x, c.z, c.yaw, t.L / 2, t.W / 2));
   }

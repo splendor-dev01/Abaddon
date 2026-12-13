@@ -8,7 +8,7 @@
 //   - cloudflare/worker.ts: a Cloudflare Durable Object, saves to Supabase.
 // A host only moves bytes: it hands the hub each connection (a Sock), each message, each close, calls tick() every
 // 100 ms and saves snapshot() (and progress(), for accounts) wherever it keeps data.
-import { Authority, RULES_VERSION } from '../src/conflict/rules.ts';
+import { Authority, RULES_VERSION, cleanGarage } from '../src/conflict/rules.ts';
 import type { Cmd, Side, Stats } from '../src/conflict/rules.ts';
 import type { Walls } from '../src/conflict/walls.ts';
 import { War } from './war.ts';
@@ -52,7 +52,7 @@ export type HubOpts = {
 };
 type Client = { sock: Sock; id: string; sub: string; chatAt: number; known: Set<string>; last: number };
 
-const COMMANDS = new Set(['pos', 'start', 'hit', 'arrest', 'bribe', 'dig', 'distract', 'join', 'leave', 'hurt', 'loadout', 'equip', 'reload', 'shoot', 'drop', 'pickup', 'veh']);
+const COMMANDS = new Set(['pos', 'start', 'hit', 'arrest', 'bribe', 'dig', 'distract', 'join', 'leave', 'hurt', 'loadout', 'equip', 'reload', 'shoot', 'drop', 'pickup', 'veh', 'vdmg', 'repair', 'breakin', 'offence', 'respray', 'buy', 'sell', 'chop', 'insure', 'mod', 'fetch', 'release', 'job', 'race', 'quit']);
 // a player's slow-changing details: sent once a second and to a client that has not had them yet
 const STATIC_KEYS = ['name', 'side', 'bot', 'max', 'stats', 'ar'];
 /** Largest client message the hub reads; hosts should refuse larger frames before they get here. */
@@ -154,7 +154,8 @@ export class Hub {
     for (const [id, sub] of Object.entries(this.subOf)) {
       const p = this.A.s.players[id];
       if (!p) continue;
-      const row: Progress = { user_id: sub, name: p.name, side: p.side, cash: Math.round(p.cash), stats: p.stats };
+      // owned cars (V5) travel with the account inside the stats column
+      const row: Progress = { user_id: sub, name: p.name, side: p.side, cash: Math.round(p.cash), stats: { ...p.stats, cars: p.garage || [] } as Stats };
       if (JSON.stringify(row) !== this.savedProg[id]) out.push(row);
     }
     return out;
@@ -301,12 +302,13 @@ export class Hub {
       if (Number.isFinite(prog.cash)) p.cash = Math.max(0, Math.round(prog.cash));
       if (prog.stats && typeof prog.stats === 'object')
         for (const k of Object.keys(p.stats)) if (Number.isFinite(prog.stats[k])) p.stats[k] = prog.stats[k];
+      if (prog.stats && Array.isArray((prog.stats as any).cars)) p.garage = cleanGarage((prog.stats as any).cars);
       this.savedProg[id] = JSON.stringify({
         user_id: acct!.sub,
         name: p.name,
         side: p.side,
         cash: p.cash,
-        stats: p.stats,
+        stats: { ...p.stats, cars: p.garage || [] },
       });
     }
     p.lastN = -1; // the client starts counting its commands again

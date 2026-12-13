@@ -68,7 +68,7 @@ h1,h2,h3,p,ul{margin:0;padding:0} ul{list-style:none}
 #rotate svg{animation:rot 1.6s ease-in-out infinite}
 @keyframes rot{0%,20%{transform:rotate(0)}60%,100%{transform:rotate(-90deg)}}
 @media (pointer:coarse) and (orientation:portrait){#rotate{display:flex}}
-body.vil
+body.vil #bA{border-color:var(--vill)}
 
 /* menu */
 .menu{position:fixed;inset:0;z-index:10;display:flex;pointer-events:none}
@@ -378,6 +378,30 @@ body:not(.vil) .cb-xl{border-color:rgba(90,220,140,.6)}
 #vehHud .vr i{display:block;height:100%;width:0;background:linear-gradient(90deg,#9fe3b8,#ffe08a 70%,#ff6a5a)}
 body.touch #vehHud{right:auto;left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom,0px))}
 body.touch #vehHud .vs{font-size:40px}
+#vehHud .vc{display:flex;flex-direction:column;gap:3px;margin-left:6px;font:600 10px/1 var(--body);letter-spacing:.06em;text-transform:uppercase;opacity:.85}
+#vehHud .vc span{display:block;width:70px;height:5px;border-radius:3px;background:rgba(255,255,255,.18);overflow:hidden}
+#vehHud .vc span i{display:block;height:100%;width:100%;background:#9fe3b8;transition:width .3s}
+#vehHud .vc.warn span i{background:#ffd36a}
+#vehHud .vc.bad span i{background:#ff5a4a}
+#vehHud .vc.bad b{color:#ff8a7a}
+#vehHud .vi{display:flex;gap:4px;font-size:13px;margin-left:4px}
+#vehHud .vi i{font-style:normal;opacity:.18;color:#7dff8a}
+#vehHud .vi.L .l,#vehHud .vi.R .r{opacity:1}
+#vehDrift{position:fixed;left:50%;top:18%;transform:translateX(-50%);font:800 26px/1 var(--display,system-ui);color:#fff;text-shadow:0 2px 8px rgba(0,0,0,.6);pointer-events:none;letter-spacing:.02em;white-space:nowrap}
+#vehDrift b{font-weight:700;font-size:15px;letter-spacing:.14em;text-transform:uppercase;opacity:.8;margin-right:6px}
+#vehDrift i{font-style:normal;color:#ffd36a}
+#vehDrift s{opacity:.5}
+body.touch #vehDrift{top:12%;font-size:20px}
+#vehHud .vp{font:700 11px/1 ui-monospace,monospace;letter-spacing:.08em;opacity:.8;margin-left:6px;align-self:flex-end}
+#vehBrk{position:fixed;left:50%;bottom:24%;transform:translateX(-50%);width:min(420px,70vw);padding:10px 14px 12px;border-radius:10px;background:rgba(10,14,24,.72);border:1px solid rgba(255,255,255,.14);color:#fff;font:600 13px/1.25 var(--body,system-ui);text-align:center;pointer-events:none}
+#vehBrk .bh{font-size:11px;opacity:.6;letter-spacing:.1em;text-transform:uppercase;margin-top:6px}
+#vehBrk .bb{position:relative;height:14px;border-radius:7px;background:rgba(255,255,255,.12);margin-top:8px;overflow:hidden}
+#vehBrk .bz{position:absolute;top:0;bottom:0;background:rgba(110,230,140,.55)}
+#vehBrk .bm{position:absolute;top:-2px;bottom:-2px;width:4px;margin-left:-2px;background:#fff;box-shadow:0 0 6px #fff}
+#vehBrk.good{border-color:#6ee68c}
+#vehBrk.bad{border-color:#ff5a4a}
+#vehHeat{position:fixed;right:16px;top:150px;max-width:340px;white-space:pre-line;text-align:right;padding:5px 10px;border-radius:8px;background:rgba(10,14,24,.6);color:#ffd36a;font:700 13px/1.35 var(--body,system-ui);letter-spacing:.04em;pointer-events:none}
+body.touch #vehHeat{top:auto;bottom:calc(8px + env(safe-area-inset-bottom));right:50%;transform:translateX(50%)}
 #vehPrompt{position:fixed;z-index:5;left:50%;bottom:120px;transform:translateX(-50%);padding:8px 14px;border-radius:20px;background:rgba(8,12,22,.75);border:1px solid rgba(255,255,255,.2);font:600 14px/1 var(--body);color:var(--bone);pointer-events:none}
 /* the global war on the command screen (src/ui/command.ts) */
 .battle.war .wscore{display:flex;justify-content:space-between;gap:12px;margin-bottom:8px}
@@ -392,3 +416,16 @@ body.touch #vehHud .vs{font-size:40px}
 .whist li b{display:block;font-weight:600;font-size:13.5px}
 .whist li small{display:block;font-size:12px;color:var(--dim);margin-top:2px}
 .whist li.empty{font-size:13px;color:var(--dim)}
+
+/* V5: the dealer / garage / chop shop / impound panel, jobs and events, and the job or event status line */
+#vehMenu{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(420px,92vw);max-height:78vh;overflow:auto;z-index:40;background:rgba(12,16,26,.94);border:1px solid rgba(255,255,255,.14);border-radius:12px;color:#e8ecf4;font:14px/1.35 var(--body,system-ui);padding:10px 12px 12px;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+#vehMenu .vmh{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+#vehMenu .vmh b{font-weight:700;font-size:15px}
+#vehMenu .vmx{background:none;border:0;color:#cfd6e4;font-size:22px;line-height:1;cursor:pointer;padding:2px 6px}
+#vehMenu .vms{margin:10px 0 4px;color:#9fb0c8;font-size:12px;letter-spacing:.04em;text-transform:uppercase}
+#vehMenu .vmi{display:flex;flex-direction:column;align-items:flex-start;width:100%;margin:4px 0;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.05);color:inherit;font:inherit;text-align:left;cursor:pointer}
+#vehMenu .vmi:hover:not(:disabled){background:rgba(127,211,255,.14)}
+#vehMenu .vmi:disabled{opacity:.45;cursor:default}
+#vehMenu .vmi small{color:#9fb0c8;font-size:12px;margin-top:2px}
+#vehJob{position:fixed;left:50%;top:86px;transform:translateX(-50%);max-width:min(620px,90vw);padding:6px 12px;border-radius:8px;background:rgba(10,14,24,.66);color:#bfe9ff;font:600 13px/1.3 var(--body,system-ui);pointer-events:none;text-align:center;z-index:12}
+body.touch #vehJob{top:56px;font-size:12px}

@@ -4,6 +4,8 @@
 // with the new state. The same code runs in the page for solo play (with bots) and in server/citywar-server.ts for
 // shared multiplayer, so the rules cannot drift apart. It has no DOM and no three.js; its only import is a type.
 import type { Walls } from './walls.ts';
+import { AVE_T, ST_S, fromGrid, heading, nextWaypoint, roadName, snapRoad, toGrid } from '../vehicles/grid.ts';
+import { BREAKIN, JACKABLE, VEH_VMAX, classForSlot, slotKey, tierForSlot } from '../vehicles/specs.ts';
 import {
   WEAPONS, ARMORS, ARMORY_R, DEPOTS, LOADOUT_WINDOW, cleanLoadout, falloff, hitChance, pickZone, absorb, ZONE_MUL,
   type Loadout, type Zone,
@@ -34,6 +36,52 @@ export const CFG = {
   maxSpeed: 15,
   /** A driver's position may move this fast (m/s): the fastest vehicle's top speed with margin (src/vehicles/specs.ts). */
   vehMaxSpeed: 72,
+  /** Vehicle damage and repairs (V2): a crash costs condition by its speed, a garage puts it right for credits. */
+  crashMin: 3, // m/s: below this a knock costs nothing
+  crashK: 2.4, // condition lost per m/s above crashMin
+  crashMax: 45, // the most one crash can take
+  repairRange: 18,
+  repairPerPt: 2, // credits per point of condition
+  repairMin: 15,
+  carsMax: 200, // vehicle records kept (the oldest unattended go first)
+  /** V3 theft: police attention (heat 0..5) from stealing, alarms and carjacking; it cools one level a while. */
+  heatCool: 40, // seconds per level once nobody saw anything new
+  takenFor: 600, // a stolen parked car is gone from its spot this long, for everyone
+  jackGap: 20, // one carjacking per player per this many seconds
+  /** V4 police on the road: patrols that witness, pursuits that search for a described car, busts and impound. */
+  speeding: 22, // m/s (about 80 km/h on Midtown's 25 mph streets): sustained for speedingFor s near police
+  speedingFor: 3,
+  witnessR: 150, // a patrol or pursuit unit this close sees an offence
+  unitSpeed: 17, // a unit searching drives this fast (m/s), more when it has the suspect in sight
+  seeR: 45, // a unit sees a described car this close; a different car only at seeOther, someone on foot at seeFoot
+  seeOther: 14,
+  seeFoot: 16,
+  bustR: 8, // stopped this close to a unit for bustTime: busted
+  bustTime: 3,
+  fine: 100, // a Hero who is pulled over pays this (never below 0)
+  respray: 120, // a new paint job at a garage: the description no longer fits
+  // V5: the car trade, jobs, events
+  tradeR: 25, // how close to the dealer / chop shop / precinct counter
+  sellK: 0.5, // a dealer pays this share of the list price (times the condition)
+  chopK: 0.3, // a chop shop pays this share for a stolen car
+  insureK: 0.12, // insurance, once per car: this share of the list price
+  impoundFee: 250, // getting an uninsured car back from the impound
+  fetchFee: 50, // an owned car brought to a garage or the dealer
+  ownedMax: 3,
+  jobFor: 300, // a job has this many seconds to be done
+  jobGap: 5,
+  raceCool: 120, // an event pays out once per this many seconds per player
+  // V6: Heroes pulling over wanted Destroyers; armoured convoys
+  pullR: 8, // a Hero's car this close to a stopped wanted Destroyer's car ...
+  pullTime: 3, // ... for this long: pulled over and arrested
+  convoyEvery: 480, // seconds between convoys (while both sides have someone online)
+  convoyHp: 100,
+  convoySpeed: 11,
+  crackR: 12, // Destroyers this close to a stopped van, no Hero as close, for crackTime: it is open
+  crackTime: 20,
+  convoyPay: 400, // shared by the Destroyers who open it
+  escortPay: 150, // each Hero within 60 m when it arrives
+  offenceGap: 20, // the same offence counts once per this many seconds
   /** Players enter the city at a random clear street spot within this many metres of their team's base. */
   spawnR: 150,
   /**
@@ -109,8 +157,47 @@ export const EXTRACTS = {
   x1: { name: 'Getaway van, 10th Ave & W 39th St', x: -1694, z: 2626.7 },
   x2: { name: 'Getaway van, 11th Ave & W 52nd St', x: -1403.9, z: 1599.6 },
 };
+/** Repair garages (fictional businesses) at real Midtown intersections, positioned from the street grid in
+ * public/data/nyc-midtown.json. 11th and 10th Avenues are where Midtown's car dealers and service shops cluster. */
+export const GARAGES = [
+  { id: 'g11_46', name: 'Westside Auto Body', where: '11th Ave & W 46th St', x: -1624, z: 2012.5 },
+  { id: 'g10_38', name: 'Tenth Avenue Motor Works', where: '10th Ave & W 38th St', x: -1712.2, z: 2695.7 },
+  { id: 'g8_55', name: 'Hell\'s Kitchen Tire & Repair', where: '8th Ave & W 55th St', x: -578, z: 1773.6 },
+];
+/** Patrol loop of the police units on the road (V4): intersection centres from the street grid (src/vehicles/grid.ts). */
+const X = (st: number, ave: number) => fromGrid(ST_S[st - 30], AVE_T[ave]);
+export const PATROL = [
+  X(54, 4), // 8th Ave & W 54th St (by the precinct)
+  X(42, 4), // 8th Ave & W 42nd St
+  X(42, 5), // 7th Ave & W 42nd St
+  X(44, 3), // 9th Ave & W 44th St
+  X(52, 1), // 11th Ave & W 52nd St
+];
 /** Police dispatch: the Midtown North precinct block, W 54th St & 8th Ave. */
 export const PRECINCT = { x: -633, z: 1846.7 };
+/** V5: where cars are bought and sold (fictional businesses at real intersections; 11th Avenue is where Midtown's
+ * dealers are), where stolen cars are broken up, and the impound counter at the precinct. */
+const onAve = (st: number, ave: number, ds: number, dt: number) => {
+  const p = fromGrid(ST_S[st - 30] + ds, AVE_T[ave] + dt);
+  return { x: p.x, z: p.z, hd: Math.atan2(fromGrid(1, 0).x - fromGrid(0, 0).x, fromGrid(1, 0).z - fromGrid(0, 0).z) };
+};
+export const DEALER = { name: 'Westside Motor Mart', where: '11th Ave & W 54th St', ...X(54, 1), lot: onAve(54, 1, 24, 9) };
+export const CHOP = { name: 'Pier 76 Salvage', where: '12th Ave & W 38th St', ...X(38, 0) };
+export const IMPOUND = { name: 'Midtown North impound', where: '8th Ave & W 54th St', ...X(54, 4), lot: onAve(54, 4, 24, 9) };
+/** List prices (credits). Police cars are not for sale. */
+export const PRICES: Record<string, number> = { compact: 900, van: 1100, sedan: 1200, taxi: 1300, suv: 1600, muscle: 2600, sports: 3800 };
+/** Driving reputation a dealer wants to see before selling the fast ones. */
+export const REP_NEED: Record<string, number> = { muscle: 10, sports: 25 };
+/** Upgrades by level: engine (power and top speed), tyres (grip), armour (crash damage). */
+export const MODS: Record<string, number[]> = { eng: [400, 900, 1600], tyre: [300, 700], arm: [500, 1100] };
+/** V6: the armoured cash van's route: down 11th Avenue from W 57th St, across W 42nd St to the bank at 7th Avenue. */
+export const CONVOY_ROUTE = [X(57, 1), X(42, 1), X(42, 5)];
+/** Driving events on the grid (start, checkpoints, finish), with par and gold times (s). */
+export const EVENTS = [
+  { id: 'tt11', k: 'trial', name: '11th Avenue sprint', from: '11th Ave & W 34th St', pts: [X(34, 1), X(40, 1), X(46, 1), X(52, 1), X(57, 1)], par: 75, gold: 62, pay: 200, gpay: 150 },
+  { id: 'loop', k: 'race', name: "Hell's Kitchen loop", from: '8th Ave & W 42nd St', pts: [X(42, 4), X(50, 4), X(57, 4), X(57, 2), X(50, 2), X(42, 2), X(42, 4)], par: 160, gold: 135, pay: 300, gpay: 200 },
+  { id: 'drift', k: 'drift', name: 'Theatre District drift', from: '9th Ave & W 44th St', pts: [X(44, 3), X(44, 2), X(46, 2), X(46, 3), X(48, 3), X(48, 2)], par: 70, gold: 55, pay: 0, gpay: 0 },
+];
 
 /* ---------------------------------------------------------------- prison layout (local metres, origin = hall centre)
    Cell block hall x -15..15, z -6..6; six cells along the north wall (z 6..10); the yard south of the hall
@@ -186,7 +273,7 @@ export function guardSees(i: number, t: number, x: number, z: number, du = 0, ds
 }
 
 /* ---------------------------------------------------------------- state */
-export type Stats = { captures: number; arrested: number; escapes: number; won: number; lost: number; bribes: number; incidents: number };
+export type Stats = { captures: number; arrested: number; escapes: number; won: number; lost: number; bribes: number; incidents: number; rep?: number; jobs?: number; races?: number };
 export type Player = {
   id: string;
   name: string;
@@ -230,10 +317,36 @@ export type Player = {
   /** The kind of vehicle the player is driving ('' on foot). While set, positions may move at vehicle speeds and the
    * player cannot strike or shoot. */
   veh?: string;
+  /** The vehicle record (state.cars) the player is driving. */
+  car?: string;
+  lastCrash?: number;
+  lastCrashLost?: number;
+  /** V3: a break-in in progress (which parked car, when it started, how long it takes, how much noise so far). */
+  brk?: { key: string; t: number; need: number; noise: number; tier: number };
+  /** Police attention 0..5 and when it last rose (V3 theft, V4 traffic offences and pursuits). */
+  heat?: number;
+  heatAt?: number;
+  lastJack?: number;
+  /** V4: the description the police are working from, when a unit last saw them, offence cooldowns, speeding and
+   * stopped-by-police timers, heading (from accepted positions). */
+  desc?: Desc;
+  seenAt?: number;
+  offT?: Record<string, number>;
+  spdT?: number;
+  bustT?: number;
+  hd?: number;
+  pullT?: number;
   atk?: number; // the client's latest attack (count * 8 + kind), so other players see the swing; no game effect
   lastSelfHurt?: number;
   /** Weapons and armour (src/conflict/arms.ts); added on first use, so older saves load. */
   kit?: Kit;
+  /** V5: cars they own, a job in progress, an event run, when each event last paid, personal bests. */
+  garage?: Owned[];
+  job?: Job;
+  jobAt?: number;
+  run?: Run;
+  paidAt?: Record<string, number>;
+  best?: Record<string, number>;
 };
 /** What a player carries, as the authority keeps it. */
 export type Kit = {
@@ -316,11 +429,64 @@ export type WorldState = {
   events: GameEvent[];
   /** Weapons and ammunition lying in the street (dropped, or left by someone who went down). */
   items?: Record<string, Item>;
+  /** Vehicles a player has been in (V2: class, where, condition, who is at the wheel). Added on first use. */
+  cars?: Record<string, VCar>;
+  /** V3: parked cars taken from their spot (slot key -> until when), so they are gone for every player. */
+  taken?: Record<string, number>;
+  /** V4: police cars on the road, and roadblocks set up ahead of a suspect. */
+  units?: Record<string, Unit>;
+  blocks?: Record<string, { id: string; x: number; z: number; hd: number; until: number; tgt: string }>;
+  /** V5: event heats (players who started together) and the best five of each event. */
+  heats?: Record<string, { id: string; ev: string; t: number; n: number; done: string[] }>;
+  board?: Record<string, { name: string; time: number; score: number }[]>;
+  /** V6: the armoured convoy on the road (one at a time) and when the next one leaves. */
+  convoy?: Convoy | null;
+  convoyNext?: number;
 };
+/** A police car on the road (V4): patrolling its loop, or after a suspect (searching their last known position). */
+export type Unit = { id: string; x: number; z: number; hd?: number; st: 'patrol' | 'pursuit' | 'escort'; tgt: string; wp: number; lkx: number; lkz: number; seen: number };
+/** What witnesses gave the police: the car (class, paint, plate) and where it was last seen, heading which way. */
+export type Desc = { cls: string; color: number; plate: string; x: number; z: number; hd: number; t: number; foot?: boolean; where?: string; dir?: string };
+/** A vehicle the authority knows about. Condition 100 = new, 0 = wrecked (it will not drive). */
+export type VCar = {
+  id: string;
+  cls: string;
+  x: number;
+  z: number;
+  cond: number;
+  driver: string;
+  at: number;
+  /** V3 identity: plate, paint, who owns it ('' = a stranger), whether it is reported stolen, what happened to it. */
+  plate?: string;
+  color?: number;
+  owner?: string;
+  stolen?: boolean;
+  alarmUntil?: number;
+  hist?: { t: number; k: string; by?: string }[];
+  /** V4: the police have this car's description on file (until resprayed); impounded at the precinct. */
+  flagged?: boolean;
+  impound?: boolean;
+  /** V5: insured (impound release free, repairs half price); upgrades bought at a garage; the job it belongs to. */
+  ins?: boolean;
+  mods?: Mods;
+  job?: string;
+};
+export type Mods = { eng?: number; tyre?: number; arm?: number };
+/** A car a player owns (kept with their account's progress, so it follows them to another city). */
+export type Owned = { id: string; cls: string; color: number; plate: string; ins: boolean; mods: Mods };
+export type Job = { k: 'taxi' | 'delivery' | 'recovery'; st: 'pickup' | 'go'; px: number; pz: number; dx: number; dz: number; from: string; to: string; dist: number; t0: number; until: number; car?: string; cond0?: number };
+export type Convoy = { id: string; x: number; z: number; hd: number; i: number; hp: number; st: 'moving' | 'stopped' | 'cracked' | 'arrived'; crack: number; t: number; idle: number; ends: number };
+export type Run = { id: string; i: number; t0: number; score: number; heat: string };
 export type Cmd =
+  | { t: 'buy' | 'sell' | 'chop' | 'insure' | 'mod' | 'fetch' | 'release' | 'job' | 'race' | 'quit'; cls?: string; color?: number; k?: string; id?: string; n?: number }
   | { t: 'join'; name: string; side: Side; bot?: boolean; gd?: number; n?: number }
   | { t: 'pos'; x: number; z: number; ry?: number; a?: number; n?: number }
-  | { t: 'veh'; on: boolean; kind?: string; n?: number }
+  | { t: 'veh'; on: boolean; kind?: string; vid?: string; slot?: { x: number; z: number; k: string }; jack?: { x: number; z: number; k: string; c?: number }; color?: number; n?: number }
+  | { t: 'breakin'; x: number; z: number; k: string; noise?: number; n?: number }
+  | { t: 'offence'; k: string; n?: number }
+  | { t: 'respray'; color: number; n?: number }
+  | { t: 'vdmg'; s: number; n?: number }
+  | { t: 'repair'; n?: number }
   | { t: 'hurt'; dmg: number; n?: number }
   | { t: 'start'; site: string; n?: number }
   | { t: 'hit'; to: string; dmg: number; k?: string; ry?: number; n?: number }
@@ -347,7 +513,7 @@ export type WarEvent =
   | { k: 'escape'; who: string; how: 'bribe' | 'tunnel' }
   | { k: 'district'; from: CityStatus; to: CityStatus; control: number };
 
-const newStats = (): Stats => ({ captures: 0, arrested: 0, escapes: 0, won: 0, lost: 0, bribes: 0, incidents: 0 });
+const newStats = (): Stats => ({ captures: 0, arrested: 0, escapes: 0, won: 0, lost: 0, bribes: 0, incidents: 0, rep: 0, jobs: 0, races: 0 });
 const dist = (ax: number, az: number, bx: number, bz: number) => Math.hypot(ax - bx, az - bz);
 
 export class Authority {
@@ -418,7 +584,37 @@ export class Authority {
       case 'pos':
         return this.pos(p, c.x, c.z, c.ry, c.a);
       case 'veh':
-        return this.veh(p, !!c.on, c.kind);
+        return this.veh(p, !!c.on, c.kind, c.vid, c);
+      case 'breakin':
+        return this.breakin(p, c.x, c.z, c.k, c.noise);
+      case 'offence':
+        return this.reportOffence(p, c.k);
+      case 'respray':
+        return this.respray(p, c.color);
+      case 'vdmg':
+        return this.vdmg(p, c.s);
+      case 'repair':
+        return this.repair(p);
+      case 'buy':
+        return this.buy(p, c.cls, c.color);
+      case 'sell':
+        return this.sell(p);
+      case 'chop':
+        return this.chop(p);
+      case 'insure':
+        return this.insure(p);
+      case 'mod':
+        return this.mod(p, c.k);
+      case 'fetch':
+        return this.fetchCar(p, c.id);
+      case 'release':
+        return this.releaseCar(p, c.id);
+      case 'job':
+        return this.startJob(p, c.k);
+      case 'race':
+        return this.startRun(p, c.id);
+      case 'quit':
+        return this.quit(p);
       case 'hurt':
         return this.selfHurt(p, c.dmg);
       case 'start':
@@ -591,7 +787,7 @@ export class Authority {
     const dt = Math.max(0.05, s.now - p.pt);
     const back = { ok: false, why: 'rejected', a: { x: p.x, z: p.z, tele: p.tele } };
     // too fast: refuse and tell the client where the authority has them
-    if (dist(x, z, p.x, p.z) > (p.veh ? CFG.vehMaxSpeed : CFG.maxSpeed) * dt + 3) return back;
+    if (dist(x, z, p.x, p.z) > (p.veh ? (VEH_VMAX[p.veh] || CFG.vehMaxSpeed) * (1 + 0.05 * (this.carOf(p)?.mods?.eng || 0)) : CFG.maxSpeed) * dt + 3) return back;
     const w = this.walls;
     if (w) {
       // inside a building, through a wall, or out of the district: refused the same way
@@ -601,22 +797,829 @@ export class Authority {
     if (Number.isFinite(ry)) p.ry = ry;
     const k = this.kit(p);
     k.spd = k.spd * 0.5 + (dist(x, z, p.x, p.z) / dt) * 0.5;
+    if (dist(x, z, p.x, p.z) > 0.5) p.hd = Math.atan2(x - p.x, z - p.z);
+    // V4: sustained speeding counts when police are near enough to see it
+    if (p.veh && k.spd > CFG.speeding) {
+      p.spdT = (p.spdT || 0) + dt;
+      if (p.spdT > CFG.speedingFor && this.policeNear(x, z, CFG.witnessR)) this.offence(p, 'speeding', 1, `${p.name} was clocked speeding.`);
+    } else p.spdT = 0;
     p.x = x;
     p.z = z;
+    if (p.veh) {
+      const c = this.carOf(p);
+      if (c) {
+        c.x = x;
+        c.z = z;
+      }
+    }
     p.pt = s.now;
     return { ok: true };
   }
-  /** Getting into or out of a vehicle (V1: the kinds a player can drive; the car itself is not a server record yet). */
-  veh(p: Player, on: boolean, kind?: string): Result {
+  /** Getting into or out of a vehicle (the classes in src/vehicles/specs.ts; each has its own top speed for the position check). */
+  veh(p: Player, on: boolean, kind?: string, vid?: string, c: any = {}): Result {
     if (!on) {
-      p.veh = '';
+      this.leaveCar(p);
       return { ok: true };
     }
     if (p.st !== 'ACTIVE') return { ok: false, why: 'You are not able to drive now.' };
-    if (p.carrying) return { ok: false, why: 'Not with the take in your arms.' };
-    if (kind !== 'sedan' && kind !== 'taxi') return { ok: false, why: 'unknown vehicle' };
+    // V6: the take can go in a car (a getaway); it stays with the driver, and is dropped if they are pulled over
+    if (!kind || !Object.prototype.hasOwnProperty.call(VEH_VMAX, kind)) return { ok: false, why: 'unknown vehicle' };
+    const s = this.s;
+    const cars = (s.cars = s.cars || {});
+    this.leaveCar(p);
+    let car = vid && typeof vid === 'string' && Object.prototype.hasOwnProperty.call(cars, vid) ? cars[vid] : null;
+    // a known car: the same class, near the player, and nobody else at the wheel
+    if (car && (car.cls !== kind || dist(car.x, car.z, p.x, p.z) > 9)) car = null;
+    if (car && car.impound) return { ok: false, why: 'That car is in the police pound.' };
+    // V5: another player's own car stays locked to everyone else; a recovery job's car is for that job's driver
+    if (car && car.owner && car.owner !== p.id && s.players[car.owner]) return { ok: false, why: `Locked. It belongs to ${s.players[car.owner].name}.` };
+    if (car && car.job && car.job !== p.id) return { ok: false, why: 'Someone else is sent to fetch that car.' };
+    if (car && car.driver && car.driver !== p.id && s.players[car.driver]?.online && s.players[car.driver]?.car === car.id)
+      return { ok: false, why: 'Someone is already driving that.' };
+    let how = '';
+    if (!car) {
+      // a parked car in the street (theft) or a driver pulled out of traffic (carjacking): the authority checks both
+      if (c.slot) {
+        const r = this.takeParked(p, kind, c.slot);
+        if (!r.ok) return r;
+        how = r.how;
+      } else if (c.jack) {
+        const r = this.jack(p, kind, c.jack);
+        if (!r.ok) return r;
+        how = 'jacked';
+      }
+      else return { ok: false, why: 'Which car? Walk up to one first.' };
+      car = { id: this.id('car'), cls: kind, x: p.x, z: p.z, cond: 100, driver: '', at: s.now, plate: this.plate(), hist: [] };
+      const col = Number(c.color);
+      if (Number.isInteger(col) && col >= 0 && col <= 0xffffff) car.color = col;
+      if (how) {
+        car.stolen = true;
+        car.owner = '';
+        if (how.includes('alarm')) car.alarmUntil = s.now + 25;
+        this.carLog(car, how, p.name);
+      }
+      cars[car.id] = car;
+      this.pruneCars();
+    }
+    car.driver = p.id;
+    car.at = s.now;
     p.veh = kind;
+    p.car = car.id;
+    return { ok: true, a: { vid: car.id, cond: Math.round(car.cond), plate: car.plate, stolen: !!car.stolen, how, heat: p.heat || 0, alarm: (car.alarmUntil || 0) > s.now } };
+  }
+  /* ---------------------------------------------------------------- V4: offences, police on the road */
+  policeNear(x: number, z: number, r: number) {
+    for (const u of Object.values(this.s.units || {})) if (dist(u.x, u.z, x, z) < r) return u;
+    for (const o of Object.values(this.s.officers)) if (o.st !== 'gone' && o.st !== 'down' && dist(o.x, o.z, x, z) < r) return o;
+    return null;
+  }
+  /** An offence: once per kind per offenceGap, heat up by n, and the witnesses' description of the player's car. */
+  offence(p: Player, k: string, n: number, msg = '') {
+    const s = this.s;
+    p.offT = p.offT || {};
+    if ((p.offT[k] || -1e9) > s.now - CFG.offenceGap) return false;
+    p.offT[k] = s.now;
+    this.addHeat(p, n);
+    this.describe(p);
+    this.rep(p, -n);
+    if (msg) this.ev('offence', msg, { to: p.id });
+    return true;
+  }
+  /** What a witness saw: the car (if any) and where it went. The car's record is flagged too. */
+  describe(p: Player) {
+    const c = this.carOf(p);
+    p.desc = c
+      ? { cls: c.cls, color: c.color ?? -1, plate: c.plate || '', x: p.x, z: p.z, hd: p.hd || 0, t: this.s.now }
+      : { cls: '', color: -1, plate: '', x: p.x, z: p.z, hd: p.hd || 0, t: this.s.now, foot: true };
+    p.desc.where = roadName(p.x, p.z);
+    p.desc.dir = heading(p.hd || 0);
+    if (c) c.flagged = true;
+  }
+  /** Offences only the player's own game can see (red lights, hitting someone and driving off). They can only add to
+   * the player's heat, so a client that keeps quiet gains nothing it could not get by driving carefully. */
+  reportOffence(p: Player, k: string): Result {
+    const H: Record<string, [number, string]> = {
+      red: [1, 'ran a red light'],
+      hitrun: [1, 'drove off after a crash'],
+      ped: [2, 'hit a pedestrian'],
+      crash: [0, 'crashed into another car'],
+    };
+    if (!p.veh || !H[k]) return { ok: false, why: 'bad report' };
+    const [n, what] = H[k];
+    const witnessed = !!this.policeNear(p.x, p.z, CFG.witnessR) || n >= 2;
+    if (witnessed && n > 0) this.offence(p, k, n, `Police: ${p.name} ${what}.`);
+    return { ok: true, a: { heat: p.heat || 0 } };
+  }
+  /** A new paint job at a garage: the car no longer fits the description on file. Credits only. */
+  respray(p: Player, color: number): Result {
+    const c = this.carOf(p);
+    if (!c) return { ok: false, why: 'Drive the car into a garage first.' };
+    if (!GARAGES.find((q) => dist(q.x, q.z, p.x, p.z) < CFG.repairRange)) return { ok: false, why: 'There is no garage here.' };
+    if (this.kit(p).spd > 2.5) return { ok: false, why: 'Stop the car first.' };
+    if (!Number.isInteger(color) || color < 0 || color > 0xffffff) return { ok: false, why: 'bad colour' };
+    if (this.policeNear(p.x, p.z, CFG.seeR)) return { ok: false, why: 'Not with the police watching.' };
+    if (p.cash < CFG.respray) return { ok: false, why: `A respray is ${CFG.respray} credits. You have ${p.cash}.` };
+    p.cash -= CFG.respray;
+    c.color = color;
+    c.flagged = false;
+    if (p.desc && !p.desc.foot && p.desc.plate === c.plate) p.desc.color = -2; // the colour on file no longer matches
+    this.carLog(c, 'resprayed');
+    return { ok: true, a: { color, cash: p.cash } };
+  }
+  /** Does what a unit sees match what it is looking for? A described car is recognised at seeR; another car only up
+   * close; someone on foot at seeFoot. A flagged car (reported before, never resprayed) is recognised anyway. */
+  recognise(u: Unit, p: Player) {
+    const d = dist(u.x, u.z, p.x, p.z);
+    const c = this.carOf(p);
+    if (!c) return d < CFG.seeFoot;
+    const fits = !!p.desc && !p.desc.foot && p.desc.cls === c.cls && p.desc.color === (c.color ?? -1);
+    return d < (fits || c.flagged ? CFG.seeR : CFG.seeOther);
+  }
+  tickPolice(dt: number) {
+    const s = this.s;
+    const units = (s.units = s.units || {});
+    // three patrol cars always on their loop
+    const patrols = Object.values(units).filter((u) => u.st === 'patrol');
+    for (let i = patrols.length; i < 3; i++) {
+      const w = PATROL[(i * 2) % PATROL.length];
+      const u: Unit = { id: this.id('unit'), x: w.x, z: w.z, st: 'patrol', tgt: '', wp: (i * 2 + 1) % PATROL.length, lkx: 0, lkz: 0, seen: 0 };
+      units[u.id] = u;
+    }
+    // units drive the street grid (an L through intersections, never through a block): src/vehicles/grid.ts
+    const move = (u: Unit, tx: number, tz: number, spd: number) => {
+      let left = spd * dt;
+      for (let i = 0; i < 4 && left > 1e-3; i++) {
+        if (dist(u.x, u.z, tx, tz) < 0.5) return true;
+        const w = nextWaypoint(u.x, u.z, tx, tz);
+        const d = dist(u.x, u.z, w.x, w.z);
+        if (d < 1e-3) break;
+        const k = Math.min(1, left / d);
+        u.hd = Math.atan2(w.x - u.x, w.z - u.z);
+        u.x += (w.x - u.x) * k;
+        u.z += (w.z - u.z) * k;
+        left -= d * k;
+      }
+      return dist(u.x, u.z, tx, tz) < 3;
+    };
+    // suspects: anyone with heat in the city gets up to that many units (at most 4) looking for them
+    const wanted = Object.values(s.players).filter((p) => (p.heat || 0) > 0 && p.st === 'ACTIVE');
+    for (const p of wanted) {
+      const mine = Object.values(units).filter((u) => u.st === 'pursuit' && u.tgt === p.id);
+      const want = Math.min(4, p.heat || 0);
+      for (let i = mine.length; i < want; i++) {
+        // the nearest patrol answers; otherwise a car comes out of the precinct
+        const pat = Object.values(units)
+          .filter((u) => u.st === 'patrol')
+          .sort((a, b) => dist(a.x, a.z, p.x, p.z) - dist(b.x, b.z, p.x, p.z))[0];
+        const u: Unit = pat && i === 0 ? pat : { id: this.id('unit'), x: PRECINCT.x, z: PRECINCT.z, st: 'pursuit', tgt: p.id, wp: 0, lkx: 0, lkz: 0, seen: 0 };
+        u.st = 'pursuit';
+        u.tgt = p.id;
+        u.lkx = p.desc ? p.desc.x : p.x;
+        u.lkz = p.desc ? p.desc.z : p.z;
+        units[u.id] = u;
+      }
+      for (const u of mine.slice(want)) delete units[u.id];
+    }
+    for (const u of Object.values(units)) {
+      if ((u.st as string) === 'escort') {
+        const cv = s.convoy;
+        if (!cv || cv.id !== u.tgt) {
+          delete units[u.id];
+          continue;
+        }
+        // one ahead of the van, one behind, along its heading
+        const off = u.wp === 0 ? 12 : -12;
+        move(u, cv.x + Math.sin(cv.hd) * off, cv.z + Math.cos(cv.hd) * off, CFG.convoySpeed + 6);
+        continue;
+      }
+      if (u.st === 'patrol') {
+        const w = PATROL[u.wp % PATROL.length];
+        if (move(u, w.x, w.z, 11)) u.wp = (u.wp + 1) % PATROL.length;
+        continue;
+      }
+      const p = s.players[u.tgt];
+      if (!p || !(p.heat || 0) || p.st !== 'ACTIVE') {
+        // called off: back on patrol (extra cars go home)
+        if (Object.values(units).filter((q) => q.st === 'patrol').length >= 3) delete units[u.id];
+        else (u.st = 'patrol'), (u.tgt = '');
+        continue;
+      }
+      const sees = this.recognise(u, p);
+      if (sees) {
+        u.lkx = p.x;
+        u.lkz = p.z;
+        u.seen = s.now;
+        p.seenAt = s.now;
+        p.heatAt = s.now; // seen: the heat does not cool
+        this.describe(p);
+      }
+      // in sight: close in at the suspect's own pace; otherwise search where they were last seen
+      const chase = s.now - u.seen < 2;
+      move(u, chase ? p.x : u.lkx, chase ? p.z : u.lkz, chase ? Math.max(CFG.unitSpeed, this.kit(p).spd + 3) : CFG.unitSpeed);
+    }
+    // busted: stopped (or on foot, slow) next to a unit that sees them
+    for (const p of wanted) {
+      const u = Object.values(units).find((q) => q.st === 'pursuit' && q.tgt === p.id && dist(q.x, q.z, p.x, p.z) < CFG.bustR);
+      if (u && this.kit(p).spd < 2) p.bustT = (p.bustT || 0) + dt;
+      else p.bustT = 0;
+      if ((p.bustT || 0) >= CFG.bustTime) this.bust(p);
+    }
+    // a roadblock ahead of a suspect the police are on to (heat 3+), one at a time, for a minute
+    s.blocks = s.blocks || {};
+    for (const k of Object.keys(s.blocks)) if (s.blocks[k].until < s.now) delete s.blocks[k];
+    for (const p of wanted)
+      if ((p.heat || 0) >= 3 && p.veh && s.now - (p.seenAt || -1e9) < 3 && !Object.values(s.blocks).some((b) => b.tgt === p.id)) {
+        const hd = p.hd || 0;
+        const r = snapRoad(p.x + Math.sin(hd) * 140, p.z + Math.cos(hd) * 140);
+        // the road's own direction there: the cars park across it
+        const g0 = toGrid(r.x, r.z),
+          up = fromGrid(g0.s + (r.ave ? 1 : 0), g0.t + (r.ave ? 0 : 1));
+        const b = { id: this.id('blk'), x: r.x, z: r.z, hd: Math.atan2(up.x - r.x, up.z - r.z), until: s.now + 60, tgt: p.id };
+        s.blocks[b.id] = b;
+        this.ev('roadblock', 'Police are setting up a roadblock ahead of you.', { to: p.id });
+      }
+  }
+  /** Pulled over: the car is impounded; a Destroyer goes to prison, a Hero pays a fine. The record stays. */
+  bust(p: Player) {
+    const s = this.s;
+    p.bustT = 0;
+    const c = this.carOf(p);
+    if (c) {
+      c.impound = true;
+      c.x = PRECINCT.x;
+      c.z = PRECINCT.z;
+      this.carLog(c, 'impounded');
+    }
+    this.leaveCar(p);
+    p.heat = 0;
+    for (const u of Object.values(s.units || {})) if (u.tgt === p.id) (u.st = 'patrol'), (u.tgt = '');
+    if (p.side === 'v') {
+      p.st = 'DOWNED';
+      p.downAt = s.now;
+      p.downBy = '';
+      this.completeArrest(p, 'the police', '');
+    } else {
+      const f = Math.min(p.cash, CFG.fine);
+      p.cash -= f;
+      this.ev('busted', `Pulled over. The car is impounded and you pay a ${f} credit fine.`, { to: p.id });
+    }
+    p.desc = undefined;
+  }
+  /* ---------------------------------------------------------------- V5: the car trade, jobs, events, reputation */
+  /** Driving reputation: up for jobs and events done well, down for offences. Never below 0. */
+  rep(p: Player, n: number) {
+    p.stats.rep = Math.max(0, Math.min(999, (p.stats.rep || 0) + n));
+  }
+  owns(p: Player, c: VCar | null | undefined) {
+    return !!c && c.owner === p.id && !!(p.garage || []).find((o) => o.id === c.id);
+  }
+  ownedEntry(p: Player, c: VCar) {
+    return (p.garage || []).find((o) => o.id === c.id);
+  }
+  syncOwned(p: Player, c: VCar) {
+    const o = this.ownedEntry(p, c);
+    if (o) Object.assign(o, { cls: c.cls, color: c.color ?? 0, plate: c.plate || '', ins: !!c.ins, mods: { ...(c.mods || {}) } });
+  }
+  stopped(p: Player) {
+    return this.kit(p).spd < 2.5;
+  }
+  /** Buy a new car at the dealer. Credits only; the car is the buyer's, on the dealer's lot. */
+  buy(p: Player, cls?: string, color?: number): Result {
+    const s = this.s;
+    if (p.st !== 'ACTIVE') return { ok: false, why: 'You are not able to do that now.' };
+    if (dist(p.x, p.z, DEALER.x, DEALER.z) > CFG.tradeR + 10) return { ok: false, why: `Buy cars at ${DEALER.name}, ${DEALER.where}.` };
+    if (!cls || !Object.prototype.hasOwnProperty.call(PRICES, cls)) return { ok: false, why: 'They do not sell that.' };
+    const price = PRICES[cls];
+    if ((p.stats.rep || 0) < (REP_NEED[cls] || 0)) return { ok: false, why: `The dealer wants a driving reputation of ${REP_NEED[cls]} for that one. Yours is ${p.stats.rep || 0}.` };
+    if ((p.garage || []).length >= CFG.ownedMax) return { ok: false, why: `You own ${CFG.ownedMax} cars already. Sell one first.` };
+    if (p.cash < price) return { ok: false, why: `It is ${price} credits. You have ${p.cash}.` };
+    p.cash -= price;
+    const cars = (s.cars = s.cars || {});
+    const col = Number.isInteger(color) && color! >= 0 && color! <= 0xffffff ? color! : 0x2a3a5c;
+    // owned cars keep their id from city to city: made unique, not from this city's counter
+    const c: VCar = { id: 'own' + Math.floor(this.rng() * 1e9).toString(36) + Math.floor(s.now * 1000).toString(36), cls, x: DEALER.lot.x, z: DEALER.lot.z, cond: 100, driver: '', at: s.now, plate: this.plate(), color: col, owner: p.id, mods: {} };
+    cars[c.id] = c;
+    this.carLog(c, 'sold new', p.name);
+    (p.garage = p.garage || []).push({ id: c.id, cls, color: col, plate: c.plate!, ins: false, mods: {} });
+    this.ev('trade', `${DEALER.name}: your new ${cls} is on the lot, plate ${c.plate}.`, { to: p.id });
+    return { ok: true, a: { vid: c.id, cls, color: col, plate: c.plate, x: c.x, z: c.z, hd: DEALER.lot.hd, cash: p.cash, price } };
+  }
+  /** Sell the car you are sitting in, if it is yours, to the dealer. */
+  sell(p: Player): Result {
+    const c = this.carOf(p);
+    if (!c || !this.owns(p, c)) return { ok: false, why: 'Drive a car you own to the dealer.' };
+    if (dist(p.x, p.z, DEALER.x, DEALER.z) > CFG.tradeR + 10) return { ok: false, why: `${DEALER.name} is at ${DEALER.where}.` };
+    if (!this.stopped(p)) return { ok: false, why: 'Stop the car first.' };
+    const mods = Object.entries(c.mods || {}).reduce((a, [k, l]) => a + (MODS[k] || []).slice(0, l || 0).reduce((x, y) => x + y, 0), 0);
+    const got = Math.round(PRICES[c.cls] * CFG.sellK * (0.4 + (0.6 * c.cond) / 100) + mods * 0.3);
+    p.cash += got;
+    p.garage = (p.garage || []).filter((o) => o.id !== c.id);
+    this.leaveCar(p);
+    delete this.s.cars![c.id];
+    this.ev('trade', `${DEALER.name} buys the ${c.cls} for ${got} credits.`, { to: p.id });
+    return { ok: true, a: { got, cash: p.cash, gone: c.id } };
+  }
+  /** A stolen car broken up for parts. No questions asked, but not with police watching. */
+  chop(p: Player): Result {
+    const c = this.carOf(p);
+    if (!c) return { ok: false, why: 'Bring a car.' };
+    if (dist(p.x, p.z, CHOP.x, CHOP.z) > CFG.tradeR + 10) return { ok: false, why: `The chop shop is at ${CHOP.where}.` };
+    if (!c.stolen || c.owner) return { ok: false, why: 'They only take cars with no owner asking after them.' };
+    if (c.cls === 'police') return { ok: false, why: 'Nobody will touch a police car.' };
+    if (!this.stopped(p)) return { ok: false, why: 'Stop the car first.' };
+    if (this.policeNear(p.x, p.z, CFG.seeR)) return { ok: false, why: 'Not with the police watching.' };
+    const got = Math.round((PRICES[c.cls] || 1000) * CFG.chopK * (0.4 + (0.6 * c.cond) / 100));
+    p.cash += got;
+    this.leaveCar(p);
+    delete this.s.cars![c.id];
+    this.ev('trade', `${CHOP.name} breaks up the ${c.cls} for ${got} credits.`, { to: p.id });
+    return { ok: true, a: { got, cash: p.cash, gone: c.id } };
+  }
+  insure(p: Player): Result {
+    const c = this.carOf(p);
+    if (!c || !this.owns(p, c)) return { ok: false, why: 'Only a car you own can be insured.' };
+    const at = dist(p.x, p.z, DEALER.x, DEALER.z) < CFG.tradeR + 10 || GARAGES.some((g) => dist(g.x, g.z, p.x, p.z) < CFG.repairRange);
+    if (!at) return { ok: false, why: 'Insure it at the dealer or a garage.' };
+    if (c.ins) return { ok: false, why: 'It is insured already.' };
+    const price = Math.round(PRICES[c.cls] * CFG.insureK);
+    if (p.cash < price) return { ok: false, why: `Insurance is ${price} credits. You have ${p.cash}.` };
+    p.cash -= price;
+    c.ins = true;
+    this.syncOwned(p, c);
+    return { ok: true, a: { ins: true, price, cash: p.cash } };
+  }
+  /** An upgrade at a garage, for a car you own. */
+  mod(p: Player, k?: string): Result {
+    const c = this.carOf(p);
+    if (!c || !this.owns(p, c)) return { ok: false, why: 'Upgrades are for cars you own.' };
+    if (!k || !MODS[k]) return { ok: false, why: 'unknown upgrade' };
+    if (!GARAGES.some((g) => dist(g.x, g.z, p.x, p.z) < CFG.repairRange)) return { ok: false, why: 'Upgrades are fitted at a garage.' };
+    if (!this.stopped(p)) return { ok: false, why: 'Stop the car first.' };
+    const m = (c.mods = c.mods || {});
+    const lv = (m as any)[k] || 0;
+    if (lv >= MODS[k].length) return { ok: false, why: 'That is fully upgraded.' };
+    const price = MODS[k][lv];
+    if (p.cash < price) return { ok: false, why: `That is ${price} credits. You have ${p.cash}.` };
+    p.cash -= price;
+    (m as any)[k] = lv + 1;
+    this.carLog(c, 'upgraded ' + k);
+    this.syncOwned(p, c);
+    return { ok: true, a: { mods: { ...m }, price, cash: p.cash } };
+  }
+  /** Have one of your cars brought to the dealer or a garage you are at (it is created again in a new city). */
+  fetchCar(p: Player, id?: string): Result {
+    const o = (p.garage || []).find((q) => q.id === id);
+    if (!o) return { ok: false, why: 'That is not one of your cars.' };
+    const place = [{ name: DEALER.name, ...DEALER.lot }, ...GARAGES.map((g) => ({ name: g.name, x: g.x, z: g.z, hd: 0 }))].find((q) => dist(q.x, q.z, p.x, p.z) < CFG.tradeR + 10);
+    if (!place) return { ok: false, why: 'Cars are brought to the dealer or a garage.' };
+    const cars = (this.s.cars = this.s.cars || {});
+    let c = cars[o.id];
+    if (c && c.impound) return { ok: false, why: `It is impounded. Get it back at ${IMPOUND.where}.` };
+    if (c && c.driver) return { ok: false, why: 'Someone is driving it.' };
+    if (p.cash < CFG.fetchFee) return { ok: false, why: `Delivery is ${CFG.fetchFee} credits.` };
+    p.cash -= CFG.fetchFee;
+    if (!c) c = cars[o.id] = { id: o.id, cls: o.cls, x: 0, z: 0, cond: 100, driver: '', at: this.s.now, plate: o.plate, color: o.color, owner: p.id, ins: o.ins, mods: { ...o.mods } };
+    c.x = place.x + 4;
+    c.z = place.z;
+    c.at = this.s.now;
+    return { ok: true, a: { vid: c.id, cls: c.cls, color: c.color, plate: c.plate, x: c.x, z: c.z, hd: place.hd || 0, cond: Math.round(c.cond), cash: p.cash } };
+  }
+  /** Get an impounded car of yours back: the fee, or nothing if it is insured. */
+  releaseCar(p: Player, id?: string): Result {
+    const c = id ? this.s.cars?.[id] : undefined;
+    if (!c || !this.owns(p, c) || !c.impound) return { ok: false, why: 'None of your cars is impounded.' };
+    if (dist(p.x, p.z, IMPOUND.x, IMPOUND.z) > CFG.tradeR + 10) return { ok: false, why: `The impound counter is at ${IMPOUND.where}.` };
+    const fee = c.ins ? 0 : CFG.impoundFee;
+    if (p.cash < fee) return { ok: false, why: `The release fee is ${fee} credits.` };
+    p.cash -= fee;
+    c.impound = false;
+    c.x = IMPOUND.lot.x;
+    c.z = IMPOUND.lot.z;
+    c.at = this.s.now;
+    this.carLog(c, 'released');
+    return { ok: true, a: { vid: c.id, cls: c.cls, color: c.color, plate: c.plate, x: c.x, z: c.z, hd: IMPOUND.lot.hd, cond: Math.round(c.cond), fee, cash: p.cash } };
+  }
+  /** A random point on a road (on an avenue, between two cross streets) between lo and hi metres from (x, z). */
+  roadPoint(x: number, z: number, lo: number, hi: number) {
+    for (let i = 0; i < 40; i++) {
+      const ai = 1 + Math.floor(this.rng() * (AVE_T.length - 2));
+      const si = Math.floor(this.rng() * (ST_S.length - 1));
+      const q = fromGrid(ST_S[si] + 25 + this.rng() * 30, AVE_T[ai]);
+      const d = dist(q.x, q.z, x, z);
+      if (d >= lo && d <= hi) return q;
+    }
+    return fromGrid(ST_S[12], AVE_T[3]);
+  }
+  /** A driving job: a taxi fare (in a taxi), a parcel delivery (any car), or recovering an abandoned stolen car. */
+  startJob(p: Player, k?: string): Result {
+    const s = this.s;
+    if (p.st !== 'ACTIVE') return { ok: false, why: 'You are not able to work now.' };
+    if (p.job) return { ok: false, why: 'Finish the job you have first.' };
+    if (s.now - (p.jobAt || -1e9) < CFG.jobGap) return { ok: false, why: 'One moment.' };
+    if (k !== 'taxi' && k !== 'delivery' && k !== 'recovery') return { ok: false, why: 'unknown job' };
+    const c = this.carOf(p);
+    if (k === 'taxi' && (!c || c.cls !== 'taxi')) return { ok: false, why: 'Fares need a taxi.' };
+    if (k === 'delivery' && !c) return { ok: false, why: 'Deliveries need a car.' };
+    p.jobAt = s.now;
+    const a = this.roadPoint(p.x, p.z, k === 'recovery' ? 300 : 150, k === 'recovery' ? 900 : 600);
+    let b: { x: number; z: number } =
+      k === 'recovery' ? [...GARAGES].sort((g, h) => dist(g.x, g.z, a.x, a.z) - dist(h.x, h.z, a.x, a.z))[0] : this.roadPoint(a.x, a.z, 400, 1400);
+    const job: Job = { k, st: 'pickup', px: a.x, pz: a.z, dx: b.x, dz: b.z, from: roadName(a.x, a.z), to: roadName(b.x, b.z), dist: Math.round(dist(a.x, a.z, b.x, b.z)), t0: 0, until: s.now + CFG.jobFor };
+    if (k === 'recovery') {
+      const cls = ['sedan', 'compact', 'suv'][Math.floor(this.rng() * 3)];
+      const car: VCar = { id: this.id('car'), cls, x: a.x, z: a.z, cond: 55 + Math.round(this.rng() * 40), driver: '', at: s.now, plate: this.plate(), color: [0x141414, 0xb8bcc2, 0x1d2a4a][Math.floor(this.rng() * 3)], owner: '', stolen: true, job: p.id };
+      (s.cars = s.cars || {})[car.id] = car;
+      this.carLog(car, 'reported abandoned');
+      job.car = car.id;
+    }
+    p.job = job;
+    const what = k === 'taxi' ? `A fare is waiting on ${job.from}.` : k === 'delivery' ? `Pick up a parcel on ${job.from}.` : `An abandoned stolen car is on ${job.from}. Bring it to ${roadName(b.x, b.z)}.`;
+    this.ev('job', what, { to: p.id });
+    return { ok: true, a: { job } };
+  }
+  quit(p: Player): Result {
+    if (p.job) {
+      this.endJob(p, false, 'Job dropped.');
+      return { ok: true };
+    }
+    if (p.run) {
+      p.run = undefined;
+      return { ok: true };
+    }
+    return { ok: false, why: 'Nothing to quit.' };
+  }
+  endJob(p: Player, done: boolean, msg: string) {
+    const j = p.job;
+    if (!j) return;
+    if (j.car && this.s.cars?.[j.car]) {
+      const c = this.s.cars[j.car];
+      if (p.car === c.id) this.leaveCar(p);
+      delete this.s.cars[j.car];
+    }
+    if (!done) this.rep(p, -1);
+    p.job = undefined;
+    this.ev('job', msg, { to: p.id });
+  }
+  tickJob(p: Player) {
+    const j = p.job,
+      s = this.s;
+    if (!j) return;
+    if (s.now > j.until) return this.endJob(p, false, 'Too slow: the job is gone.');
+    const c = this.carOf(p);
+    const here = (x: number, z: number, r: number) => dist(p.x, p.z, x, z) < r && this.stopped(p);
+    if (j.st === 'pickup') {
+      const ok = j.k === 'recovery' ? !!c && c.id === j.car : here(j.px, j.pz, 14) && !!c && (j.k !== 'taxi' || c.cls === 'taxi');
+      if (ok) {
+        j.st = 'go';
+        j.t0 = s.now;
+        j.cond0 = c ? c.cond : 100;
+        this.ev('job', j.k === 'taxi' ? `"${j.to}, please."` : `Now to ${j.to}.`, { to: p.id });
+      }
+      return;
+    }
+    if (!here(j.dx, j.dz, 16) || !c) return;
+    if (j.k === 'taxi' && c.cls !== 'taxi') return;
+    if (j.k === 'recovery' && c.id !== j.car) return;
+    const took = s.now - j.t0;
+    let pay = j.k === 'taxi' ? 40 + j.dist * 0.12 : j.k === 'delivery' ? 30 + j.dist * 0.1 : 180 + j.dist * 0.1;
+    if (j.k === 'taxi') pay *= 1 + Math.min(0.3, (p.stats.rep || 0) / 100);
+    const quick = took < j.dist / 12;
+    if (quick) pay *= 1.25;
+    if (j.k === 'delivery') pay *= Math.max(0.2, c.cond / Math.max(1, j.cond0 || 100));
+    if (j.k === 'recovery') pay *= Math.max(0.3, c.cond / 100);
+    pay = Math.round(pay);
+    p.cash += pay;
+    p.stats.jobs = (p.stats.jobs || 0) + 1;
+    this.rep(p, quick ? 3 : 2);
+    this.endJob(p, true, `Job done: ${pay} credits${quick ? ' (quick)' : ''}.`);
+  }
+  /** Start an event at its start line, in a car, stopped. The clock starts after a 3 second count. */
+  startRun(p: Player, id?: string): Result {
+    const s = this.s;
+    const e = EVENTS.find((q) => q.id === id);
+    if (!e) return { ok: false, why: 'unknown event' };
+    if (!this.carOf(p)) return { ok: false, why: 'Events are driven: get a car.' };
+    if (p.run) return { ok: false, why: 'You are already in an event.' };
+    if (dist(p.x, p.z, e.pts[0].x, e.pts[0].z) > 20 || !this.stopped(p)) return { ok: false, why: `Stop at the start line, ${e.from}.` };
+    // players who start the same event within 20 s of each other race each other
+    const heats = (s.heats = s.heats || {});
+    let h = Object.values(heats).find((q) => q.ev === e.id && s.now - q.t < 20);
+    if (!h) {
+      h = { id: this.id('heat'), ev: e.id, t: s.now, n: 0, done: [] };
+      heats[h.id] = h;
+    }
+    h.n++;
+    p.run = { id: e.id, i: 1, t0: s.now + 3, score: 0, heat: h.id };
+    return { ok: true, a: { run: p.run } };
+  }
+  tickRun(p: Player, dt: number) {
+    const r = p.run,
+      s = this.s;
+    if (!r) return;
+    const e = EVENTS.find((q) => q.id === r.id)!;
+    if (!this.carOf(p)) return (p.run = undefined), void this.ev('event', 'Out of the car: event over.', { to: p.id });
+    if (s.now < r.t0) {
+      if (dist(p.x, p.z, e.pts[0].x, e.pts[0].z) > 22) {
+        p.run = undefined;
+        this.ev('event', 'False start.', { to: p.id });
+      }
+      return;
+    }
+    if (s.now - r.t0 > e.par * 2) {
+      p.run = undefined;
+      this.ev('event', `${e.name}: out of time.`, { to: p.id });
+      return;
+    }
+    // drift score (drift events): the angle between where the car points (the client's reported yaw) and where the
+    // authority sees it going, at speed; capped per second so no report can make up a score
+    if (e.k === 'drift' && Number.isFinite(p.ry) && this.kit(p).spd > 8) {
+      const slip = Math.abs(Math.atan2(Math.sin((p.ry as number) - (p.hd || 0)), Math.cos((p.ry as number) - (p.hd || 0))));
+      if (slip > 0.2 && slip < 1.2) r.score += Math.min(60, this.kit(p).spd * slip * 4) * dt;
+    }
+    const cp = e.pts[r.i];
+    if (dist(p.x, p.z, cp.x, cp.z) > 18) return;
+    r.i++;
+    if (r.i < e.pts.length) return;
+    // finished
+    const time = Math.round((s.now - r.t0) * 100) / 100;
+    p.run = undefined;
+    p.best = p.best || {};
+    const pb = !p.best[e.id] || time < p.best[e.id];
+    if (pb) p.best[e.id] = time;
+    const board = ((s.board = s.board || {})[e.id] = s.board[e.id] || []);
+    board.push({ name: p.name, time, score: Math.round(r.score) });
+    board.sort((a, b) => (e.k === 'drift' ? b.score - a.score : a.time - b.time));
+    board.splice(5);
+    p.stats.races = (p.stats.races || 0) + 1;
+    let pay = 0;
+    const paid = (p.paidAt = p.paidAt || {});
+    const fresh = s.now - (paid[e.id] || -1e9) >= CFG.raceCool;
+    if (time <= e.par && fresh) {
+      pay = e.k === 'drift' ? Math.min(250, Math.round(r.score / 20)) : e.pay + (time <= e.gold ? e.gpay : 0);
+      paid[e.id] = s.now;
+      this.rep(p, time <= e.gold ? 5 : 3);
+    }
+    // head to head: the first of two or more in the same heat wins a bonus
+    const h = s.heats?.[r.heat];
+    if (h) {
+      h.done.push(p.id);
+      if (h.n >= 2 && h.done.length === 1 && fresh) pay += 100;
+    }
+    p.cash += pay;
+    const extra = e.k === 'drift' ? ` · drift ${Math.round(r.score)}` : '';
+    this.ev('event', `${e.name}: ${time.toFixed(2)} s${extra}${pb ? ' (personal best)' : ''}${pay ? ` · ${pay} credits` : time > e.par ? ` · par is ${e.par} s` : ''}.`, { to: p.id });
+  }
+  /* ---------------------------------------------------------------- V6: faction vehicle warfare */
+  /** A Hero at the wheel boxes in a wanted Destroyer's car: stopped within pullR for pullTime, it is an arrest. */
+  tickPullOver(dt: number) {
+    const s = this.s;
+    const heroes = Object.values(s.players).filter((q) => q.side === 'h' && q.st === 'ACTIVE' && q.veh);
+    for (const d of Object.values(s.players)) {
+      if (d.side !== 'v' || d.st !== 'ACTIVE' || !d.veh) {
+        d.pullT = 0;
+        continue;
+      }
+      const wanted = (d.heat || 0) > 0 || d.wantedUntil > s.now || d.carrying;
+      const h = wanted && this.kit(d).spd < 2 ? heroes.find((q) => dist(q.x, q.z, d.x, d.z) < CFG.pullR) : undefined;
+      d.pullT = h ? (d.pullT || 0) + dt : 0;
+      if (h && d.pullT >= CFG.pullTime) {
+        d.pullT = 0;
+        const c = this.carOf(d);
+        if (c) {
+          c.impound = true;
+          c.x = PRECINCT.x;
+          c.z = PRECINCT.z;
+          this.carLog(c, 'impounded', h.name);
+        }
+        if (d.carrying) this.dropLoot(d);
+        this.leaveCar(d);
+        d.heat = 0;
+        d.st = 'DOWNED';
+        d.downAt = s.now;
+        d.downBy = h.id;
+        this.completeArrest(d, h.name, h.id);
+        this.rep(h, 3);
+        this.ev('pulled', `${h.name} boxed in ${d.name}'s car and made the arrest.`, { side: 'h' });
+      }
+    }
+  }
+  /** The armoured convoy: a cash van and two police escorts on a fixed route. Destroyers ram it to a stop and hold it
+   * to crack it; Heroes escort it in. Everything here is decided by the authority. */
+  tickConvoy(dt: number) {
+    const s = this.s;
+    const online = Object.values(s.players).filter((q) => !q.bot && q.online);
+    const both = online.some((q) => q.side === 'h') && online.some((q) => q.side === 'v');
+    if (s.convoyNext === undefined) s.convoyNext = s.now + CFG.convoyEvery / 2;
+    let cv = s.convoy;
+    if (!cv) {
+      if (!both || s.now < s.convoyNext) return;
+      const a = CONVOY_ROUTE[0];
+      cv = s.convoy = { id: this.id('convoy'), x: a.x, z: a.z, hd: 0, i: 1, hp: CFG.convoyHp, st: 'moving', crack: 0, t: s.now, idle: 0, ends: 0 };
+      const units = (s.units = s.units || {});
+      for (const k of [0, 1]) {
+        const u: Unit = { id: this.id('unit'), x: a.x, z: a.z, st: 'escort' as any, tgt: cv.id, wp: k, lkx: 0, lkz: 0, seen: 0 };
+        units[u.id] = u;
+      }
+      this.ev('convoy', `An armoured cash van is leaving ${roadName(a.x, a.z)} for the bank at 7th Ave & W 42nd St, with a police escort.`, {});
+      return;
+    }
+    const vs = Object.values(s.players).filter((q) => q.side === 'v' && q.st === 'ACTIVE');
+    const hs = Object.values(s.players).filter((q) => q.side === 'h' && q.st === 'ACTIVE');
+    if (cv.st === 'moving') {
+      const w = CONVOY_ROUTE[cv.i];
+      let left = CFG.convoySpeed * dt;
+      for (let k = 0; k < 4 && left > 1e-3; k++) {
+        const nw = nextWaypoint(cv.x, cv.z, w.x, w.z);
+        const d = dist(cv.x, cv.z, nw.x, nw.z);
+        if (d < 1e-3) break;
+        const f = Math.min(1, left / d);
+        cv.hd = Math.atan2(nw.x - cv.x, nw.z - cv.z);
+        cv.x += (nw.x - cv.x) * f;
+        cv.z += (nw.z - cv.z) * f;
+        left -= d * f;
+      }
+      if (dist(cv.x, cv.z, w.x, w.z) < 2) {
+        cv.i++;
+        if (cv.i >= CONVOY_ROUTE.length) {
+          cv.st = 'arrived';
+          cv.ends = s.now + 20;
+          const esc = hs.filter((q) => dist(q.x, q.z, cv!.x, cv!.z) < 60);
+          for (const q of esc) {
+            q.cash += CFG.escortPay;
+            this.rep(q, 2);
+          }
+          this.ev('convoy', `The armoured van reached the bank.${esc.length ? ` ${esc.map((q) => q.name).join(', ')} escorted it in (${CFG.escortPay} credits each).` : ''}`, { side: 'h' });
+        }
+      }
+    } else if (cv.st === 'stopped') {
+      const vin = vs.filter((q) => dist(q.x, q.z, cv!.x, cv!.z) < CFG.crackR);
+      const hin = hs.some((q) => dist(q.x, q.z, cv!.x, cv!.z) < CFG.crackR);
+      if (vin.length && !hin) cv.crack += dt;
+      cv.idle = vin.length ? 0 : cv.idle + dt;
+      if (cv.crack >= CFG.crackTime) {
+        cv.st = 'cracked';
+        cv.ends = s.now + 20;
+        const near = vs.filter((q) => dist(q.x, q.z, cv!.x, cv!.z) < 40);
+        const each = Math.floor(CFG.convoyPay / Math.max(1, near.length));
+        for (const q of near) q.cash += each;
+        for (const q of near) this.addHeat(q, 2);
+        this.ev('convoy', `${near.map((q) => q.name).join(', ')} cracked the armoured van (${each} credits each). The police are on the way.`, { side: 'v' });
+      } else if (cv.idle > 60) {
+        // nobody working on it: the crew gets it going again
+        cv.st = 'moving';
+        cv.hp = 40;
+        cv.crack = 0;
+      }
+    } else if (s.now > cv.ends) {
+      for (const [k, u] of Object.entries(s.units || {})) if ((u.st as string) === 'escort' && u.tgt === cv.id) delete s.units![k];
+      s.convoy = null;
+      s.convoyNext = s.now + CFG.convoyEvery;
+    }
+  }
+  /* ---------------------------------------------------------------- V3: theft, carjacking, identity */
+  plate() {
+    const L = 'ABCDEFGHJKLMNPRSTUVWXYZ';
+    let t = '';
+    for (let i = 0; i < 3; i++) t += L[Math.floor(this.rng() * L.length)];
+    return t + '-' + String(Math.floor(this.rng() * 10000)).padStart(4, '0');
+  }
+  carLog(c: VCar, k: string, by?: string) {
+    (c.hist = c.hist || []).push({ t: Math.round(this.s.now), k, ...(by ? { by } : {}) });
+    if (c.hist.length > 12) c.hist.splice(0, c.hist.length - 12);
+  }
+  /** Police attention: up by n (to 5); it cools one level every heatCool seconds without anything new. */
+  addHeat(p: Player, n: number) {
+    p.heat = Math.min(5, (p.heat || 0) + n);
+    p.heatAt = this.s.now;
+    if (p.side === 'v') p.wantedUntil = Math.max(p.wantedUntil, this.s.now + CFG.heatCool * p.heat);
+  }
+  /** Start (or keep working on) a break-in at a parked car. The time it takes is the authority's; noise the client
+   * reports (fumbled attempts in the minigame) can only make an alarm more likely, never less. */
+  breakin(p: Player, x: number, z: number, k: string, noise?: number): Result {
+    const s = this.s;
+    if (p.st !== 'ACTIVE' || p.veh) return { ok: false, why: 'Not now.' };
+    if (![x, z].every(Number.isFinite) || typeof k !== 'string') return { ok: false, why: 'bad car' };
+    if (dist(x, z, p.x, p.z) > BREAKIN.range) return { ok: false, why: 'Get next to the car first.' };
+    const tier = tierForSlot(k, x, z);
+    if (tier < 0) return { ok: false, why: 'You cannot drive that.' };
+    const key = slotKey(x, z);
+    if ((s.taken?.[key] || 0) > s.now) return { ok: false, why: 'That car is gone.' };
+    if (!p.brk || p.brk.key !== key) p.brk = { key, t: s.now, need: BREAKIN.time[tier], noise: 0, tier };
+    if (Number.isFinite(noise) && noise! > p.brk.noise) p.brk.noise = Math.min(5, Math.floor(noise!));
+    return { ok: true, a: { tier, need: p.brk.need, left: Math.max(0, p.brk.t + p.brk.need - s.now) } };
+  }
+  /** Taking a parked car: next to it, the right class for that spot, and broken into for long enough. */
+  takeParked(p: Player, kind: string, slot: { x: number; z: number; k: string }): Result & { how?: string } {
+    const s = this.s;
+    if (!slot || ![slot.x, slot.z].every(Number.isFinite)) return { ok: false, why: 'bad car' };
+    if (dist(slot.x, slot.z, p.x, p.z) > BREAKIN.range + 1) return { ok: false, why: 'Get next to the car first.' };
+    const cls = classForSlot(slot.k, slot.x, slot.z);
+    if (!cls || cls.id !== kind) return { ok: false, why: 'unknown vehicle' };
+    const key = slotKey(slot.x, slot.z);
+    s.taken = s.taken || {};
+    if ((s.taken[key] || 0) > s.now) return { ok: false, why: 'That car is gone.' };
+    const tier = tierForSlot(slot.k, slot.x, slot.z);
+    if (tier > 0) {
+      const b = p.brk;
+      if (!b || b.key !== key) return { ok: false, why: 'It is locked.' };
+      if (s.now - b.t < b.need - 0.05) return { ok: false, why: 'Still working on the lock.' };
+    }
+    s.taken[key] = s.now + CFG.takenFor;
+    for (const k of Object.keys(s.taken)) if (s.taken[k] <= s.now) delete s.taken[k];
+    const noise = p.brk && p.brk.key === key ? p.brk.noise : 0;
+    p.brk = undefined;
+    const alarm = tier > 0 && this.rng() < BREAKIN.alarm[tier] + noise * BREAKIN.noise;
+    this.addHeat(p, alarm ? 2 : tier > 0 ? 1 : 0);
+    if (alarm) this.ev('alarm', `A car alarm is going off near ${p.name}.`, { x: slot.x, z: slot.z, by: p.id } as any);
+    return { ok: true, how: alarm ? 'stolen (alarm)' : 'stolen' };
+  }
+  /** Pulling a driver out of traffic. Traffic runs in each player's own game, so the authority cannot see the car:
+   * it limits how often, and every carjacking is a loud, witnessed crime. */
+  jack(p: Player, kind: string, j: { x: number; z: number; k: string }): Result {
+    const s = this.s;
+    if (!j || ![j.x, j.z].every(Number.isFinite)) return { ok: false, why: 'bad car' };
+    if (JACKABLE[j.k] !== kind && !(j.k === 'sedan' && classForSlot('sedan', j.x, j.z)?.id === kind)) return { ok: false, why: 'unknown vehicle' };
+    if (dist(j.x, j.z, p.x, p.z) > 5) return { ok: false, why: 'Get to the driver door first.' };
+    if (s.now - (p.lastJack || -1e9) < CFG.jackGap) return { ok: false, why: 'Lie low for a moment first.' };
+    p.lastJack = s.now;
+    this.addHeat(p, 2);
+    this.ev('jack', `${p.name} pulled a driver out of their car.`, { x: j.x, z: j.z, by: p.id } as any);
     return { ok: true };
+  }
+  /** The player's car record, if they are at the wheel of one. */
+  carOf(p: Player): VCar | null {
+    const c = p.car && this.s.cars ? this.s.cars[p.car] : null;
+    return c && p.veh && c.driver === p.id ? c : null;
+  }
+  leaveCar(p: Player) {
+    const c = this.carOf(p);
+    if (c) {
+      c.driver = '';
+      c.x = p.x;
+      c.z = p.z;
+      c.at = this.s.now;
+    }
+    p.veh = '';
+    p.car = '';
+  }
+  pruneCars() {
+    const cars = this.s.cars!;
+    const ids = Object.keys(cars);
+    if (ids.length <= CFG.carsMax) return;
+    const idle = ids.filter((id) => !cars[id].driver).sort((a, b) => cars[a].at - cars[b].at);
+    for (const id of idle.slice(0, ids.length - CFG.carsMax)) delete cars[id];
+  }
+  /** A crash at the wheel. The client reports the impact speed; the authority caps it by the speed it measured
+   * for this player, so a car can't be wrecked (or repaired) by made-up numbers, and works out the damage itself. */
+  vdmg(p: Player, speed: number): Result {
+    const c = this.carOf(p);
+    if (!c) return { ok: false, why: 'not driving' };
+    if (!Number.isFinite(speed) || speed <= 0) return { ok: false, why: 'bad impact' };
+    const k = this.kit(p);
+    const v = Math.min(speed, k.spd * 1.25 + 4);
+    // armour (V5 upgrade) takes 18% off per level
+    const lost = Math.min(CFG.crashMax, Math.max(0, v - CFG.crashMin) * CFG.crashK) * (1 - 0.18 * (c.mods?.arm || 0));
+    if (lost <= 0) return { ok: true, a: { cond: Math.round(c.cond) } };
+    // V6: a Destroyer ramming the convoy's van damages it too (only a crash the authority believes, near the van)
+    const cv = this.s.convoy;
+    if (cv && p.side === 'v' && (cv.st === 'moving' || cv.st === 'stopped') && dist(cv.x, cv.z, p.x, p.z) < 9 && this.s.now - (p.lastCrash || 0) >= 0.4) {
+      cv.hp = Math.max(0, cv.hp - Math.max(2, lost * 1.5));
+      if (cv.hp <= 0 && cv.st === 'moving') {
+        cv.st = 'stopped';
+        cv.idle = 0;
+        this.ev('convoy', `The armoured van is stopped on ${roadName(cv.x, cv.z)}! Destroyers: crack it open. Heroes: get there.`, {});
+      }
+    }
+    // a burst of contacts in one crash counts once (the worst of them within 0.4 s)
+    if (this.s.now - (p.lastCrash || 0) < 0.4) {
+      const extra = Math.max(0, lost - (p.lastCrashLost || 0));
+      c.cond = Math.max(0, c.cond - extra);
+      p.lastCrashLost = Math.max(p.lastCrashLost || 0, lost);
+    } else {
+      c.cond = Math.max(0, c.cond - lost);
+      p.lastCrash = this.s.now;
+      p.lastCrashLost = lost;
+      if (lost >= 15) this.carLog(c, 'crash', p.name);
+    }
+    return { ok: true, a: { cond: Math.round(c.cond) } };
+  }
+  /** Repairs at a garage: stopped at one, in a damaged car, with the credits. The price comes from the authority's own
+   * record of the car's condition. */
+  repair(p: Player): Result {
+    const c = this.carOf(p);
+    if (!c) return { ok: false, why: 'Drive the car into a garage first.' };
+    const g = GARAGES.find((q) => dist(q.x, q.z, p.x, p.z) < CFG.repairRange);
+    if (!g) return { ok: false, why: 'There is no garage here.' };
+    if (this.kit(p).spd > 2.5) return { ok: false, why: 'Stop the car first.' };
+    if (c.cond >= 99.5) return { ok: false, why: 'Nothing to fix.' };
+    const full = Math.max(CFG.repairMin, Math.ceil((100 - c.cond) * CFG.repairPerPt));
+    const price = c.ins && this.owns(p, c) ? Math.ceil(full / 2) : full; // insured: half
+    if (p.cash < price) return { ok: false, why: `The repair is ${price} credits. You have ${p.cash}.` };
+    p.cash -= price;
+    c.cond = 100;
+    this.carLog(c, 'repaired', g.name);
+    this.ev('repair', `${g.name} fixes the car for ${price} credits.`, { to: p.id });
+    return { ok: true, a: { cond: 100, price, cash: p.cash } };
   }
   start(p: Player, siteId: string): Result {
     const s = this.s;
@@ -738,7 +1741,7 @@ export class Authority {
     t.lastHurt = s.now;
     if (t.hp > 0) return dmg;
     t.st = 'DOWNED';
-    t.veh = '';
+    this.leaveCar(t);
     t.downAt = s.now;
     t.downBy = by;
     t.arrestBy = '';
@@ -1141,11 +2144,17 @@ export class Authority {
     for (const p of Object.values(s.players)) {
       this.tickPlayer(p);
       if (p.kit && p.kit.rel && s.now >= p.kit.rel) this.settleReload(p);
+      if (p.job) this.tickJob(p);
+      if (p.run) this.tickRun(p, dt);
     }
     // things left in the street are cleared after three minutes
     if (s.items) for (const it of Object.values(s.items)) if (now - it.t > 180) delete s.items[it.id];
     for (const inc of Object.values(s.incidents)) this.tickIncident(inc, dt);
     for (const o of Object.values(s.officers)) this.tickOfficer(o, dt);
+    this.tickPolice(dt);
+    this.tickPullOver(dt);
+    this.tickConvoy(dt);
+    if (s.heats) for (const k of Object.keys(s.heats)) if (now - s.heats[k].t > 600) delete s.heats[k];
     this.updCity();
     // forget finished incidents and their officers after two minutes (the city history keeps the outcome)
     for (const inc of Object.values(s.incidents))
@@ -1156,6 +2165,10 @@ export class Authority {
   }
   tickPlayer(p: Player) {
     const s = this.s;
+    if (p.heat && s.now - (p.heatAt || 0) > CFG.heatCool) {
+      p.heat--;
+      p.heatAt = s.now;
+    }
     if (p.st === 'DOWNED') {
       if (p.arrestBy) {
         const a = s.players[p.arrestBy];
@@ -1506,6 +2519,9 @@ export class Authority {
         cell: p.cell,
         carrying: p.carrying,
         wanted: p.wantedUntil > s.now,
+        heat: p.heat || 0,
+        // the car they are driving, so everyone can draw it (V6): class, paint, plate, condition
+        ...(p.veh && this.carOf(p) ? { car: { ...this.carView(this.carOf(p)!), hd: Math.round((p.hd || 0) * 100) / 100 } } : {}),
         downAt: p.downAt,
         arrestBy: p.arrestBy,
         tele: p.tele,
@@ -1548,11 +2564,30 @@ export class Authority {
               sideLock: p.sideLock,
               bribePrice: p.st === 'IMPRISONED' ? this.bribePrice(p) : 0,
               inc: p.inc,
+              desc: p.desc,
+              seenAt: p.seenAt || 0,
+              // V5: own cars (and where each is: in this city, impounded, or not brought here yet), the job, the event
+              garage: (p.garage || []).map((o) => {
+                const c = s.cars?.[o.id];
+                return { ...o, here: !!c, impound: !!c?.impound, x: c ? Math.round(c.x) : 0, z: c ? Math.round(c.z) : 0, cond: c ? Math.round(c.cond) : 100 };
+              }),
+              job: p.job,
+              jobCar: p.job?.car && s.cars?.[p.job.car] ? (({ id, cls, color, x, z }) => ({ id, cls, color, x, z }))(s.cars[p.job.car]) : undefined,
+              run: p.run,
+              best: p.best || {},
             }
           : {}),
       };
     }
-    return { now: s.now, seq: s.seq, city: s.city, incidents: s.incidents, officers: s.officers, prison: s.prison, siteCool: s.siteCool, players, events: s.events, items: s.items || {} };
+    const taken: string[] = [];
+    if (s.taken) for (const k in s.taken) if (s.taken[k] > s.now && taken.length < 200) taken.push(k);
+    return {
+      now: s.now, seq: s.seq, city: s.city, incidents: s.incidents, officers: s.officers, prison: s.prison, siteCool: s.siteCool, players, events: s.events, items: s.items || {}, taken,
+      units: s.units || {}, blocks: s.blocks || {}, board: s.board || {}, convoy: s.convoy || null,
+    };
+  }
+  carView(c: VCar) {
+    return { id: c.id, cls: c.cls, color: c.color ?? -1, plate: c.plate || '', cond: Math.round(c.cond), stolen: !!c.stolen, alarm: (c.alarmUntil || 0) > this.s.now, own: c.owner || '', ins: !!c.ins, mods: c.mods || {} };
   }
   /** Saved state: everything, players' command counters reset (a reconnecting client starts counting again). */
   save(): WorldState {
@@ -1565,3 +2600,21 @@ export function isOver(i: Incident) {
   return i.st === 'COMPLETED' || i.st === 'FAILED' || i.st === 'CANCELLED';
 }
 export type View = ReturnType<Authority['view']>;
+/** An account's saved cars (server/hub.ts loads them from Supabase): only well-formed entries, at most ownedMax. */
+export function cleanGarage(list: any[]): Owned[] {
+  const out: Owned[] = [];
+  for (const o of list) {
+    if (!o || typeof o.id !== 'string' || !/^own[a-z0-9]{1,30}$/.test(o.id) || !Object.prototype.hasOwnProperty.call(PRICES, o.cls)) continue;
+    const lv = (k: string) => Math.max(0, Math.min(MODS[k].length, Math.floor(Number(o.mods?.[k]) || 0)));
+    out.push({
+      id: o.id,
+      cls: o.cls,
+      color: Number.isInteger(o.color) && o.color >= 0 && o.color <= 0xffffff ? o.color : 0x2a3a5c,
+      plate: typeof o.plate === 'string' ? o.plate.slice(0, 12) : '',
+      ins: !!o.ins,
+      mods: { eng: lv('eng'), tyre: lv('tyre'), arm: lv('arm') },
+    });
+    if (out.length >= CFG.ownedMax) break;
+  }
+  return out;
+}

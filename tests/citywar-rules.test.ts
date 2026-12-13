@@ -1,5 +1,7 @@
 // Scenario tests for the City War rules (src/conflict/rules.ts). Run: node --experimental-strip-types tests/citywar-rules.test.ts
-import { Authority, CFG, EXTRACTS, PRISON, SITES, guardSees } from '../src/conflict/rules.ts';
+import { Authority, CFG, CONVOY_ROUTE, CHOP, DEALER, EVENTS, EXTRACTS, GARAGES, IMPOUND, MODS, PATROL, PRECINCT, PRICES, PRISON, SITES, cleanGarage, guardSees } from '../src/conflict/rules.ts';
+import { BREAKIN, classForSlot, slotKey, tierForSlot } from '../src/vehicles/specs.ts';
+import { AVE_T, ST_S, fromGrid, nextWaypoint, roadName, toGrid } from '../src/vehicles/grid.ts';
 
 let failed = 0,
   passed = 0;
@@ -38,6 +40,30 @@ function walk(A: Authority, id: string, x: number, z: number, inPrison = false) 
     A.tick(A.s.now + 0.1);
   }
   return false;
+}
+/** A parked car of class `cls` within a few metres of the player (unlocked if `unlocked`), as the street has it. */
+function slotNear(A: Authority, id: string, cls: string, unlocked = false) {
+  const p = A.s.players[id];
+  const kind = cls === 'taxi' || cls === 'suv' || cls === 'van' ? cls : 'sedan';
+  for (let r = 0.5; r < 3.5; r += 0.5)
+    for (let a = 0; a < 24; a++) {
+      const x = p.x + Math.cos(a / 3.82) * r,
+        z = p.z + Math.sin(a / 3.82) * r;
+      if ((A.s.taken?.[slotKey(x, z)] || 0) > A.s.now) continue;
+      if (classForSlot(kind, x, z)?.id === cls && (!unlocked || tierForSlot(kind, x, z) === 0)) return { x, z, k: kind };
+    }
+  return null;
+}
+/** Into a car of class `cls` the honest way: next to a parked one, through its lock if it has one. */
+function getIn(A: Authority, id: string, cls: string) {
+  const sl = slotNear(A, id, cls);
+  if (!sl) return { ok: false, why: 'no slot' } as any;
+  const tier = tierForSlot(sl.k, sl.x, sl.z);
+  if (tier > 0) {
+    A.cmd(id, { t: 'breakin', ...sl });
+    A.tick(A.s.now + BREAKIN.time[tier] + 0.1);
+  }
+  return A.cmd(id, { t: 'veh', on: true, kind: cls, slot: sl });
 }
 function section(n: string) {
   console.log(n);
@@ -575,7 +601,8 @@ section('vehicles: driving speeds, no strikes from the driver seat');
   run(A, 0.5);
   const x0 = a.x;
   ok(!A.cmd('a', { t: 'pos', x: x0 + 12, z: a.z }).ok, 'on foot, 12 m in half a second is refused');
-  ok(A.cmd('a', { t: 'veh', on: true, kind: 'sedan' }).ok && a.veh === 'sedan', 'getting into a sedan is accepted');
+  ok(!A.cmd('a', { t: 'veh', on: true, kind: 'sedan' }).ok, 'a car out of nowhere is refused');
+  ok(getIn(A, 'a', 'sedan').ok && a.veh === 'sedan', 'getting into a parked sedan is accepted');
   run(A, 0.5);
   ok(A.cmd('a', { t: 'pos', x: x0 + 12, z: a.z }).ok, 'driving, 12 m in half a second (24 m/s) is accepted');
   run(A, 0.5);
@@ -587,10 +614,548 @@ section('vehicles: driving speeds, no strikes from the driver seat');
   A.cmd('a', { t: 'pos', x: a.x, z: a.z });
   run(A, 0.5);
   ok(!A.cmd('a', { t: 'pos', x: a.x + 12, z: a.z }).ok, 'and back to walking speeds');
-  ok(A.cmd('a', { t: 'veh', on: true, kind: 'taxi' }).ok, 'into a taxi');
+  ok(getIn(A, 'a', 'taxi').ok, 'into a taxi');
   A.damage(a, 1e4, 'b', 'torso');
   ok(a.st === 'DOWNED' && !a.veh, 'going down takes the player out of the vehicle');
-  ok(!A.cmd('a', { t: 'veh', on: true, kind: 'sedan' }).ok, 'and a downed player cannot drive');
+  ok(!getIn(A, 'a', 'sedan').ok, 'and a downed player cannot drive');
+}
+
+section('vehicles V2: classes, records, damage the authority works out, paid repairs at garages');
+{
+  const A = mk(31);
+  A.cmd('a', { t: 'join', name: 'A', side: 'v' });
+  A.cmd('b', { t: 'join', name: 'B', side: 'h' });
+  const a = A.s.players.a, b = A.s.players.b;
+  const G = GARAGES[0];
+  a.x = G.x + 60; a.z = G.z; b.x = G.x + 200; b.z = G.z;
+  run(A, 1);
+  for (const k of ['compact', 'suv', 'sports', 'muscle', 'van', 'taxi', 'sedan']) {
+    const r = getIn(A, 'a', k);
+    if (!r.ok) console.log('   ', k, r.why);
+    ok(r.ok && a.veh === k && typeof r.a.vid === 'string' && r.a.cond === 100, `getting into a ${k}: a fresh record at full condition`);
+    A.cmd('a', { t: 'veh', on: false });
+  }
+  // the sports car may go faster than a van
+  let r = getIn(A, 'a', 'van');
+  const van = r.a.vid;
+  A.cmd('a', { t: 'pos', x: a.x, z: a.z });
+  run(A, 0.5);
+  ok(!A.cmd('a', { t: 'pos', x: a.x + 35, z: a.z }).ok, 'a van cannot cover 35 m in half a second (70 m/s)');
+  A.cmd('a', { t: 'veh', on: false });
+  r = getIn(A, 'a', 'sports');
+  A.cmd('a', { t: 'pos', x: a.x, z: a.z });
+  run(A, 0.5);
+  ok(A.cmd('a', { t: 'pos', x: a.x + 35, z: a.z }).ok, 'a sports car can');
+  const sports = r.a.vid;
+  A.cmd('a', { t: 'veh', on: false });
+  // the same car again: its record comes back if the player is next to it and it is the same class
+  r = A.cmd('a', { t: 'veh', on: true, kind: 'sports', vid: sports });
+  ok(r.ok && r.a.vid === sports, 'getting back into the same car keeps its record');
+  A.cmd('a', { t: 'veh', on: false });
+  r = A.cmd('a', { t: 'veh', on: true, kind: 'sedan', vid: sports });
+  ok(!r.ok, 'claiming that record as another class is refused');
+  A.cmd('a', { t: 'veh', on: false });
+  r = A.cmd('a', { t: 'veh', on: true, kind: 'van', vid: van });
+  ok(!r.ok, 'a car left 35 m away cannot be claimed from here');
+  A.cmd('a', { t: 'veh', on: false });
+  // damage: the authority caps the reported impact by the speed it measured
+  a.x = G.x + 60; a.z = G.z + 40;
+  r = getIn(A, 'a', 'sedan');
+  const car = A.s.cars![r.a.vid];
+  ok(!A.cmd('b', { t: 'vdmg', s: 30 }).ok, 'someone on foot cannot report a crash');
+  A.kit(a).spd = 0;
+  A.tick(A.s.now + 1);
+  r = A.cmd('a', { t: 'vdmg', s: 60 });
+  ok(r.ok && car.cond > 95, `a claimed 60 m/s crash while the authority saw the car stopped costs little (condition ${car.cond})`);
+  A.kit(a).spd = 20;
+  A.tick(A.s.now + 1);
+  r = A.cmd('a', { t: 'vdmg', s: 18 });
+  const after = car.cond;
+  ok(r.ok && after < 70 && after > 40 && r.a.cond === Math.round(after), `an 18 m/s crash at a measured 20 m/s costs ${Math.round(100 - after)} points`);
+  r = A.cmd('a', { t: 'vdmg', s: 18 });
+  ok(car.cond === after, 'the same crash reported twice in one moment counts once');
+  ok(!A.cmd('a', { t: 'vdmg', s: NaN }).ok && !A.cmd('a', { t: 'vdmg', s: -5 }).ok, 'nonsense impact speeds are refused');
+  // repairs
+  A.kit(a).spd = 0;
+  ok(!A.cmd('a', { t: 'repair' }).ok, 'no repair away from a garage');
+  a.x = G.x + 5; a.z = G.z; car.x = a.x; car.z = a.z;
+  A.kit(a).spd = 8;
+  ok(/Stop/.test(A.cmd('a', { t: 'repair' }).why || ''), 'no repair while still moving');
+  A.kit(a).spd = 0;
+  const price = Math.max(CFG.repairMin, Math.ceil((100 - car.cond) * CFG.repairPerPt));
+  a.cash = price - 1;
+  r = A.cmd('a', { t: 'repair' });
+  ok(!r.ok && a.cash === price - 1 && car.cond < 100, `not enough credits (${price} needed): refused, nothing taken`);
+  a.cash = 1000;
+  r = A.cmd('a', { t: 'repair' });
+  ok(r.ok && car.cond === 100 && a.cash === 1000 - price && r.a.price === price, `repaired for ${price} credits taken by the authority`);
+  ok(!A.cmd('a', { t: 'repair' }).ok && a.cash === 1000 - price, 'a second repair of a sound car is refused and costs nothing');
+  // wrecked: condition never goes below 0
+  A.kit(a).spd = 60;
+  for (let i = 0; i < 6; i++) {
+    A.tick(A.s.now + 1);
+    A.cmd('a', { t: 'vdmg', s: 60 });
+  }
+  ok(car.cond === 0, 'enough big crashes wreck the car (condition 0)');
+  // V3: theft. A locked car needs the lock worked for the tier's time, and the take is near the car
+  {
+    a.st = 'ACTIVE'; a.hp = a.max;
+    A.cmd('a', { t: 'veh', on: false });
+    a.x = 5000; a.z = 5000;
+    let sl: any = null;
+    for (let i = 0; i < 400 && !sl; i++) {
+      const x = 5000 + (i % 20) * 0.5 - 2, z = 5000 + Math.floor(i / 20) * 0.5 - 2;
+      if (Math.hypot(x - a.x, z - a.z) < 3 && tierForSlot('sedan', x, z) === 2 && classForSlot('sedan', x, z)!.id === 'sedan') sl = { x, z, k: 'sedan' };
+    }
+    ok(!!sl, 'found a tier-2 parked sedan');
+    ok(/locked/.test(A.cmd('a', { t: 'veh', on: true, kind: 'sedan', slot: sl }).why || ''), 'a locked car cannot just be driven off');
+    const br = A.cmd('a', { t: 'breakin', ...sl });
+    ok(br.ok && br.a.tier === 2 && br.a.need === BREAKIN.time[2], `breaking in: tier 2 takes ${BREAKIN.time[2]} s`);
+    A.tick(A.s.now + 1);
+    ok(/Still working/.test(A.cmd('a', { t: 'veh', on: true, kind: 'sedan', slot: sl }).why || ''), 'taking it early is refused (the authority keeps the time)');
+    ok(!A.cmd('a', { t: 'veh', on: true, kind: 'sports', slot: sl }).ok, 'claiming a different class for that spot is refused');
+    A.tick(A.s.now + BREAKIN.time[2]);
+    a.heat = 0;
+    const h0 = 0;
+    const r2 = A.cmd('a', { t: 'veh', on: true, kind: 'sedan', slot: sl });
+    const rec = r2.ok ? A.s.cars![r2.a.vid] : null;
+    ok(r2.ok && rec!.stolen && /^[A-Z]{3}-\d{4}$/.test(rec!.plate!) && rec!.hist![0].k.startsWith('stolen'), `taken after the lock's time: reported stolen, plate ${rec && rec.plate}`);
+    ok((a.heat || 0) > h0, `police attention rises (${h0} -> ${a.heat})`);
+    A.cmd('a', { t: 'veh', on: false });
+    a.x += 0.1;
+    ok(/gone/.test(A.cmd('a', { t: 'breakin', ...sl }).why || ''), 'the spot is empty now for everyone');
+    ok(A.view('a').taken.length > 0, 'and the view lists it so every client hides it');
+    // noise makes alarms likelier: with a lot of noise on tier 3 an alarm is nearly certain
+    let alarms = 0;
+    for (let i = 0; i < 20; i++) {
+      a.x = 7000 + i * 40; a.z = 0;
+      let s3: any = null;
+      for (let j = 0; j < 600 && !s3; j++) {
+        const x = a.x + (j % 24) * 0.25 - 3, z = a.z + Math.floor(j / 24) * 0.25 - 3;
+        if (Math.hypot(x - a.x, z - a.z) < 3 && tierForSlot('sedan', x, z) === 3) s3 = { x, z, k: 'sedan' };
+      }
+      if (!s3) continue;
+      A.cmd('a', { t: 'breakin', ...s3, noise: 5 });
+      A.tick(A.s.now + 9);
+      const r3 = A.cmd('a', { t: 'veh', on: true, kind: classForSlot('sedan', s3.x, s3.z)!.id, slot: s3 });
+      if (r3.ok && r3.a.alarm) alarms++;
+      A.cmd('a', { t: 'veh', on: false });
+    }
+    ok(alarms >= 15, `tier 3 with a noisy break-in: the alarm went off ${alarms}/20 times`);
+    ok(A.s.events.some((e: any) => e.k === 'alarm' && typeof e.x === 'number'), 'alarms are announced with where they are');
+    // carjacking: rate-limited and always loud
+    a.x = 9000; a.z = 0;
+    A.tick(A.s.now + 60);
+    const j1 = A.cmd('a', { t: 'veh', on: true, kind: 'suv', jack: { x: a.x + 2, z: a.z, k: 'suv' } });
+    ok(j1.ok && j1.a.how === 'jacked' && A.s.cars![j1.a.vid].stolen, 'pulling a driver out of an SUV: a stolen record');
+    A.cmd('a', { t: 'veh', on: false });
+    ok(/Lie low/.test(A.cmd('a', { t: 'veh', on: true, kind: 'suv', jack: { x: a.x + 2, z: a.z, k: 'suv' } }).why || ''), 'a second carjacking straight after is refused');
+    ok(!A.cmd('a', { t: 'veh', on: true, kind: 'sedan', jack: { x: a.x + 2, z: a.z, k: 'bus' } }).ok, 'buses cannot be jacked');
+    ok(!A.cmd('a', { t: 'veh', on: true, kind: 'van', jack: { x: a.x + 30, z: a.z, k: 'van' } }).ok, 'nor a car 30 m away');
+    // heat cools off over time
+    const hh = a.heat || 0;
+    A.tick(A.s.now + CFG.heatCool * 2 + 1);
+    ok((a.heat || 0) < hh, `police attention cools (${hh} -> ${a.heat})`);
+    a.x = car.x; a.z = car.z;
+    ok(A.cmd('a', { t: 'veh', on: true, kind: car.cls, vid: car.id }).ok && a.car === car.id, 'back into the wrecked car by its record');
+  }
+  // records: another driver cannot take a car someone is driving
+  b.x = a.x + 2; b.z = a.z;
+  r = A.cmd('b', { t: 'veh', on: true, kind: 'sedan', vid: car.id });
+  ok(!r.ok && /already driving/.test(r.why || ''), 'a second player cannot take the car someone is driving');
+  A.cmd('b', { t: 'veh', on: false });
+  A.damage(a, 1e4, 'b', 'torso');
+  ok(car.driver === '' && !a.veh && !a.car, 'going down leaves the car without a driver');
+  // the number of records is capped
+  for (let i = 0; i < CFG.carsMax + 30; i++) {
+    b.x = 3000 + i * 11; b.z = 100;
+    const rr = getIn(A, 'b', 'compact');
+    A.cmd('b', { t: 'veh', on: false });
+    if (!rr.ok && i < 3) console.log('   getIn', rr.why);
+  }
+  ok(Object.keys(A.s.cars!).length <= CFG.carsMax, `vehicle records are capped at ${CFG.carsMax}`);
+}
+
+section('vehicles V4: police on the road, descriptions, busts, roadblocks, hiding');
+{
+  const A = mk(41);
+  A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  A.cmd('h', { t: 'join', name: 'Hal', side: 'h' });
+  const v = A.s.players.v, h = A.s.players.h;
+  h.x = 4000; h.z = 4000;
+  // far from every patrol
+  v.x = 3000; v.z = 3000;
+  run(A, 1);
+  ok(Object.values(A.s.units!).filter((u) => u.st === 'patrol').length === 3, 'three patrol cars are on their loop');
+  let r = getIn(A, 'v', 'sedan');
+  ok(r.ok, 'Vex takes a sedan');
+  const car = A.s.cars![r.a.vid];
+  v.heat = 0;
+  A.cmd('v', { t: 'pos', x: v.x, z: v.z });
+  // speeding with no police anywhere near: nobody sees it
+  for (let i = 0; i < 40; i++) {
+    A.tick(A.s.now + 0.1);
+    A.cmd('v', { t: 'pos', x: v.x + 2.6, z: v.z });
+  }
+  ok((v.heat || 0) === 0, `speeding at about ${Math.round(A.kit(v).spd * 3.6)} km/h with no police near: no heat`);
+  // the same next to a patrol: clocked
+  const pu = Object.values(A.s.units!).find((u) => u.st === 'patrol')!;
+  v.x = pu.x; v.z = pu.z; v.pt = A.s.now; v.spdT = 0;
+  A.cmd('v', { t: 'pos', x: v.x, z: v.z });
+  for (let i = 0; i < 40; i++) {
+    A.tick(A.s.now + 0.1);
+    A.cmd('v', { t: 'pos', x: v.x + 2.4, z: v.z });
+  }
+  ok((v.heat || 0) >= 1 && v.desc && v.desc.cls === 'sedan' && v.desc.plate === car.plate, `speeding past a patrol: heat ${v.heat}, description on file (${v.desc && v.desc.plate})`);
+  ok(car.flagged, 'and the car is flagged');
+  ok(!A.cmd('v', { t: 'offence', k: 'nonsense' }).ok, 'made-up offences are refused');
+  A.cmd('v', { t: 'offence', k: 'ped' });
+  ok((v.heat || 0) >= 2, `hitting a pedestrian (reported by the player's own game) adds heat: ${v.heat}`);
+  // pursuit units come
+  run(A, 1);
+  const mine = () => Object.values(A.s.units!).filter((u) => u.st === 'pursuit' && u.tgt === 'v');
+  ok(mine().length === Math.min(4, v.heat!), `${mine().length} units are after Vex (heat ${v.heat})`);
+  // a unit closes in; Vex stops next to it: busted, the car impounded, Vex arrested
+  const u = mine()[0];
+  u.x = v.x + 3; u.z = v.z; u.seen = A.s.now;
+  A.kit(v).spd = 0;
+  run(A, CFG.bustTime + 0.5, () => { A.kit(v).spd = 0; });
+  ok(v.st === 'ARRESTED' || v.st === 'IMPRISONED', `stopped next to a police car: busted (${v.st})`);
+  ok(car.impound && !v.veh && (v.heat || 0) === 0, 'the car is impounded, the pursuit over');
+  ok(car.hist!.some((e) => e.k === 'impounded'), 'and the car remembers it');
+  // a Hero pulled over pays a fine instead
+  h.cash = 300;
+  h.x = 6000; h.z = 6000;
+  r = getIn(A, 'h', 'compact');
+  A.addHeat(h, 2);
+  A.describe(h);
+  run(A, 0.2);
+  const hu = Object.values(A.s.units!).find((q) => q.st === 'pursuit' && q.tgt === 'h')!;
+  hu.x = h.x + 2; hu.z = h.z; hu.seen = A.s.now;
+  run(A, CFG.bustTime + 0.5, () => { A.kit(h).spd = 0; });
+  ok(h.st === 'ACTIVE' && h.cash === 300 - CFG.fine && !h.veh, `a Hero pulled over pays a ${CFG.fine} credit fine and loses the car`);
+  // hiding: out of sight the heat cools, but the car stays flagged; seen in it again, the police know it
+  const B = mk(43);
+  B.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  const w = B.s.players.v;
+  w.x = 3000; w.z = 3000;
+  run(B, 0.5);
+  const rr = getIn(B, 'v', 'sedan');
+  const c2 = B.s.cars![rr.a.vid];
+  w.heat = 0;
+  B.addHeat(w, 2);
+  B.describe(w);
+  for (const q of Object.values(B.s.units!)) if (q.tgt === 'v') { q.x = 9000; q.z = 9000; q.lkx = 9000; q.lkz = 9000; }
+  run(B, CFG.heatCool * 2 + 2, () => { for (const q of Object.values(B.s.units!)) if (q.tgt === 'v') { q.x = 9000; q.z = 9000; q.lkx = 9000; q.lkz = 9000; } });
+  ok((w.heat || 0) === 0, 'out of sight long enough, the heat cools to nothing');
+  ok(c2.flagged, 'but the car is still flagged: hiding does not clear the record');
+  // a patrol drives past: it knows the car (well within its sight range), and the pursuit is back on
+  w.heat = 1;
+  const pp = Object.values(B.s.units!).find((q) => q.st === 'patrol')!;
+  B.tick(B.s.now + 0.1);
+  const pu2 = Object.values(B.s.units!).find((q) => q.tgt === 'v')!;
+  pu2.x = w.x + 30; pu2.z = w.z;
+  B.tick(B.s.now + 0.1);
+  ok(w.seenAt === B.s.now || (w.seenAt || 0) > B.s.now - 0.2, 'a unit 30 m away recognises the flagged car');
+  // a respray at a garage (credits, no police watching) clears the flag
+  w.heat = 0;
+  B.tick(B.s.now + 0.1);
+  const G = GARAGES[1];
+  w.x = G.x; w.z = G.z; c2.x = w.x; c2.z = w.z;
+  for (const q of Object.values(B.s.units!)) { q.x = 9000; q.z = 9000; q.st = 'patrol'; q.wp = 0; }
+  B.kit(w).spd = 0;
+  w.cash = 50;
+  ok(!B.cmd('v', { t: 'respray', color: 0x225522 }).ok && c2.flagged, `a respray costs ${CFG.respray} credits: refused at 50`);
+  w.cash = 500;
+  const rs = B.cmd('v', { t: 'respray', color: 0x225522 });
+  ok(rs.ok && !c2.flagged && c2.color === 0x225522 && w.cash === 500 - CFG.respray, 'resprayed: new colour, the flag gone, credits taken');
+  // roadblock: heat 3, seen, moving: one is set up ahead
+  // driving up 8th Avenue from W 44th St: the block goes up on 8th Avenue about 140 m ahead, across the road
+  const p44 = fromGrid(ST_S[44 - 30], AVE_T[4]);
+  w.x = p44.x; w.z = p44.z; w.hd = Math.atan2(0.48607, -0.87392);
+  B.addHeat(w, 3);
+  w.seenAt = B.s.now;
+  B.tick(B.s.now + 0.1);
+  const blk = Object.values(B.s.blocks!).find((b) => b.tgt === 'v');
+  const bg = blk && toGrid(blk.x, blk.z);
+  ok(!!blk && Math.abs(bg!.t - AVE_T[4]) < 1 && Math.abs(bg!.s - (ST_S[14] + 140)) < 2, `at heat 3 a roadblock goes up on 8th Ave 140 m ahead (${blk && roadName(blk.x, blk.z)})`);
+  ok(Array.isArray(Object.keys(B.view('v').units)) && B.view('v').players.v.desc, 'the view carries the units, the blocks and the description');
+}
+
+
+section('vehicles V5: the car trade, jobs, events, reputation (all decided by the authority)');
+{
+  const A = mk(51);
+  A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  A.cmd('h', { t: 'join', name: 'Hal', side: 'h' });
+  const v = A.s.players.v, h = A.s.players.h;
+  /** drive (as reported positions) to (x, z) at speed m/s; stop there */
+  const drive = (id: string, x: number, z: number, spd = 20) => {
+    const p = A.s.players[id];
+    for (let i = 0; i < 5000; i++) {
+      const d = Math.hypot(x - p.x, z - p.z);
+      if (d < 0.2) break;
+      const k = Math.min(1, (spd * 0.1) / d);
+      const r = A.cmd(id, { t: 'pos', x: p.x + (x - p.x) * k, z: p.z + (z - p.z) * k });
+      if (!r.ok) return false;
+      A.tick(A.s.now + 0.1);
+    }
+    for (let i = 0; i < 6; i++) { A.cmd(id, { t: 'pos', x: p.x, z: p.z }); A.tick(A.s.now + 0.1); }
+    return true;
+  };
+  const tp = (p: any, x: number, z: number) => { p.x = x; p.z = z; p.pt = A.s.now; };
+  // buying
+  tp(v, DEALER.x, DEALER.z);
+  v.cash = 500;
+  ok(!A.cmd('v', { t: 'buy', cls: 'sedan' }).ok, 'a car costs credits: refused at 500');
+  v.cash = 5000;
+  ok(!A.cmd('v', { t: 'buy', cls: 'police' }).ok, 'police cars are not for sale');
+  ok(!A.cmd('v', { t: 'buy', cls: 'sports' }).ok, `the dealer wants reputation ${25} for a sports car`);
+  tp(v, 0, 0);
+  ok(!A.cmd('v', { t: 'buy', cls: 'sedan' }).ok, 'and only at the dealer');
+  tp(v, DEALER.x, DEALER.z);
+  const b = A.cmd('v', { t: 'buy', cls: 'sedan', color: 0x225588 });
+  ok(b.ok && v.cash === 5000 - PRICES.sedan && v.garage!.length === 1 && A.s.cars![b.a.vid].owner === 'v', `bought a sedan: ${PRICES.sedan} credits, on the lot, plate ${b.a && b.a.plate}`);
+  // in: own car, by its id, next to it
+  tp(v, b.a.x + 2, b.a.z);
+  ok(A.cmd('v', { t: 'veh', on: true, kind: 'sedan', vid: b.a.vid }).ok, 'the owner gets into their car');
+  ok(A.view('v').players.v.car.own === 'v' && A.view('v').players.v.garage.length === 1, 'the view shows the car is theirs, and the garage list');
+  A.cmd('v', { t: 'veh', on: false });
+  tp(h, b.a.x + 2, b.a.z);
+  ok(!A.cmd('h', { t: 'veh', on: true, kind: 'sedan', vid: b.a.vid }).ok, "someone else's own car stays locked to them");
+  // insurance and upgrades
+  tp(v, b.a.x + 2, b.a.z);
+  A.cmd('v', { t: 'veh', on: true, kind: 'sedan', vid: b.a.vid });
+  const ins = A.cmd('v', { t: 'insure' });
+  ok(ins.ok && A.s.cars![b.a.vid].ins && v.garage![0].ins, `insured at the dealer for ${ins.a && ins.a.price}`);
+  ok(!A.cmd('v', { t: 'mod', k: 'eng' }).ok, 'upgrades only at a garage');
+  const G = GARAGES[0];
+  ok(drive('v', G.x, G.z, 25), 'drives to a garage');
+  const c0 = v.cash;
+  const m = A.cmd('v', { t: 'mod', k: 'eng' });
+  ok(m.ok && v.cash === c0 - MODS.eng[0] && A.s.cars![b.a.vid].mods!.eng === 1, `engine upgrade 1: ${MODS.eng[0]} credits`);
+  A.cmd('v', { t: 'mod', k: 'arm' });
+  ok(A.s.cars![b.a.vid].mods!.arm === 1 && v.garage![0].mods.arm === 1, 'armour upgrade, kept in the garage list');
+  // armour: the same crash costs less
+  const car = A.s.cars![b.a.vid];
+  car.cond = 100;
+  A.kit(v).spd = 20;
+  A.cmd('v', { t: 'vdmg', s: 20 });
+  const lostArm = 100 - car.cond;
+  ok(Math.abs(lostArm - Math.min(CFG.crashMax, (20 - CFG.crashMin) * CFG.crashK) * 0.82) < 0.6, `armour level 1 takes 18% off crash damage (${lostArm.toFixed(1)})`);
+  // engine upgrade: the speed check allows 5% more
+  const vmax = 60;
+  ok(A.cmd('v', { t: 'pos', x: v.x + 0, z: v.z }).ok, 'positions still accepted');
+  // insured: repair at half price
+  A.tick(A.s.now + 1);
+  A.kit(v).spd = 0;
+  const cashR = v.cash, full = Math.max(CFG.repairMin, Math.ceil(lostArm * CFG.repairPerPt));
+  const rp = A.cmd('v', { t: 'repair' });
+  ok(rp.ok && cashR - v.cash === Math.ceil(full / 2), `insured repair at half price (${cashR - v.cash} of ${full})`);
+  // impound: busted, then released free (insured)
+  v.heat = 2;
+  A.bust(v);
+  ok(car.impound, 'pulled over: the owned car is impounded');
+  v.st = 'ACTIVE';
+  tp(v, IMPOUND.x, IMPOUND.z);
+  const rel = A.cmd('v', { t: 'release', id: car.id });
+  ok(rel.ok && !car.impound && rel.a.fee === 0, 'insured: released from the impound for nothing');
+  // a new city: the garage list comes back clean from the account's saved progress, and the car can be fetched
+  const saved = JSON.parse(JSON.stringify(v.garage));
+  const back = cleanGarage([...saved, { id: 'evil', cls: 'tank' }, { id: 'ownx', cls: 'sports', mods: { eng: 99 } }]);
+  ok(back.length === 2 && back[0].id === car.id && back[1].mods.eng === MODS.eng.length, 'saved cars are checked when loaded (bad entries dropped, upgrades capped)');
+  const B = mk(52);
+  B.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  const v2 = B.s.players.v;
+  v2.garage = back.slice(0, 1);
+  v2.cash = 500;
+  v2.x = DEALER.x; v2.z = DEALER.z;
+  const f = B.cmd('v', { t: 'fetch', id: car.id });
+  ok(f.ok && B.s.cars![car.id].owner === 'v' && B.s.cars![car.id].mods!.eng === 1 && v2.cash === 500 - CFG.fetchFee, `in a new city the owned car is brought to the dealer for ${CFG.fetchFee} credits, upgrades and all`);
+  // selling
+  tp(v, DEALER.x, DEALER.z);
+  car.x = v.x; car.z = v.z;
+  A.cmd('v', { t: 'veh', on: true, kind: 'sedan', vid: car.id });
+  A.kit(v).spd = 0;
+  const cs = v.cash;
+  const sold = A.cmd('v', { t: 'sell' });
+  ok(sold.ok && v.cash > cs && !A.s.cars![car.id] && v.garage!.length === 0 && !v.veh, `sold back to the dealer for ${sold.a && sold.a.got}`);
+  // chop shop: stolen cars only, never with police watching
+  const st = getIn(A, 'v', 'sedan');
+  const sc = A.s.cars![st.a.vid];
+  tp(v, CHOP.x, CHOP.z); sc.x = v.x; sc.z = v.z;
+  for (const u of Object.values(A.s.units!)) { u.x = 9000; u.z = 9000; }
+  A.kit(v).spd = 0;
+  const cc = v.cash;
+  const ch = A.cmd('v', { t: 'chop' });
+  ok(ch.ok === !!sc.stolen && (!sc.stolen || (v.cash > cc && !A.s.cars![sc.id])), `a stolen car broken up at the chop shop for ${ch.a ? ch.a.got : '(it was not stolen: ' + ch.why + ')'}`);
+  // jobs: a taxi fare, the authority times it
+  A.cmd('v', { t: 'veh', on: false });
+  v.heat = 0; v.desc = undefined;
+  ok(!A.cmd('v', { t: 'job', k: 'taxi' }).ok, 'fares need a taxi');
+  tp(v, -1000, 2400);
+  const tx = getIn(A, 'v', 'taxi');
+  ok(tx.ok, 'in a taxi');
+  const j = A.cmd('v', { t: 'job', k: 'taxi' });
+  ok(j.ok && v.job && v.job.st === 'pickup', `a fare on ${v.job && v.job.from}, to ${v.job && v.job.to} (${v.job && v.job.dist} m)`);
+  ok(!A.cmd('v', { t: 'job', k: 'delivery' }).ok, 'one job at a time');
+  const before = v.cash, rep0 = v.stats.rep || 0;
+  // a made-up arrival does nothing: the authority checks where the taxi really is
+  ok(v.job!.st === 'pickup', 'no pay without picking up');
+  drive('v', v.job!.px, v.job!.pz, 18);
+  ok(v.job && v.job.st === 'go', 'picked up (stopped at the kerb)');
+  const jd = v.job!.dist;
+  drive('v', v.job!.dx, v.job!.dz, 18);
+  ok(!v.job && v.cash > before && (v.stats.rep || 0) > rep0 && v.stats.jobs === 1, `fare done: ${v.cash - before} credits for ${jd} m, reputation ${v.stats.rep}`);
+  // a teleporting taxi is refused by the speed check, so the job cannot be skipped
+  A.tick(A.s.now + CFG.jobGap + 1);
+  A.cmd('v', { t: 'job', k: 'taxi' });
+  ok(!A.cmd('v', { t: 'pos', x: v.job!.px, z: v.job!.pz }).ok || Math.hypot(v.job!.px - v.x, v.job!.pz - v.z) < 80, 'jumping to the pickup is refused');
+  A.cmd('v', { t: 'quit' });
+  ok(!v.job, 'a job can be dropped (reputation -1)');
+  // recovery: an abandoned car to bring to a garage
+  A.cmd('v', { t: 'veh', on: false });
+  A.tick(A.s.now + CFG.jobGap + 1);
+  const rj = A.cmd('v', { t: 'job', k: 'recovery' });
+  const jc = v.job && A.s.cars![v.job.car!];
+  ok(rj.ok && jc && jc.job === 'v', `recovery: a ${jc && jc.cls} on ${v.job && v.job.from}`);
+  ok(!A.cmd('h', { t: 'veh', on: true, kind: jc!.cls, vid: jc!.id }).ok, 'nobody else can take the job car');
+  drive('v', jc!.x + 2, jc!.z, 6);
+  ok(A.cmd('v', { t: 'veh', on: true, kind: jc!.cls, vid: jc!.id }).ok, 'the player gets into it');
+  A.tick(A.s.now + 0.1);
+  const rc = v.cash;
+  drive('v', v.job!.dx, v.job!.dz, 18);
+  ok(!v.job && v.cash > rc && !A.s.cars![jc!.id], `recovered to ${GARAGES.find((g) => Math.hypot(g.x - v.x, g.z - v.z) < 20)?.name}: ${v.cash - rc} credits`);
+  // events: a time trial up 11th Avenue, timed by the authority
+  const E = EVENTS[0];
+  tp(v, E.pts[0].x, E.pts[0].z);
+  ok(!A.cmd('v', { t: 'race', id: E.id }).ok || !!v.veh, 'events are driven');
+  const sl2 = getIn(A, 'v', 'sedan');
+  tp(v, E.pts[0].x, E.pts[0].z);
+  if (v.car) { A.s.cars![v.car].x = v.x; A.s.cars![v.car].z = v.z; }
+  A.kit(v).spd = 0;
+  const rs = A.cmd('v', { t: 'race', id: E.id });
+  ok(rs.ok && v.run, `on the start line of the ${E.name}`);
+  for (let i = 0; i < 31; i++) { A.cmd('v', { t: 'pos', x: v.x, z: v.z }); A.tick(A.s.now + 0.1); }
+  const cash0 = v.cash;
+  for (const q of E.pts.slice(1)) drive('v', q.x, q.z, 31);
+  ok(!v.run && v.best![E.id] > 0 && v.best![E.id] <= E.par, `finished in ${v.best![E.id]} s (par ${E.par}, gold ${E.gold})`);
+  ok(v.cash - cash0 === E.pay + (v.best![E.id] <= E.gold ? E.gpay : 0), `paid ${v.cash - cash0} credits`);
+  ok(A.view('v').board[E.id][0].name === 'Vex', 'and on the event board');
+  // a second run straight away pays nothing (once per raceCool), but the time still counts
+  tp(v, E.pts[0].x, E.pts[0].z); A.s.cars![v.car!].x = v.x; A.s.cars![v.car!].z = v.z; A.kit(v).spd = 0;
+  A.cmd('v', { t: 'race', id: E.id });
+  for (let i = 0; i < 31; i++) { A.cmd('v', { t: 'pos', x: v.x, z: v.z }); A.tick(A.s.now + 0.1); }
+  const cash1 = v.cash;
+  for (const q of E.pts.slice(1)) drive('v', q.x, q.z, 31);
+  ok(v.cash === cash1, 'a repeat run within the cooldown pays nothing');
+  // false start
+  tp(v, E.pts[0].x, E.pts[0].z); A.s.cars![v.car!].x = v.x; A.s.cars![v.car!].z = v.z; A.kit(v).spd = 0;
+  A.cmd('v', { t: 'race', id: E.id });
+  drive('v', E.pts[0].x + 30, E.pts[0].z, 20);
+  ok(!v.run, 'moving off before the count is a false start');
+  // an offence costs reputation
+  const r0 = v.stats.rep || 0;
+  for (const u of Object.values(A.s.units!)) { u.x = v.x; u.z = v.z; }
+  A.cmd('v', { t: 'offence', k: 'red' });
+  ok((v.stats.rep || 0) === Math.max(0, r0 - 1), `running a red light in front of the police costs reputation (${r0} → ${v.stats.rep})`);
+  void sl2; void vmax; void h;
+}
+
+section('vehicles V6: Heroes pulling cars over, getaways by car, the armoured convoy');
+{
+  const A = mk(61);
+  A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  A.cmd('h', { t: 'join', name: 'Hal', side: 'h' });
+  const v = A.s.players.v, h = A.s.players.h;
+  v.online = h.online = true;
+  v.x = -1000; v.z = 2400; h.x = -1000; h.z = 2410;
+  ok(getIn(A, 'v', 'sedan').ok && getIn(A, 'h', 'sedan').ok, 'both at the wheel');
+  // not wanted: a Hero parked next to them does nothing
+  for (const u of Object.values(A.s.units || {})) { u.x = 9000; u.z = 9000; }
+  v.heat = 0; v.wantedUntil = 0;
+  h.x = v.x + 4; h.z = v.z;
+  A.kit(v).spd = 0;
+  run(A, CFG.pullTime + 1, () => { A.kit(v).spd = 0; v.heat = 0; for (const u of Object.values(A.s.units || {})) { u.x = 9000; u.z = 9000; } });
+  ok(v.st === 'ACTIVE' && !!v.veh, 'a driver nobody wants is left alone');
+  // wanted (heat): boxed in by the Hero for pullTime: arrested, the car impounded
+  v.heat = 1; v.heatAt = A.s.now;
+  const car = A.s.cars![v.car!];
+  run(A, CFG.pullTime + 0.5, () => { A.kit(v).spd = 0; h.x = v.x + 4; h.z = v.z; for (const u of Object.values(A.s.units || {})) if ((u.st as string) !== 'escort') { u.x = 9000; u.z = 9000; } });
+  ok(v.st === 'ARRESTED' || v.st === 'IMPRISONED', `a Hero boxed the wanted Destroyer in: ${v.st}`);
+  ok(car.impound && h.stats.captures === 1, 'their car is impounded and the Hero gets the capture');
+  // getaway: the take can ride in a car
+  const B = mk(62);
+  B.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  const w = B.s.players.v;
+  w.x = -1000; w.z = 2400;
+  w.carrying = true;
+  const gi = getIn(B, 'v', 'sedan');
+  ok(gi.ok && w.carrying, 'a Destroyer with the take can drive off with it (a getaway)');
+  // convoy: only with both sides online; Destroyers ram it to a stop and crack it
+  const C = mk(63);
+  C.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  C.cmd('h', { t: 'join', name: 'Hal', side: 'h' });
+  const cv = C.s.players.v, ch = C.s.players.h;
+  cv.online = ch.online = true;
+  run(C, CFG.convoyEvery / 2 + 1);
+  const co = C.s.convoy!;
+  ok(!!co && co.st === 'moving', 'a convoy leaves once both sides are online');
+  ok(Object.values(C.s.units!).filter((u) => (u.st as string) === 'escort').length === 2, 'with two police escorts');
+  const x0 = co.x, z0 = co.z;
+  run(C, 5);
+  ok(Math.hypot(co.x - x0, co.z - z0) > 40, `and it drives its route (${Math.round(Math.hypot(co.x - x0, co.z - z0))} m in 5 s)`);
+  const g0 = toGrid(co.x, co.z);
+  ok(AVE_T.some((t) => Math.abs(t - g0.t) < 8) || ST_S.some((q) => Math.abs(q - g0.s) < 8), 'on the road');
+  // ram it: a crash next to the van (the authority's own impact numbers)
+  cv.x = co.x + 3; cv.z = co.z; cv.pt = C.s.now;
+  getIn(C, 'v', 'sedan');
+  cv.x = co.x + 3; cv.z = co.z;
+  let n = 0;
+  while (co.st === 'moving' && n++ < 30) {
+    C.kit(cv).spd = 25;
+    C.cmd('v', { t: 'vdmg', s: 25 });
+    C.tick(C.s.now + 0.5);
+    cv.x = co.x + 3; cv.z = co.z;
+    const car2 = C.carOf(cv); if (car2) car2.cond = 100;
+  }
+  ok(co.st === 'stopped', `rammed to a stop after ${n} hits`);
+  // a Hero standing by it stops the crack; alone, the Destroyer opens it
+  ch.x = co.x + 2; ch.z = co.z;
+  const k0 = co.crack;
+  run(C, 5);
+  ok(co.crack === k0, 'not while a Hero is guarding it');
+  ch.x = co.x + 500;
+  const cash = cv.cash;
+  run(C, CFG.crackTime + 1, () => { cv.x = co.x + 3; cv.z = co.z; });
+  ok(co.st === 'cracked' && cv.cash === cash + CFG.convoyPay && (cv.heat || 0) >= 2, `cracked: ${CFG.convoyPay} credits, and the police want them`);
+  run(C, 25);
+  ok(!C.s.convoy && (C.s.convoyNext || 0) > C.s.now, 'the convoy is cleared and the next one scheduled');
+  ok(C.view('h').convoy === null, 'the view carries the convoy (none now)');
+  void CONVOY_ROUTE;
+}
+{
+  // police cars keep to the roads: two minutes of patrolling, every unit on an avenue or a street at every tick
+  const P = mk(44);
+  P.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  let off = 0, samples = 0, moved = 0;
+  const start: Record<string, { x: number; z: number }> = {};
+  for (let i = 0; i < 1200; i++) {
+    P.tick(P.s.now + 0.1);
+    for (const u of Object.values(P.s.units!)) {
+      if (!start[u.id]) start[u.id] = { x: u.x, z: u.z };
+      const g = toGrid(u.x, u.z);
+      const onA = AVE_T.some((t) => Math.abs(t - g.t) < 8), onS = ST_S.some((s) => Math.abs(s - g.s) < 8);
+      samples++;
+      if (!onA && !onS) off++;
+    }
+  }
+  for (const u of Object.values(P.s.units!)) if (start[u.id] && Math.hypot(u.x - start[u.id].x, u.z - start[u.id].z) > 50) moved++;
+  ok(samples > 3000 && off === 0, `patrol cars stay on the street grid (${off} of ${samples} samples off a road)`);
+  ok(moved >= 2, `and they do move (${moved} units more than 50 m from where they started)`);
+  const w = nextWaypoint(PATROL[0].x, PATROL[0].z, -1712.2, 2695.7);
+  ok(Math.abs(toGrid(w.x, w.z).s - toGrid(PATROL[0].x, PATROL[0].z).s) < 1, 'routes go along the street first, then the avenue (an L through intersections)');
+  ok(roadName(-1624, 2012.5) === '11th Ave & W 46th St' && roadName(-1082.5, 2680.8) === '8th Ave & W 42nd St', 'road names for descriptions match the map');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -26,7 +26,9 @@ import { PRISON_O, PRISON_STATE, buildPrison, inPrisonArea, prisonSlide, updPris
 import { initGunplay, updGunplay, gunResult, nearItem } from './gunplay';
 import { gunFired, holdWeapon, sfxCtx } from '../combat/guns';
 import { CHAT, buildCwUi, chatPush, cwBanner, cwToast, updCwUi, updSkirmishHud } from './cwui';
-import { DRIVE, driving, exitVehicle, snapCar } from '../vehicles/drive';
+import { DRIVE, alarmAt, carResult, driving, exitVehicle, snapCar } from '../vehicles/drive';
+import { inPuppet, setPuppets } from '../vehicles/puppets';
+import { setTrade, tradeClock, tradeResult } from '../vehicles/trade';
 import { CTL } from '../ui/controls';
 
 const params = new URLSearchParams(location.search);
@@ -203,6 +205,15 @@ function onResult(c, r) {
     gunResult(c, r);
     if (c.t === 'shoot' || (c.t === 'reload' && r.why === 'Magazine full.')) return;
   }
+  if (c.t === 'veh' || c.t === 'vdmg' || c.t === 'repair' || c.t === 'respray') carResult(c, r);
+  if (c.t === 'respray') cwToast(r.ok && r.a ? `Resprayed for ${CFG.respray} credits. The description the police have no longer fits.` : r.why || 'No respray.');
+  if (['buy', 'sell', 'chop', 'insure', 'mod', 'fetch', 'release', 'job', 'race', 'quit'].includes(c.t)) {
+    const m = tradeResult(c, r);
+    if (m) cwToast(m);
+    return;
+  }
+  if (c.t === 'repair' && !r.ok && r.why) cwToast(r.why);
+  if (c.t === 'repair' && r.ok && r.a) cwToast(`Repaired for ${r.a.price} credits. You have ${r.a.cash}.`);
   if (r.ok) return;
   if (c.t === 'veh' && c.on) {
     // the authority said no (carrying the take, not able to act): out again
@@ -262,6 +273,14 @@ export function updCityWar(dt: number) {
   const v = (CW.v = L.v);
   if (!v || !L.me || !v.players[L.me]) return;
   const me = v.players[L.me];
+  DRIVE.heat = me.heat || 0;
+  DRIVE.taken = v.taken || [];
+  setPuppets(v, L.me);
+  setTrade(v, L.me);
+  tradeClock(v.now);
+  // the authority took the car away (pulled over and impounded, or arrested): out of it
+  if (hadVeh && !me.veh && driving()) exitVehicle(true);
+  hadVeh = !!me.veh;
   if (local()) registerBots();
   syncFighters(v, dt);
   updGunplay(v, L, byCw, dt);
@@ -576,9 +595,14 @@ function events(v: View) {
       shotFx(v, e);
       continue;
     }
-    if (e.to && e.to !== me && ['bribe', 'tool', 'caught'].includes(e.k)) continue;
+    // V3: someone else's stolen car is howling, or a driver was dragged out: sound and crowd reaction where it happened
+    if ((e.k === 'alarm' || e.k === 'jack') && (e as any).by !== me && typeof (e as any).x === 'number') {
+      if (e.k === 'alarm') alarmAt((e as any).x, (e as any).z, 20);
+      else DANGER.push({ x: (e as any).x, z: (e as any).z, r: 22, until: S.time + 10 });
+    }
+    if (e.to && e.to !== me && ['bribe', 'tool', 'caught', 'repair', 'offence', 'roadblock', 'busted', 'job', 'event', 'trade'].includes(e.k)) continue;
     const side = (e.side || '') as string;
-    const big = ['incident', 'alert', 'outcome', 'overwhelmed'].includes(e.k) || (e.to === me && ['arrest', 'jailed', 'escaped', 'released', 'bribe', 'caught', 'tunnel'].includes(e.k));
+    const big = ['incident', 'alert', 'outcome', 'overwhelmed'].includes(e.k) || (e.to === me && ['arrest', 'jailed', 'escaped', 'released', 'bribe', 'caught', 'tunnel', 'busted', 'roadblock'].includes(e.k));
     if (e.k === 'alert' && mine && mine.side === 'v') {
       cwBanner('Heroes alerted', 'The Heroes know where you are. Finish it or get out.', 'v');
     } else if (big) {
@@ -605,7 +629,11 @@ function events(v: View) {
                           ? 'Caught'
                           : e.k === 'tunnel'
                             ? 'Tunnel open'
-                            : 'Midtown Detention Center';
+                            : e.k === 'busted'
+                              ? 'Pulled over'
+                              : e.k === 'roadblock'
+                                ? 'Roadblock ahead'
+                                : 'Midtown Detention Center';
       cwBanner(title, e.m, side || (mine ? mine.side : 'h'));
     }
     if (e.m) {
@@ -616,6 +644,7 @@ function events(v: View) {
   if (v.events.length) CW.evN = Math.max(CW.evN, v.events[v.events.length - 1].n);
 }
 
+let hadVeh = false;
 /* ---------------------------------------------------------------- the player's actions (F) */
 function interact(v: View, me, dt: number) {
   const L = CW.link;
@@ -1178,7 +1207,7 @@ function updVisuals(v: View, dt: number) {
     }
   }
   // arrested people are led away
-  for (const f of FIGHTERS) if (f.cw && f.rig) f.rig.root.visible = f.rig.root.visible && !(f.arrested && f.deadT > 2.5);
+  for (const f of FIGHTERS) if (f.cw && f.rig) f.rig.root.visible = f.rig.root.visible && !(f.arrested && f.deadT > 2.5) && !(f !== player && inPuppet(f.cw));
 }
 /** Civilians react to live incidents (and gunfire, added in shotFx). */
 function setDanger(v: View) {

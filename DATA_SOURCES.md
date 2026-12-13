@@ -241,3 +241,32 @@ taken from map data). They follow the designs in the owner's key art and contain
 - Handling (`src/vehicles/sim.ts`, `specs.ts`) is our own planar tyre model; its figures are design targets, not
   measurements of a real car.
 - Engine and horn sounds are synthesized at runtime with Web Audio; no recorded samples.
+
+## Vehicle classes (V2)
+
+- `public/assets/vehicles/{compact,suv,sports,muscle,van,police,taxi}.glb` come from the same script
+  (`CAR_CLASS=<class> tools/vehicles/build_car.py`): each class is modelled with its own greenhouse, roof, door count
+  and trunk in the sedan's frame, then deformed to its own length, width, wheelbase and heights, with wheel arches cut
+  at its own axles and tyre size. Class extras: a light bar and push bar (police, two-colour stripe), a blank roof
+  sign (taxi, no company name or livery), a trunk spoiler (sports), a hood scoop (muscle). All shapes are original,
+  with no badges, logos or real-world liveries. The police paint is generic white with a blue stripe; no NYPD marks.
+- Class names in the game (Meridian, Kestrel, Ridgeline, Vanta, Brawler, Porter) are invented.
+- Handling figures per class (`src/vehicles/specs.ts`) are design targets for the class, not data for any real model.
+- Repair garages (`GARAGES` in `src/conflict/rules.ts`) are fictional businesses placed at real intersections
+  (11th Ave & W 46th St, 10th Ave & W 38th St, 8th Ave & W 55th St), positioned from the street grid in
+  `public/data/nyc-midtown.json`. Their signs are drawn at runtime on a canvas.
+- Tyre and engine smoke, skid marks, indicator ticks and the siren are generated at runtime (shaders and Web Audio).
+
+## Vehicles V3–V6: places, routes and names
+
+- The street grid numbers in `src/vehicles/grid.ts` (the rotated axes, avenue centre lines 12th to 6th Ave, measured
+  centre lines of W 30th, 34th, 42nd, 47th, 50th, 53rd, 57th and 59th St, the others interpolated) were measured from
+  `public/data/nyc-midtown.json` (NYC street centrelines, above). Police units, the armoured convoy and job and event
+  routes drive this grid; road names in witness descriptions come from it.
+- Fictional businesses at real intersections: the car dealer "Westside Motor Mart" (11th Ave & W 54th St, where
+  Midtown's real dealers cluster), the chop shop "Pier 76 Salvage" (12th Ave & W 38th St) and the impound counter at
+  the Midtown North precinct block (8th Ave & W 54th St; the precinct's location is real, the counter is invented).
+- Events ("11th Avenue sprint", "Hell's Kitchen loop", "Theatre District drift"), their par and gold times, list
+  prices, upgrade prices and job pay are game design numbers, not data. The armoured convoy, its route (11th Ave
+  from W 57th St, W 42nd St to 7th Ave) and its cargo are invented.
+- Car horns and the police wail for units on the road are generated at runtime with Web Audio oscillators.

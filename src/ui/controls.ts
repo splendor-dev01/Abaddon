@@ -17,7 +17,10 @@ import { GUN_IN } from '../combat/gunInput';
 import { S, input, player } from '../core/state';
 import { $, isTouch } from '../core/util';
 import { lookBy } from '../camera/follow';
-import { DRIVE, HORN, VIN, cycleCamera, enterVehicle, exitVehicle, isDark, toggleLights } from '../vehicles/drive';
+import { DRIVE, HORN, VIN, cycleCamera, enterVehicle, exitVehicle, isDark, requestRepair,
+  requestRespray, toggleLights } from '../vehicles/drive';
+import { SIG, indicate } from '../vehicles/fx';
+import { TRADE, closeMenu, openMenu } from '../vehicles/trade';
 
 export type CtlMode = 'none' | 'foot' | 'gun' | 'drive' | 'passenger';
 /** Systems that can stop the player acting (City War: down, arrested) register here. */
@@ -73,6 +76,9 @@ const ICON: Record<string, string> = {
   exit: P('M14 4H5v16h9M10 12h11M17 8l4 4-4 4'),
   lights: P('M10 6a6 6 0 0 0 0 12zM14 8h7M14 12h7M14 16h7'),
   car: P('M5 16V12l2-5h10l2 5v4zM3 16h18v3H3zM7 19v2M17 19v2M7 13h2M15 13h2'),
+  wrench: P('M14.5 4a4.5 4.5 0 0 0-4.2 6.1L4 16.4 7.6 20l6.3-6.3A4.5 4.5 0 0 0 20 9.5l-2.8 2.8-3-.5-.5-3L16.5 6A4.5 4.5 0 0 0 14.5 4z'),
+  siren: P('M7 17v-5a5 5 0 0 1 10 0v5zM5 17h14v3H5zM12 2v3M4 6l2 2M20 6l-2 2'),
+  hazard: P('M12 4l9 16H3zM12 10l4 7H8z'),
   left: P('M15 5l-7 7 7 7'),
   right: P('M9 5l7 7-7 7'),
 };
@@ -140,6 +146,13 @@ const ACTS: Record<string, Act> = {
   exit: { label: 'Get out', icon: 'exit', size: 's', down: () => exitVehicle() },
   lights: { label: 'Lights', icon: 'lights', size: 's', down: () => toggleLights(), on: () => DRIVE.lights === 1 },
   getin: { label: 'Get in', icon: 'car', size: 'l', down: () => enterVehicle(), show: () => !!DRIVE.near },
+  repair: { label: 'Repair', icon: 'wrench', size: 'm', down: () => requestRepair(), show: () => !!DRIVE.garage && DRIVE.garage.price > 0 },
+  respray: { label: 'Respray', icon: 'wrench', size: 's', down: () => requestRespray(), show: () => !!DRIVE.garage },
+  siren: { label: 'Siren', icon: 'siren', size: 's', down: () => (SIG.siren = !SIG.siren), on: () => SIG.siren, show: () => DRIVE.car?.spec.id === 'police' },
+  place: { label: 'Shop', icon: 'wrench', size: 's', down: () => (TRADE.open === 'place' ? closeMenu() : openMenu('place')), show: () => !!TRADE.at },
+  jobs: { label: 'Jobs', icon: 'car', size: 's', down: () => (TRADE.open === 'jobs' ? closeMenu() : openMenu('jobs')) },
+  race: { label: 'Start', icon: 'car', size: 'm', down: () => TRADE.start && DRIVE.send && DRIVE.send({ t: 'race', id: TRADE.start.id }), show: () => !!TRADE.start },
+  hazard: { label: 'Hazards', icon: 'hazard', size: 's', down: () => indicate(3), on: () => SIG.ind === 3 },
 };
 // layouts: [action, x, y] = the button's centre in units of U from the bottom-right corner of the safe area
 const ARC = (deg: number, r: number, cx = 1.2, cy = 1.15) => [cx + Math.cos((deg * Math.PI) / 180) * r, cy + Math.sin((deg * Math.PI) / 180) * r];
@@ -154,6 +167,8 @@ const LAYOUT: Record<CtlMode, [string, number, number][]> = {
     ['jump', ...ARC(36, 2.7)],
     ['dodge', ...ARC(66, 2.65)],
     ['getin', ...ARC(108, 2.75)],
+    ['place', ...ARC(132, 1.55)],
+    ['jobs', ...ARC(136, 2.8)],
   ] as any,
   gun: [
     ['fire', 1.2, 1.15],
@@ -172,6 +187,13 @@ const LAYOUT: Record<CtlMode, [string, number, number][]> = {
     ['cam', 2.3, 2.75],
     ['exit', 0.95, 3.25],
     ['lights', 4.65, 1.75],
+    ['hazard', 4.65, 2.95],
+    ['siren', 3.55, 3.5],
+    ['repair', 2.3, 4.0],
+    ['respray', 4.65, 4.15],
+    ['place', 0.95, 4.45],
+    ['jobs', 2.3, 5.2],
+    ['race', 3.55, 4.7],
   ],
   passenger: [
     ['exit', 1.0, 1.1],
