@@ -21,6 +21,7 @@ import { DRIVE, HORN, VIN, cycleCamera, enterVehicle, exitVehicle, isDark, reque
   requestRespray, toggleLights } from '../vehicles/drive';
 import { SIG, indicate } from '../vehicles/fx';
 import { TRADE, closeMenu, openMenu } from '../vehicles/trade';
+import { toggleShowroom } from '../showroom/showroom';
 
 export type CtlMode = 'none' | 'foot' | 'gun' | 'drive' | 'passenger';
 /** Systems that can stop the player acting (City War: down, arrested) register here. */
@@ -149,7 +150,7 @@ const ACTS: Record<string, Act> = {
   repair: { label: 'Repair', icon: 'wrench', size: 'm', down: () => requestRepair(), show: () => !!DRIVE.garage && DRIVE.garage.price > 0 },
   respray: { label: 'Respray', icon: 'wrench', size: 's', down: () => requestRespray(), show: () => !!DRIVE.garage },
   siren: { label: 'Siren', icon: 'siren', size: 's', down: () => (SIG.siren = !SIG.siren), on: () => SIG.siren, show: () => DRIVE.car?.spec.id === 'police' },
-  place: { label: 'Shop', icon: 'wrench', size: 's', down: () => (TRADE.open === 'place' ? closeMenu() : openMenu('place')), show: () => !!TRADE.at },
+  place: { label: 'Cars', icon: 'wrench', size: 's', down: () => (TRADE.at === 'chop' ? (TRADE.open === 'place' ? closeMenu() : openMenu('place')) : (closeMenu(), toggleShowroom())), show: () => !!TRADE.at || !!(TRADE.me && TRADE.me.garage && TRADE.me.garage.length) },
   jobs: { label: 'Jobs', icon: 'car', size: 's', down: () => (TRADE.open === 'jobs' ? closeMenu() : openMenu('jobs')) },
   race: { label: 'Start', icon: 'car', size: 'm', down: () => TRADE.start && DRIVE.send && DRIVE.send({ t: 'race', id: TRADE.start.id }), show: () => !!TRADE.start },
   hazard: { label: 'Hazards', icon: 'hazard', size: 's', down: () => indicate(3), on: () => SIG.ind === 3 },

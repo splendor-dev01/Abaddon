@@ -6,6 +6,8 @@
 // authority sent (interpolation with a little extrapolation along the heading, so a 10 Hz feed does not stutter), and
 // only near the player (spatial relevance: models within RELEVANT metres, the rest are not built at all). They are
 // solid (drive.ts EXTRA) so a roadblock really blocks and a police car can be rammed.
+import { applyLook } from './look';
+import type { Look } from '../conflict/rules';
 import { player, S } from '../core/state';
 import { isTouch } from '../core/util';
 import { sfxCtx } from '../combat/guns';
@@ -14,8 +16,8 @@ import { CLASSES } from './specs';
 import { DANGER } from '../crowds/peds';
 import { YIELD } from '../traffic/traffic';
 
-export type PuppetIn = { id: string; cls: string; color: number; x: number; z: number; hd: number; beacons?: boolean; siren?: boolean; parked?: boolean };
-type Puppet = { id: string; car: Car; tx: number; tz: number; thd: number; vx: number; vz: number; lastT: number; beacons: boolean; siren: boolean; parked: boolean };
+export type PuppetIn = { id: string; cls: string; color: number; x: number; z: number; hd: number; beacons?: boolean; siren?: boolean; parked?: boolean; look?: Look };
+type Puppet = { lk?: string; id: string; car: Car; tx: number; tz: number; thd: number; vx: number; vz: number; lastT: number; beacons: boolean; siren: boolean; parked: boolean };
 const PUP = new Map<string, Puppet>();
 const RELEVANT = isTouch ? 160 : 260;
 const MAXN = isTouch ? 6 : 12;
@@ -46,7 +48,7 @@ export function updPuppets(dt: number) {
         loadCarModel(spec.model);
         continue;
       }
-      const car = makeCar(spec, spec.id, q.color >= 0 ? q.color : 0x2a3a5c, q.x, q.z, q.hd);
+      const car = makeCar(spec, spec.id, q.color >= 0 ? q.color : 0x2a3a5c, q.x, q.z, q.hd, q.look);
       p = { id: q.id, car, tx: q.x, tz: q.z, thd: q.hd, vx: 0, vz: 0, lastT: now, beacons: !!q.beacons, siren: !!q.siren, parked: !!q.parked };
       PUP.set(q.id, p);
     }
@@ -62,6 +64,13 @@ export function updPuppets(dt: number) {
       p.lastT = now;
     } else if (now - p.lastT > 0.6) p.vx = p.vz = 0;
     p.thd = q.hd;
+    // repainted (showroom paint shop): the same car, new paint and wheels
+    const lk = JSON.stringify(q.look || {});
+    if (q.cls !== 'police' && (p.car.color !== q.color || p.lk !== lk)) {
+      p.car.color = q.color;
+      p.lk = lk;
+      applyLook(p.car.mats, q.look, q.color, false);
+    }
     p.beacons = !!q.beacons;
     p.siren = !!q.siren;
     p.parked = !!q.parked;
@@ -169,8 +178,11 @@ export function setPuppets(v: any, me: string) {
   }
   for (const [id, p] of Object.entries<any>(v.players || {})) {
     if (id === me || !p.car || p.st !== 'ACTIVE') continue;
-    PUPPET_IN.push({ id: 'p:' + id + ':' + p.car.id, cls: p.car.cls, color: p.car.color, x: p.x, z: p.z, hd: p.car.hd ?? p.ry ?? 0, beacons: p.car.cls === 'police' && !!p.car.siren });
+    PUPPET_IN.push({ id: 'p:' + id + ':' + p.car.id, cls: p.car.cls, color: p.car.color, look: p.car.look, x: p.x, z: p.z, hd: p.car.hd ?? p.ry ?? 0, beacons: p.car.cls === 'police' && !!p.car.siren });
   }
+  // other players' own cars parked in the street (their owner's game has the real, enterable car; the authority
+  // refuses anyone else: "Locked")
+  for (const c of v.parked || []) if (c.own !== me) PUPPET_IN.push({ id: 'o:' + c.id, cls: c.cls, color: c.color, look: c.look, x: c.x, z: c.z, hd: c.hd || 0, parked: true });
   const mine = v.players && v.players[me];
   DRIVE.desc = (mine && mine.desc) || null;
   DRIVE.seenAt = (mine && mine.seenAt) ?? -1e9;

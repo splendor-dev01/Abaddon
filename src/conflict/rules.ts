@@ -60,6 +60,9 @@ export const CFG = {
   bustTime: 3,
   fine: 100, // a Hero who is pulled over pays this (never below 0)
   respray: 120, // a new paint job at a garage: the description no longer fits
+  buyGap: 3, // seconds between two purchases (a double tap buys one car)
+  useGap: 15, // seconds between two cars brought to the street
+  useR: 40, // a car brought to you stops within this many metres
   // V5: the car trade, jobs, events
   tradeR: 25, // how close to the dealer / chop shop / precinct counter
   sellK: 0.5, // a dealer pays this share of the list price (times the condition)
@@ -181,8 +184,9 @@ const onAve = (st: number, ave: number, ds: number, dt: number) => {
   const p = fromGrid(ST_S[st - 30] + ds, AVE_T[ave] + dt);
   return { x: p.x, z: p.z, hd: Math.atan2(fromGrid(1, 0).x - fromGrid(0, 0).x, fromGrid(1, 0).z - fromGrid(0, 0).z) };
 };
-export const DEALER = { name: 'Westside Motor Mart', where: '11th Ave & W 54th St', ...X(54, 1), lot: onAve(54, 1, 24, 9) };
-export const CHOP = { name: 'Pier 76 Salvage', where: '12th Ave & W 38th St', ...X(38, 0) };
+export const DEALER = { name: 'Westside Motor Mart', where: '11th Ave & W 54th St', ...X(54, 1), lot: onAve(54, 1, 10, -6.8) };
+// 12th Avenue at W 38th St runs between the convention centre and the piers: the yard is a block in, on 11th Avenue
+export const CHOP = { name: 'Pier 76 Salvage', where: '11th Ave & W 38th St', ...X(38, 1) };
 export const IMPOUND = { name: 'Midtown North impound', where: '8th Ave & W 54th St', ...X(54, 4), lot: onAve(54, 4, 24, 9) };
 /** List prices (credits). Police cars are not for sale. */
 export const PRICES: Record<string, number> = { compact: 900, van: 1100, sedan: 1200, taxi: 1300, suv: 1600, muscle: 2600, sports: 3800 };
@@ -273,7 +277,7 @@ export function guardSees(i: number, t: number, x: number, z: number, du = 0, ds
 }
 
 /* ---------------------------------------------------------------- state */
-export type Stats = { captures: number; arrested: number; escapes: number; won: number; lost: number; bribes: number; incidents: number; rep?: number; jobs?: number; races?: number };
+export type Stats = { captures: number; arrested: number; escapes: number; won: number; lost: number; bribes: number; incidents: number; rep?: number; jobs?: number; races?: number; activeCar?: string };
 export type Player = {
   id: string;
   name: string;
@@ -336,6 +340,9 @@ export type Player = {
   bustT?: number;
   hd?: number;
   pullT?: number;
+  /** Showroom: when they last bought a car and last had one brought (repeat guards). */
+  buyAt?: number;
+  useAt?: number;
   atk?: number; // the client's latest attack (count * 8 + kind), so other players see the swing; no game effect
   lastSelfHurt?: number;
   /** Weapons and armour (src/conflict/arms.ts); added on first use, so older saves load. */
@@ -444,7 +451,7 @@ export type WorldState = {
   convoyNext?: number;
 };
 /** A police car on the road (V4): patrolling its loop, or after a suspect (searching their last known position). */
-export type Unit = { id: string; x: number; z: number; hd?: number; st: 'patrol' | 'pursuit' | 'escort'; tgt: string; wp: number; lkx: number; lkz: number; seen: number };
+export type Unit = { id: string; x: number; z: number; hd?: number; st: 'patrol' | 'pursuit' | 'escort'; tgt: string; wp: number; lkx: number; lkz: number; seen: number; /** the sighting a search sweeps around */ skx?: number; skz?: number };
 /** What witnesses gave the police: the car (class, paint, plate) and where it was last seen, heading which way. */
 export type Desc = { cls: string; color: number; plate: string; x: number; z: number; hd: number; t: number; foot?: boolean; where?: string; dir?: string };
 /** A vehicle the authority knows about. Condition 100 = new, 0 = wrecked (it will not drive). */
@@ -470,15 +477,31 @@ export type VCar = {
   ins?: boolean;
   mods?: Mods;
   job?: string;
+  /** Showroom: paint finish, rims, calipers, tint. Heading it was left at (radians, game yaw). */
+  look?: Look;
+  hd?: number;
 };
 export type Mods = { eng?: number; tyre?: number; arm?: number };
+/** How a car looks beyond its colour (showroom): paint finish, rim finish, brake calipers, window tint. Indexes into
+ * the lists below; every one is a real change to the model's own materials (src/vehicles/look.ts). */
+export type Look = { fin?: number; rim?: number; cal?: number; tint?: number };
+export const FINISHES = ['Gloss', 'Metallic', 'Matte', 'Pearl'];
+export const RIMS = ['Silver', 'Gunmetal', 'Satin black', 'Bronze'];
+export const CALIPERS = ['Grey', 'Red', 'Yellow', 'Blue'];
+export const TINTS = ['Clear', 'Light tint', 'Dark tint'];
+/** Only valid indexes survive (anything else is the default). */
+export function cleanLook(l: any): Look {
+  const ix = (v: any, n: number) => (Number.isInteger(v) && v >= 0 && v < n ? v : 0);
+  return { fin: ix(l?.fin, FINISHES.length), rim: ix(l?.rim, RIMS.length), cal: ix(l?.cal, CALIPERS.length), tint: ix(l?.tint, TINTS.length) };
+}
+const sameLook = (a: Look | undefined, b: Look) => JSON.stringify(cleanLook(a)) === JSON.stringify(b);
 /** A car a player owns (kept with their account's progress, so it follows them to another city). */
-export type Owned = { id: string; cls: string; color: number; plate: string; ins: boolean; mods: Mods };
+export type Owned = { id: string; cls: string; color: number; plate: string; ins: boolean; mods: Mods; look?: Look; km?: number; got?: number };
 export type Job = { k: 'taxi' | 'delivery' | 'recovery'; st: 'pickup' | 'go'; px: number; pz: number; dx: number; dz: number; from: string; to: string; dist: number; t0: number; until: number; car?: string; cond0?: number };
 export type Convoy = { id: string; x: number; z: number; hd: number; i: number; hp: number; st: 'moving' | 'stopped' | 'cracked' | 'arrived'; crack: number; t: number; idle: number; ends: number };
 export type Run = { id: string; i: number; t0: number; score: number; heat: string };
 export type Cmd =
-  | { t: 'buy' | 'sell' | 'chop' | 'insure' | 'mod' | 'fetch' | 'release' | 'job' | 'race' | 'quit'; cls?: string; color?: number; k?: string; id?: string; n?: number }
+  | { t: 'buy' | 'sell' | 'chop' | 'insure' | 'mod' | 'fetch' | 'release' | 'job' | 'race' | 'quit' | 'use' | 'paint'; cls?: string; color?: number; k?: string; id?: string; look?: Look; n?: number }
   | { t: 'join'; name: string; side: Side; bot?: boolean; gd?: number; n?: number }
   | { t: 'pos'; x: number; z: number; ry?: number; a?: number; n?: number }
   | { t: 'veh'; on: boolean; kind?: string; vid?: string; slot?: { x: number; z: number; k: string }; jack?: { x: number; z: number; k: string; c?: number }; color?: number; n?: number }
@@ -596,7 +619,11 @@ export class Authority {
       case 'repair':
         return this.repair(p);
       case 'buy':
-        return this.buy(p, c.cls, c.color);
+        return this.buy(p, c.cls, c.color, c.look);
+      case 'use':
+        return this.useCar(p, c.id);
+      case 'paint':
+        return this.paint(p, c.id, c.color, c.look);
       case 'sell':
         return this.sell(p);
       case 'chop':
@@ -808,8 +835,14 @@ export class Authority {
     if (p.veh) {
       const c = this.carOf(p);
       if (c) {
+        // distance driven in a car of your own (the garage shows it)
+        if (c.owner === p.id) {
+          const o = this.ownedEntry(p, c);
+          if (o) o.km = Math.round(((o.km || 0) + dist(x, z, c.x, c.z) / 1000) * 1000) / 1000;
+        }
         c.x = x;
         c.z = z;
+        if (dist(x, z, p.x, p.z) > 0.3) c.hd = p.hd;
       }
     }
     p.pt = s.now;
@@ -974,8 +1007,8 @@ export class Authority {
         const u: Unit = pat && i === 0 ? pat : { id: this.id('unit'), x: PRECINCT.x, z: PRECINCT.z, st: 'pursuit', tgt: p.id, wp: 0, lkx: 0, lkz: 0, seen: 0 };
         u.st = 'pursuit';
         u.tgt = p.id;
-        u.lkx = p.desc ? p.desc.x : p.x;
-        u.lkz = p.desc ? p.desc.z : p.z;
+        u.lkx = u.skx = p.desc ? p.desc.x : p.x;
+        u.lkz = u.skz = p.desc ? p.desc.z : p.z;
         units[u.id] = u;
       }
       for (const u of mine.slice(want)) delete units[u.id];
@@ -1006,8 +1039,8 @@ export class Authority {
       }
       const sees = this.recognise(u, p);
       if (sees) {
-        u.lkx = p.x;
-        u.lkz = p.z;
+        u.lkx = u.skx = p.x;
+        u.lkz = u.skz = p.z;
         u.seen = s.now;
         p.seenAt = s.now;
         p.heatAt = s.now; // seen: the heat does not cool
@@ -1015,7 +1048,18 @@ export class Authority {
       }
       // in sight: close in at the suspect's own pace; otherwise search where they were last seen
       const chase = s.now - u.seen < 2;
-      move(u, chase ? p.x : u.lkx, chase ? p.z : u.lkz, chase ? Math.max(CFG.unitSpeed, this.kit(p).spd + 3) : CFG.unitSpeed);
+      const there = move(u, chase ? p.x : u.lkx, chase ? p.z : u.lkz, chase ? Math.max(CFG.unitSpeed, this.kit(p).spd + 3) : CFG.unitSpeed);
+      // reached the last sighting and nobody there: sweep the nearby streets (a point on a road within ~90 m of it)
+      if (there && !chase) {
+        // (always round the same sighting, so the search does not wander off; the authority's own random numbers)
+        if (u.skx === undefined) ((u.skx = u.lkx), (u.skz = u.lkz));
+        const a = this.rng() * Math.PI * 2,
+          r = 40 + this.rng() * 50,
+          o = p.desc || { x: u.skx!, z: u.skz! },
+          q = snapRoad(o.x + Math.sin(a) * r, o.z + Math.cos(a) * r);
+        u.lkx = q.x;
+        u.lkz = q.z;
+      }
     }
     // busted: stopped (or on foot, slow) next to a unit that sees them
     for (const p of wanted) {
@@ -1078,13 +1122,13 @@ export class Authority {
   }
   syncOwned(p: Player, c: VCar) {
     const o = this.ownedEntry(p, c);
-    if (o) Object.assign(o, { cls: c.cls, color: c.color ?? 0, plate: c.plate || '', ins: !!c.ins, mods: { ...(c.mods || {}) } });
+    if (o) Object.assign(o, { cls: c.cls, color: c.color ?? 0, plate: c.plate || '', ins: !!c.ins, mods: { ...(c.mods || {}) }, look: cleanLook(c.look) });
   }
   stopped(p: Player) {
     return this.kit(p).spd < 2.5;
   }
   /** Buy a new car at the dealer. Credits only; the car is the buyer's, on the dealer's lot. */
-  buy(p: Player, cls?: string, color?: number): Result {
+  buy(p: Player, cls?: string, color?: number, look?: Look): Result {
     const s = this.s;
     if (p.st !== 'ACTIVE') return { ok: false, why: 'You are not able to do that now.' };
     if (dist(p.x, p.z, DEALER.x, DEALER.z) > CFG.tradeR + 10) return { ok: false, why: `Buy cars at ${DEALER.name}, ${DEALER.where}.` };
@@ -1093,16 +1137,21 @@ export class Authority {
     if ((p.stats.rep || 0) < (REP_NEED[cls] || 0)) return { ok: false, why: `The dealer wants a driving reputation of ${REP_NEED[cls]} for that one. Yours is ${p.stats.rep || 0}.` };
     if ((p.garage || []).length >= CFG.ownedMax) return { ok: false, why: `You own ${CFG.ownedMax} cars already. Sell one first.` };
     if (p.cash < price) return { ok: false, why: `It is ${price} credits. You have ${p.cash}.` };
+    // a second tap (or a resent command) while the first sale goes through buys nothing
+    if (s.now - (p.buyAt || -1e9) < CFG.buyGap) return { ok: false, why: 'One moment: the paperwork for your last car is still going through.' };
+    p.buyAt = s.now;
     p.cash -= price;
     const cars = (s.cars = s.cars || {});
     const col = Number.isInteger(color) && color! >= 0 && color! <= 0xffffff ? color! : 0x2a3a5c;
     // owned cars keep their id from city to city: made unique, not from this city's counter
-    const c: VCar = { id: 'own' + Math.floor(this.rng() * 1e9).toString(36) + Math.floor(s.now * 1000).toString(36), cls, x: DEALER.lot.x, z: DEALER.lot.z, cond: 100, driver: '', at: s.now, plate: this.plate(), color: col, owner: p.id, mods: {} };
+    const lk = cleanLook(look);
+    const c: VCar = { id: 'own' + Math.floor(this.rng() * 1e9).toString(36) + Math.floor(s.now * 1000).toString(36), cls, x: DEALER.lot.x, z: DEALER.lot.z, cond: 100, driver: '', at: s.now, plate: this.plate(), color: col, owner: p.id, mods: {}, look: lk };
     cars[c.id] = c;
     this.carLog(c, 'sold new', p.name);
-    (p.garage = p.garage || []).push({ id: c.id, cls, color: col, plate: c.plate!, ins: false, mods: {} });
+    (p.garage = p.garage || []).push({ id: c.id, cls, color: col, plate: c.plate!, ins: false, mods: {}, look: lk, km: 0, got: Math.round(s.now) });
+    p.stats.activeCar = c.id; // the new car is the one in use
     this.ev('trade', `${DEALER.name}: your new ${cls} is on the lot, plate ${c.plate}.`, { to: p.id });
-    return { ok: true, a: { vid: c.id, cls, color: col, plate: c.plate, x: c.x, z: c.z, hd: DEALER.lot.hd, cash: p.cash, price } };
+    return { ok: true, a: { vid: c.id, cls, color: col, look: lk, plate: c.plate, x: c.x, z: c.z, hd: DEALER.lot.hd, cash: p.cash, price } };
   }
   /** Sell the car you are sitting in, if it is yours, to the dealer. */
   sell(p: Player): Result {
@@ -1165,6 +1214,116 @@ export class Authority {
     this.carLog(c, 'upgraded ' + k);
     this.syncOwned(p, c);
     return { ok: true, a: { mods: { ...m }, price, cash: p.cash } };
+  }
+  /** A clear place for a car on the street next to (x, z): the road's parking lane or edge, outside every building,
+   * clear of other cars, police units and the convoy, within useR of the player. Null if there is none. */
+  spawnSpot(x: number, z: number, skip = '') {
+    const s = this.s;
+    const r = snapRoad(x, z);
+    const g0 = toGrid(r.x, r.z);
+    // the road's direction there (along the avenue or the street) and its side
+    const up = fromGrid(g0.s + (r.ave ? 1 : 0), g0.t + (r.ave ? 0 : 1));
+    const hd = Math.atan2(up.x - r.x, up.z - r.z);
+    const fx = Math.sin(hd),
+      fz = Math.cos(hd),
+      sx = Math.cos(hd),
+      sz = -Math.sin(hd);
+    // start level with the player
+    const along0 = (x - r.x) * fx + (z - r.z) * fz;
+    const others: { x: number; z: number }[] = [
+      ...Object.values(s.cars || {}).filter((c) => c.id !== skip && !c.impound),
+      ...Object.values(s.units || {}),
+      ...Object.values(s.blocks || {}),
+      ...(s.convoy ? [s.convoy] : []),
+    ];
+    for (const da of [0, 7, -7, 14, -14, 21, -21])
+      for (const side of [5.5, -5.5, 3.2, -3.2]) {
+        const a = along0 + da;
+        const px = r.x + fx * a + sx * side,
+          pz = r.z + fz * a + sz * side;
+        if (dist(px, pz, x, z) > CFG.useR) continue;
+        if (others.some((o) => dist(o.x, o.z, px, pz) < 6.5)) continue;
+        const w = this.walls;
+        if (w) {
+          let clear = w.inDistrict(px, pz, 70);
+          // the car's footprint (4.8 x 2 m) and a person's step to its door
+          for (const [u, v] of [[0, 0], [2.6, 0], [-2.6, 0], [0, 1.6], [0, -1.6], [0, side > 0 ? -2.6 : 2.6]])
+            if (clear && w.depth(px + fx * u + sx * v, pz + fz * u + sz * v) > 0.05) clear = false;
+          if (!clear) continue;
+        }
+        return { x: px, z: pz, hd };
+      }
+    return null;
+  }
+  /** Showroom "use this car": one of your cars becomes the car in use, brought to the street beside you. The car you
+   * were using before goes back to your garage (it leaves the street), so there is never more than one of yours out
+   * at a time. The authority picks the place; the client is never trusted with it. */
+  useCar(p: Player, id?: string): Result {
+    const s = this.s;
+    const o = (p.garage || []).find((q) => q.id === id);
+    if (!o) return { ok: false, why: 'That is not one of your cars.' };
+    if (p.st !== 'ACTIVE') return { ok: false, why: 'You are not able to do that now.' };
+    if (p.veh) return { ok: false, why: 'Get out of this car first.' };
+    if ((p.heat || 0) > 0) return { ok: false, why: 'Not while the police are looking for you.' };
+    const cars = (s.cars = s.cars || {});
+    let c = cars[o.id];
+    if (c && c.impound) return { ok: false, why: `It is impounded. Get it back at ${IMPOUND.where}.` };
+    if (c && c.driver && c.driver !== p.id) return { ok: false, why: 'Someone is driving it.' };
+    // already right here: nothing to bring
+    if (c && dist(c.x, c.z, p.x, p.z) < CFG.useR) {
+      p.stats.activeCar = o.id;
+      return { ok: true, a: { vid: c.id, cls: c.cls, color: c.color, look: cleanLook(c.look), plate: c.plate, x: c.x, z: c.z, hd: c.hd ?? 0, cond: Math.round(c.cond), cash: p.cash, gone: [], here: true } };
+    }
+    if (s.now - (p.useAt || -1e9) < CFG.useGap) return { ok: false, why: `Your last car is still on its way (${Math.ceil(CFG.useGap - (s.now - (p.useAt || 0)))} s).` };
+    if (p.cash < CFG.fetchFee) return { ok: false, why: `Delivery is ${CFG.fetchFee} credits. You have ${p.cash}.` };
+    const at = this.spawnSpot(p.x, p.z, o.id);
+    if (!at) return { ok: false, why: 'There is no clear space on the street here. Walk to the kerb of a road and try again.' };
+    p.cash -= CFG.fetchFee;
+    p.useAt = s.now;
+    // the car in use before this one goes back to the garage (off the street), unless someone is in it
+    const gone: string[] = [];
+    for (const q of p.garage || []) {
+      const old = cars[q.id];
+      if (q.id === o.id || !old || old.driver || old.impound) continue;
+      delete cars[q.id];
+      gone.push(q.id);
+    }
+    if (!c) c = cars[o.id] = { id: o.id, cls: o.cls, x: 0, z: 0, cond: 100, driver: '', at: s.now, plate: o.plate, color: o.color, owner: p.id, ins: o.ins, mods: { ...o.mods }, look: cleanLook(o.look) };
+    c.x = at.x;
+    c.z = at.z;
+    c.hd = at.hd;
+    c.at = s.now;
+    p.stats.activeCar = o.id;
+    this.carLog(c, 'brought to ' + roadName(at.x, at.z), p.name);
+    return { ok: true, a: { vid: c.id, cls: c.cls, color: c.color, look: cleanLook(c.look), plate: c.plate, x: c.x, z: c.z, hd: at.hd, cond: Math.round(c.cond), cash: p.cash, gone, fee: CFG.fetchFee } };
+  }
+  /** Showroom paint shop: a new colour and look (finish, rims, calipers, tint) for a car you own, at a garage or the
+   * dealer, for the respray price. A new colour also takes it off the police's description, like a respray. */
+  paint(p: Player, id?: string, color?: number, look?: Look): Result {
+    const o = (p.garage || []).find((q) => q.id === id);
+    if (!o) return { ok: false, why: 'That is not one of your cars.' };
+    const at = dist(p.x, p.z, DEALER.x, DEALER.z) < CFG.tradeR + 10 || GARAGES.some((g) => dist(g.x, g.z, p.x, p.z) < CFG.repairRange + 10);
+    if (!at) return { ok: false, why: 'Paint and wheels are done at a garage or at the dealer.' };
+    const col = Number.isInteger(color) && color! >= 0 && color! <= 0xffffff ? color! : o.color;
+    const lk = cleanLook(look);
+    if (col === o.color && sameLook(o.look, lk)) return { ok: false, why: 'That is how it looks already.' };
+    const c = this.s.cars?.[o.id];
+    if (c && c.driver && c.driver !== p.id) return { ok: false, why: 'Someone is driving it.' };
+    if (this.policeNear(p.x, p.z, CFG.seeR)) return { ok: false, why: 'Not with the police watching.' };
+    if (p.cash < CFG.respray) return { ok: false, why: `That is ${CFG.respray} credits. You have ${p.cash}.` };
+    p.cash -= CFG.respray;
+    o.color = col;
+    o.look = lk;
+    if (c) {
+      if (c.color !== col) {
+        c.flagged = false;
+        if (p.desc && !p.desc.foot && p.desc.plate === c.plate) p.desc.color = -2;
+      }
+      c.color = col;
+      c.look = lk;
+      this.carLog(c, 'repainted');
+    }
+    return { ok: true, a: { vid: o.id, color: col, look: lk, cash: p.cash, price: CFG.respray } };
   }
   /** Have one of your cars brought to the dealer or a garage you are at (it is created again in a new city). */
   fetchCar(p: Player, id?: string): Result {
@@ -2567,9 +2726,10 @@ export class Authority {
               desc: p.desc,
               seenAt: p.seenAt || 0,
               // V5: own cars (and where each is: in this city, impounded, or not brought here yet), the job, the event
+              activeCar: p.stats.activeCar || '',
               garage: (p.garage || []).map((o) => {
                 const c = s.cars?.[o.id];
-                return { ...o, here: !!c, impound: !!c?.impound, x: c ? Math.round(c.x) : 0, z: c ? Math.round(c.z) : 0, cond: c ? Math.round(c.cond) : 100 };
+                return { ...o, here: !!c, impound: !!c?.impound, x: c ? Math.round(c.x * 10) / 10 : 0, z: c ? Math.round(c.z * 10) / 10 : 0, hd: c ? Math.round((c.hd || 0) * 100) / 100 : 0, cond: c ? Math.round(c.cond) : 100, driven: !!c?.driver };
               }),
               job: p.job,
               jobCar: p.job?.car && s.cars?.[p.job.car] ? (({ id, cls, color, x, z }) => ({ id, cls, color, x, z }))(s.cars[p.job.car]) : undefined,
@@ -2584,10 +2744,14 @@ export class Authority {
     return {
       now: s.now, seq: s.seq, city: s.city, incidents: s.incidents, officers: s.officers, prison: s.prison, siteCool: s.siteCool, players, events: s.events, items: s.items || {}, taken,
       units: s.units || {}, blocks: s.blocks || {}, board: s.board || {}, convoy: s.convoy || null,
+      // players' own cars parked in the street (everyone sees them; only the owner can open them)
+      parked: Object.values(s.cars || {})
+        .filter((c) => c.owner && !c.driver && !c.impound && s.players[c.owner])
+        .map((c) => ({ id: c.id, cls: c.cls, color: c.color ?? -1, look: cleanLook(c.look), x: Math.round(c.x * 10) / 10, z: Math.round(c.z * 10) / 10, hd: Math.round((c.hd || 0) * 100) / 100, own: c.owner })),
     };
   }
   carView(c: VCar) {
-    return { id: c.id, cls: c.cls, color: c.color ?? -1, plate: c.plate || '', cond: Math.round(c.cond), stolen: !!c.stolen, alarm: (c.alarmUntil || 0) > this.s.now, own: c.owner || '', ins: !!c.ins, mods: c.mods || {} };
+    return { id: c.id, cls: c.cls, color: c.color ?? -1, plate: c.plate || '', cond: Math.round(c.cond), stolen: !!c.stolen, alarm: (c.alarmUntil || 0) > this.s.now, own: c.owner || '', ins: !!c.ins, mods: c.mods || {}, look: cleanLook(c.look) };
   }
   /** Saved state: everything, players' command counters reset (a reconnecting client starts counting again). */
   save(): WorldState {
@@ -2613,6 +2777,9 @@ export function cleanGarage(list: any[]): Owned[] {
       plate: typeof o.plate === 'string' ? o.plate.slice(0, 12) : '',
       ins: !!o.ins,
       mods: { eng: lv('eng'), tyre: lv('tyre'), arm: lv('arm') },
+      look: cleanLook(o.look),
+      km: Math.max(0, Math.min(1e6, Number(o.km) || 0)),
+      got: Number.isFinite(o.got) ? Math.floor(o.got) : 0,
     });
     if (out.length >= CFG.ownedMax) break;
   }

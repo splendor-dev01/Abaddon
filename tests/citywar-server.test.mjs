@@ -273,6 +273,9 @@ class Client {
           [fx, fz] = [wx, wz];
         }
         if (r.ok || r.why !== 'blocked' || !r.a) return r;
+        // a storefront's own point can sit on the building's edge: stopped by the wall within a step or so of it is
+        // there (the server checks the distance itself when the player acts)
+        if (Math.hypot(r.a.x - x, r.a.z - z) < 3) return { ok: true };
         [fx, fz] = [r.a.x, r.a.z];
       }
       return r;

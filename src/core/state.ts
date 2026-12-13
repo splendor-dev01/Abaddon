@@ -22,6 +22,8 @@ export const S = {
   cw: false,
   skin: defaultSkin('h'),
   camOverride: null as null | { p: any; t: any },
+  /** the vehicle showroom is open (src/showroom): it takes the keys, the pointer and the screen */
+  showroom: false,
 };
 export let player = null;
 export function shake(a) {

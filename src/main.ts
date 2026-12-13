@@ -85,6 +85,7 @@ import { DRIVE, DRIVE_DEBUG, driving, updDriving } from './vehicles/drive';
 import { VFX_DEBUG } from './vehicles/fx';
 import { PUPPET_DEBUG, updPuppets } from './vehicles/puppets';
 import { TRADE, updTrade } from './vehicles/trade';
+import { renderShowroom, updShowroom } from './showroom/showroom';
 import { updControls } from './ui/controls';
 import { updVehHud } from './vehicles/hud';
 import { GOV, SHADOW, govern, shadowFrame } from './core/governor';
@@ -283,6 +284,7 @@ function frame(now) {
 }
 function render() {
   if (S.view === 'globe') renderer.render(gScene, gCam);
+  else if (S.showroom) renderShowroom();
   else {
     // draw only what somebody can see (core/cull.ts): after the camera has moved, right before rendering
     if (isTouch) {
@@ -332,6 +334,7 @@ function update(dt) {
   updDriving(sdt);
   updPuppets(sdt);
   updTrade(sdt);
+  updShowroom(dt);
   updCityWar(sdt);
   updTraffic(sdt);
   updPeds(sdt, S.time);

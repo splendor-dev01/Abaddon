@@ -1,7 +1,7 @@
 // Scenario tests for the City War rules (src/conflict/rules.ts). Run: node --experimental-strip-types tests/citywar-rules.test.ts
 import { Authority, CFG, CONVOY_ROUTE, CHOP, DEALER, EVENTS, EXTRACTS, GARAGES, IMPOUND, MODS, PATROL, PRECINCT, PRICES, PRISON, SITES, cleanGarage, guardSees } from '../src/conflict/rules.ts';
 import { BREAKIN, classForSlot, slotKey, tierForSlot } from '../src/vehicles/specs.ts';
-import { AVE_T, ST_S, fromGrid, nextWaypoint, roadName, toGrid } from '../src/vehicles/grid.ts';
+import { AVE_T, ST_S, fromGrid, nextWaypoint, roadName, snapRoad, toGrid } from '../src/vehicles/grid.ts';
 
 let failed = 0,
   passed = 0;
@@ -883,6 +883,52 @@ section('vehicles V4: police on the road, descriptions, busts, roadblocks, hidin
 }
 
 
+section('vehicles V4: a unit that loses the suspect sweeps the streets around the last sighting');
+{
+  const A = mk(77);
+  A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  const v = A.s.players.v;
+  v.x = 3000; v.z = 3000; v.pt = A.s.now;
+  run(A, 1);
+  v.heat = 1; v.heatAt = A.s.now;
+  run(A, 0.5);
+  const u = Object.values(A.s.units!).find((q) => q.st === 'pursuit' && q.tgt === 'v')!;
+  // put the unit at the last sighting with the suspect out of sight, well away
+  const lk = snapRoad(-1200, 1800);
+  u.x = u.lkx = lk.x; u.z = u.lkz = lk.z; u.skx = undefined; u.skz = undefined; u.seen = -1e9;
+  v.desc = undefined;
+  const seen: string[] = [];
+  for (let i = 0; i < 300; i++) {
+    A.tick(A.s.now + 0.1);
+    v.heatAt = A.s.now;
+    if (i % 30 === 0) seen.push(Math.round(u.x) + ',' + Math.round(u.z));
+  }
+  const moved = Math.hypot(u.x - lk.x, u.z - lk.z);
+  ok(new Set(seen).size > 3 && moved < 200, `the unit searches nearby streets instead of parking (${new Set(seen).size} places in 30 s, ${Math.round(moved)} m from the sighting)`);
+  const g = toGrid(u.x, u.z);
+  ok(AVE_T.some((t) => Math.abs(t - g.t) < 8) || ST_S.some((q) => Math.abs(q - g.s) < 8), `and stays on the road (${roadName(u.x, u.z)})`);
+}
+
+section('vehicles V5: every place to drive to stands clear of the buildings');
+{
+  const { makeWalls } = await import('../src/conflict/walls.ts');
+  const fs = await import('node:fs');
+  const W = makeWalls(JSON.parse(fs.readFileSync(new URL('../public/data/nyc-midtown.json', import.meta.url), 'utf8')));
+  const pts: [string, { x: number; z: number; hd?: number }][] = [['dealer', DEALER], ['dealer lot', DEALER.lot], ['chop shop', CHOP], ['impound', IMPOUND], ['impound lot', IMPOUND.lot]];
+  for (const e of EVENTS) e.pts.forEach((q, i) => pts.push([`${e.id} point ${i}`, q]));
+  CONVOY_ROUTE.forEach((q, i) => pts.push([`convoy route ${i}`, q]));
+  const bad: string[] = [];
+  for (const [n, q] of pts) {
+    // a car's footprint around the point (and a person's step to its door): all of it outside every building
+    for (const [da, db] of [[0, 0], [2.5, 0], [-2.5, 0], [0, 2.2], [0, -2.2]]) {
+      const hd = q.hd ?? 0;
+      const x = q.x + Math.sin(hd) * da + Math.cos(hd) * db, z = q.z + Math.cos(hd) * da - Math.sin(hd) * db;
+      if (W.depth(x, z) > 0.1 || !W.inDistrict(x, z, 70)) { bad.push(n); break; }
+    }
+  }
+  ok(bad.length === 0, `dealer, lots, chop shop, impound, event checkpoints and the convoy route are all on open ground${bad.length ? ': not ' + bad.join(', ') : ''}`);
+}
+
 section('vehicles V5: the car trade, jobs, events, reputation (all decided by the authority)');
 {
   const A = mk(51);
@@ -1156,6 +1202,68 @@ section('vehicles V6: Heroes pulling cars over, getaways by car, the armoured co
   const w = nextWaypoint(PATROL[0].x, PATROL[0].z, -1712.2, 2695.7);
   ok(Math.abs(toGrid(w.x, w.z).s - toGrid(PATROL[0].x, PATROL[0].z).s) < 1, 'routes go along the street first, then the avenue (an L through intersections)');
   ok(roadName(-1624, 2012.5) === '11th Ave & W 46th St' && roadName(-1082.5, 2680.8) === '8th Ave & W 42nd St', 'road names for descriptions match the map');
+}
+
+section('showroom: buying with paint and wheels, using a car, the paint shop (all decided by the authority)');
+{
+  const { makeWalls } = await import('../src/conflict/walls.ts');
+  const fs = await import('node:fs');
+  const A = mk(77);
+  A.walls = makeWalls(JSON.parse(fs.readFileSync(new URL('../public/data/nyc-midtown.json', import.meta.url), 'utf8')));
+  A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  A.cmd('w', { t: 'join', name: 'Wes', side: 'v' });
+  const v = A.s.players.v, w = A.s.players.w;
+  const tp = (p: any, x: number, z: number) => { p.x = x; p.z = z; p.pt = A.s.now; };
+  tp(v, DEALER.x, DEALER.z);
+  v.cash = 20000;
+  const b = A.cmd('v', { t: 'buy', cls: 'sedan', color: 0x1d2a4a, look: { fin: 3, rim: 2, cal: 1, tint: 9, junk: 1 } as any });
+  ok(b.ok && b.a.look.fin === 3 && b.a.look.rim === 2 && b.a.look.cal === 1 && b.a.look.tint === 0 && !('junk' in b.a.look), 'bought with a pearl finish, black rims, red calipers; an out-of-range tint falls back to clear, unknown fields are dropped');
+  ok(v.garage![0].look!.fin === 3 && v.stats.activeCar === b.a.vid && v.garage![0].km === 0, 'the garage keeps the look; the new car is the one in use');
+  const cash1 = v.cash;
+  const b2 = A.cmd('v', { t: 'buy', cls: 'sedan' });
+  ok(!b2.ok && v.cash === cash1 && v.garage!.length === 1, 'a second buy straight after (a double tap) is refused and costs nothing');
+  A.tick(A.s.now + CFG.buyGap + 0.1);
+  const b3 = A.cmd('v', { t: 'buy', cls: 'compact' });
+  ok(b3.ok && v.garage!.length === 2, 'a few seconds later a second car can be bought');
+  ok(cleanGarage(JSON.parse(JSON.stringify(v.garage)))[0].look!.fin === 3, 'the look survives the saved garage (cleanGarage)');
+  // use: a car that is not yours, a car while wanted, then the sedan brought to the street beside you
+  const far = { x: -1082.5 + 3, z: 2680.8 + 9 };
+  tp(v, far.x, far.z);
+  ok(!A.cmd('w', { t: 'use', id: b.a.vid }).ok, "someone else's car cannot be used");
+  v.heat = 1;
+  ok(!A.cmd('v', { t: 'use', id: b.a.vid }).ok, 'not while the police are looking for you');
+  v.heat = 0;
+  const c0 = v.cash;
+  const u = A.cmd('v', { t: 'use', id: b.a.vid });
+  ok(u.ok && c0 - v.cash === CFG.fetchFee && Math.hypot(u.a.x - v.x, u.a.z - v.z) <= CFG.useR, `use: brought ${Math.round(Math.hypot(u.a.x - v.x, u.a.z - v.z))} m from you for ${CFG.fetchFee} credits`);
+  ok(u.a.gone.includes(b3.a.vid) && !A.s.cars![b3.a.vid], 'the car in use before goes back to the garage: one of yours in the street at a time');
+  let inside = 0;
+  for (const [da, db] of [[0, 0], [2.4, 0], [-2.4, 0], [0, 1], [0, -1]]) {
+    const hd = u.a.hd;
+    if (A.walls!.depth(u.a.x + Math.sin(hd) * da + Math.cos(hd) * db, u.a.z + Math.cos(hd) * da - Math.sin(hd) * db) > 0.05) inside++;
+  }
+  ok(inside === 0, 'the place it is brought to is clear of buildings');
+  const others = Object.values(A.s.cars!).filter((c) => c.id !== b.a.vid);
+  ok(others.every((c) => Math.hypot(c.x - u.a.x, c.z - u.a.z) >= 6.5), 'and of other cars');
+  const c1 = v.cash;
+  const u2 = A.cmd('v', { t: 'use', id: b.a.vid });
+  ok(u2.ok && u2.a.here && v.cash === c1, 'using the car already beside you costs nothing');
+  ok(!A.cmd('v', { t: 'use', id: b3.a.vid }).ok, 'another delivery straight after is refused (one every few seconds)');
+  // paint: only at a garage or the dealer, credits, and the description stops fitting
+  ok(!A.cmd('v', { t: 'paint', id: b.a.vid, color: 0x9a1218, look: { fin: 2 } }).ok, 'paint is done at a garage or the dealer, not in the street');
+  const G = GARAGES[0];
+  tp(v, G.x, G.z);
+  ok(!A.cmd('v', { t: 'paint', id: b.a.vid, color: 0x1d2a4a, look: { fin: 3, rim: 2, cal: 1 } }).ok, 'the same look again is refused (nothing to pay for)');
+  v.desc = { plate: A.s.cars![b.a.vid].plate, color: 0x1d2a4a, cls: 'sedan' } as any;
+  const c2 = v.cash;
+  const pt = A.cmd('v', { t: 'paint', id: b.a.vid, color: 0x9a1218, look: { fin: 2, rim: 3, cal: 2, tint: 1 } });
+  ok(pt.ok && c2 - v.cash === CFG.respray && A.s.cars![b.a.vid].color === 0x9a1218 && v.garage![0].look!.fin === 2, `painted at a garage for ${CFG.respray} credits, kept on the car and in the garage`);
+  ok(v.desc!.color === -2, 'a new colour: the description the police have no longer fits');
+  v.cash = 10;
+  ok(!A.cmd('v', { t: 'paint', id: b.a.vid, color: 0xe9eaec }).ok && v.cash === 10, 'not enough credits: refused, nothing taken');
+  const vw = A.view('v');
+  ok(vw.players.v.activeCar === b.a.vid && vw.players.v.garage.find((o: any) => o.id === b.a.vid).look.fin === 2, 'the view tells the showroom which car is in use and its look');
+  ok(vw.parked.some((c: any) => c.id === b.a.vid && c.look.fin === 2), 'everyone sees the parked car with its paint and wheels');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

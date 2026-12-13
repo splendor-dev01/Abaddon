@@ -153,5 +153,16 @@ const NONE = { throttle: 0, brake: 0, steer: 0, handbrake: false };
   ok(classForSlot('sedan', 10, 20) === classForSlot('sedan', 10.1, 20.1), 'and the class of a slot is stable');
   ok(classForSlot('bus', 0, 0) === null && classForSlot('suv', 0, 0)!.id === 'suv' && classForSlot('taxi', 0, 0)!.id === 'taxi', 'buses are not drivable; SUVs and taxis are their own class');
 }
+
+{
+  // the showroom's figures are measured in this simulation, never typed in: the stored file must match a fresh run
+  const { measureAll } = await import('../src/vehicles/ratings-measure.ts');
+  const fs = await import('node:fs');
+  const saved = JSON.parse(fs.readFileSync(new URL('../src/vehicles/ratings.json', import.meta.url), 'utf8'));
+  const now = measureAll(CLASSES);
+  const off = Object.keys(CLASSES).filter((k) => JSON.stringify(saved[k]) !== JSON.stringify(now[k]));
+  ok(off.length === 0, `showroom ratings (src/vehicles/ratings.json) match the physics${off.length ? ': stale for ' + off.join(', ') + ' (run npx tsx scripts/vehicles/rate.ts)' : ''}`);
+  ok(now.sports.topKmh > now.sedan.topKmh && now.sports.t100 < now.van.t100 && now.van.topKmh < now.compact.topKmh, 'and they rank the way the specs say (sports fastest, van slowest)');
+}
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

@@ -5,6 +5,8 @@
 // The model is public/assets/vehicles/sedan.glb (tools/vehicles/build_car.py): body, glass, interior, steering wheel,
 // four steering/spinning wheels, lamp materials. One clone per car in the street, its own paint and lamps.
 import * as T from 'three';
+import { applyLook } from './look';
+import type { Look } from '../conflict/rules';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { camera, scene } from '../core/renderer';
@@ -61,6 +63,8 @@ export type Car = {
   broken?: Record<string, boolean>;
   /** Which way a bent steering arm pulls (V2 damage). */
   pull: number;
+  /** Showroom look (finish, rims, calipers, tint), for cars that have one. */
+  look?: Look;
 };
 
 /** Driving state for the rest of the game (controls, HUD, City War, camera). */
@@ -172,7 +176,7 @@ export function loadCarModel(file = 'sedan.glb') {
 }
 const proto = () => protos['sedan.glb'];
 const LAMPS = ['head', 'tail', 'brake', 'reverse', 'ind_L', 'ind_R'];
-export function makeCar(spec: DriveSpec, kind: string, color: number, x: number, z: number, yaw: number): Car {
+export function makeCar(spec: DriveSpec, kind: string, color: number, x: number, z: number, yaw: number, look?: Look): Car {
   const root = new T.Group();
   root.name = 'car:' + kind;
   const m = protos[spec.model]!.clone(true);
@@ -206,6 +210,7 @@ export function makeCar(spec: DriveSpec, kind: string, color: number, x: number,
     o.material = Array.isArray(o.material) ? out : out[0];
     if (mats.glass && o.material === mats.glass) o.renderOrder = 2;
   });
+  if (look) applyLook(mats, look, null, spec.id === 'police');
   root.add(m);
   // move the leaning parts into the chassis group (same transforms: the parent 'sedan' node's turn is kept)
   sedan.add(chassis);
@@ -944,15 +949,16 @@ export function requestRespray() {
 }
 /** A car the authority put somewhere for this player (bought, fetched, released from the impound, a job's car):
  * a real car in the street with the authority's id, so getting in is checked against that record. */
-export async function placeCar(cls: string, x: number, z: number, yaw: number, color: number, vid: string, plate = '') {
+export async function placeCar(cls: string, x: number, z: number, yaw: number, color: number, vid: string, plate = '', look?: Look) {
   const sp = CLASSES[cls];
   if (!sp) return null;
   for (const c of FREE) if (c.vid === vid) return c; // already there
   if (DRIVE.car && DRIVE.car.vid === vid) return DRIVE.car;
   await loadCarModel(sp.model);
-  const c = makeCar(sp, sp.id, color >= 0 ? color : 0x2a3a5c, x, z, yaw);
+  const c = makeCar(sp, sp.id, color >= 0 ? color : 0x2a3a5c, x, z, yaw, look);
   c.vid = vid;
   c.plate = plate;
+  c.look = look;
   FREE.push(c);
   return c;
 }
@@ -1032,6 +1038,8 @@ function dent(c: Car, imp: Impact) {
     if (!o.userData.orig) {
       o.geometry = g.clone();
       o.userData.orig = (g.attributes.position.array as Float32Array).slice();
+      const n0 = g.attributes.normal as T.BufferAttribute | undefined;
+      if (n0 && n0.array instanceof Float32Array) o.userData.origN = n0.array.slice();
       if ((o.geometry.attributes.position as any).isInterleavedBufferAttribute) return;
     }
     const pos = o.geometry.attributes.position as T.BufferAttribute;
@@ -1061,7 +1069,7 @@ function dent(c: Car, imp: Impact) {
     }
     if (moved) {
       pos.needsUpdate = true;
-      o.geometry.computeVertexNormals();
+      relight(o);
     }
   });
   // a lamp on the side that was hit goes out
@@ -1074,13 +1082,35 @@ function dent(c: Car, imp: Impact) {
     c.broken[lamp] = true;
   }
 }
+/** New normals for a dented panel. A glTF primitive can share its vertex buffer with others, so vertices this one
+ * does not use come out of computeVertexNormals as zero: those keep the model's own normal (a zero normal shades as
+ * NaN, and the bloom spreads it over the whole frame). */
+function relight(o: any) {
+  const g = o.geometry as T.BufferGeometry;
+  g.computeVertexNormals();
+  const n = g.attributes.normal as T.BufferAttribute,
+    n0: Float32Array | undefined = o.userData.origN;
+  const a = n.array as Float32Array;
+  for (let i = 0; i < a.length; i += 3) {
+    if (a[i] * a[i] + a[i + 1] * a[i + 1] + a[i + 2] * a[i + 2] > 0.25) continue;
+    if (n0) (a[i] = n0[i]), (a[i + 1] = n0[i + 1]), (a[i + 2] = n0[i + 2]);
+    else (a[i] = 0), (a[i + 1] = 1), (a[i + 2] = 0);
+  }
+  n.needsUpdate = true;
+}
 function undent(c: Car) {
   c.chassis.traverse((o: any) => {
     if (!o.isMesh || !o.userData.orig) return;
-    const pos = o.geometry.attributes.position as T.BufferAttribute;
+    const g = o.geometry as T.BufferGeometry;
+    const pos = g.attributes.position as T.BufferAttribute;
     (pos.array as Float32Array).set(o.userData.orig);
     pos.needsUpdate = true;
-    o.geometry.computeVertexNormals();
+    // the model's own normals back, exactly (recomputing them would also lose its hard edges)
+    const n = g.attributes.normal as T.BufferAttribute | undefined;
+    if (n && o.userData.origN) {
+      (n.array as Float32Array).set(o.userData.origN);
+      n.needsUpdate = true;
+    } else relight(o);
   });
   c.broken = {};
 }
@@ -1356,6 +1386,9 @@ export const DRIVE_DEBUG = {
   VIN,
   inp,
   snap: snapCar,
+  /** body damage and its repair, as a crash and a garage do them */
+  dent,
+  undent,
   /** the nearest parked sedan or taxi within r of (x, z) */
   slot(x: number, z: number, r = 80) {
     let best: Slot | null = null,

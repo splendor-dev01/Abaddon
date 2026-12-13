@@ -264,9 +264,27 @@ taken from map data). They follow the designs in the owner's key art and contain
   `public/data/nyc-midtown.json` (NYC street centrelines, above). Police units, the armoured convoy and job and event
   routes drive this grid; road names in witness descriptions come from it.
 - Fictional businesses at real intersections: the car dealer "Westside Motor Mart" (11th Ave & W 54th St, where
-  Midtown's real dealers cluster), the chop shop "Pier 76 Salvage" (12th Ave & W 38th St) and the impound counter at
+  Midtown's real dealers cluster), the chop shop "Pier 76 Salvage" (11th Ave & W 38th St) and the impound counter at
   the Midtown North precinct block (8th Ave & W 54th St; the precinct's location is real, the counter is invented).
 - Events ("11th Avenue sprint", "Hell's Kitchen loop", "Theatre District drift"), their par and gold times, list
   prices, upgrade prices and job pay are game design numbers, not data. The armoured convoy, its route (11th Ave
   from W 57th St, W 42nd St to 7th Ave) and its cargo are invented.
 - Car horns and the police wail for units on the road are generated at runtime with Web Audio oscillators.
+
+## Vehicle showroom (`src/showroom/`)
+
+- **Figures.** Top speed, 0–100 km/h, 100–0 km/h braking distance and cornering grip (`src/vehicles/ratings.json`)
+  are **measured** by driving each class in the game's own simulation (`src/vehicles/ratings-measure.ts`, run by
+  `scripts/vehicles/rate.ts`). They describe ABADDON's fictional cars as the game drives them, not any real vehicle.
+  `tests/vehicle-sim.test.ts` fails if the file no longer matches the physics.
+- **Prices and reputation needs** come from `PRICES` / `REP_NEED` in `src/conflict/rules.ts` (game economy, in-game
+  credits only).
+- **Car models** are the same original script-built GLBs as in the street (see "Vehicle classes (V2)" above). The
+  showroom adds no new model.
+- **Paint finishes, rims, calipers and tint** (`src/vehicles/look.ts`) are material parameter sets on the models'
+  own named materials (clearcoat, metalness, roughness, three.js iridescence for pearl). No texture or asset is added.
+- **Studio.**
+  - Reflections use three.js `RoomEnvironment` (MIT, part of three r187), prefiltered with PMREM.
+  - The floor, walls, the turntable's groove roughness map, the light sweep and the contact shadow are drawn at
+    runtime on canvases (`src/showroom/stage.ts`). No external image is used.
+- **UI sounds** are synthesised with the Web Audio API at runtime. No audio files are used.

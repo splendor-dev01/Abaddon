@@ -10,6 +10,8 @@ import { initControls } from './controls';
 /* ================= input ================= */
 window.addEventListener('keydown', (e) => {
   if (S.mode !== 'play' && document.activeElement && document.activeElement.tagName === 'INPUT') return;
+  // the vehicle showroom has the keyboard while it is open (src/showroom/showroom.ts)
+  if (S.showroom) return;
   keys[e.code] = true;
   if (S.mode === 'play') {
     // a firearm in hand: J fires (held for automatic fire); R reloads; 1-3 pick a slot, 4 or X the fists; G drops; B loadout

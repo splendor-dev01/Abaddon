@@ -7,7 +7,9 @@ import { S, player } from '../core/state';
 import { isTouch } from '../core/util';
 import { keys } from '../combat/player';
 import { CFG, CHOP, DEALER, EVENTS, GARAGES, IMPOUND, MODS, PRICES, REP_NEED } from '../conflict/rules';
-import { DRIVE, applyMods, dropCar, placeCar } from './drive';
+import { DRIVE, FREE, applyMods, dropCar, placeCar } from './drive';
+import { applyLook } from './look';
+import { SR, openShowroom, showroomResult } from '../showroom/showroom';
 import { CLASSES } from './specs';
 import { colourName } from './hud';
 
@@ -41,6 +43,10 @@ function ui() {
   line.id = 'vehJob';
   line.hidden = true;
   document.body.append(panel, line);
+  // Esc closes the panel (the settings and wardrobe close the same way)
+  addEventListener('keydown', (e) => {
+    if (e.code === 'Escape' && TRADE.open) closeMenu();
+  });
 }
 export function closeMenu() {
   TRADE.open = '';
@@ -88,6 +94,11 @@ function render() {
     btn('Taxi fare', car && car.cls === 'taxi' ? 'pick up a passenger, drive them across Midtown' : 'needs a taxi', car && car.cls === 'taxi' ? () => (send({ t: 'job', k: 'taxi' }), closeMenu()) : null);
     btn('Parcel delivery', car ? 'pick up and deliver; damage cuts the pay' : 'needs a car', car ? () => (send({ t: 'job', k: 'delivery' }), closeMenu()) : null);
     btn('Car recovery', 'bring an abandoned stolen car to a garage', () => (send({ t: 'job', k: 'recovery' }), closeMenu()));
+    // jobs and events need a car: choose one in the showroom (the garage, or the dealer if there is none yet)
+    if (!car) {
+      const n = (me.garage || []).length;
+      btn(n ? 'Choose a car' : 'Get a car', n ? `your garage: ${n} car${n > 1 ? 's' : ''}, brought to the street beside you` : `browse the dealer; buy at ${DEALER.where}`, () => (closeMenu(), openShowroom(n ? 'garage' : 'dealer')));
+    }
     head('Events (drive to the start line and stop)');
     for (const e of EVENTS) {
       const b = (TRADE.board[e.id] || [])[0];
@@ -145,10 +156,29 @@ const jobName = (k: string) => (k === 'taxi' ? 'Taxi fare' : k === 'delivery' ? 
 /** The authority's answers to the trade commands. */
 export function tradeResult(c: any, r: any): string {
   if (!r) return '';
+  showroomResult(c, r);
+  if (c.t === 'use' && r.ok && r.a) {
+    const a = r.a;
+    for (const g of a.gone || []) dropCar(g);
+    if (!a.here) dropCar(a.vid);
+    placeCar(a.cls, a.x, a.z, a.hd || 0, a.color, a.vid, a.plate, a.look);
+    if (TRADE.me) TRADE.me.activeCar = a.vid;
+    return a.here ? `Your ${CLASSES[a.cls]?.name || 'car'} is right here, plate ${a.plate}.` : `Your ${CLASSES[a.cls]?.name || 'car'} is waiting at the kerb beside you (${a.fee} credits).`;
+  }
+  if (c.t === 'paint' && r.ok && r.a) {
+    const a = r.a;
+    const car = DRIVE.car && DRIVE.car.vid === a.vid ? DRIVE.car : FREE.find((q) => q.vid === a.vid);
+    if (car) {
+      applyLook(car.mats as any, a.look, a.color, false);
+      car.look = a.look;
+    }
+    return '';
+  }
+  if (c.t === 'use' || c.t === 'paint') return r.ok ? '' : SR.open ? '' : r.why || '';
   if (!r.ok) return r.why || '';
   const a = r.a || {};
   if ((c.t === 'buy' || c.t === 'fetch' || c.t === 'release') && a.vid) {
-    placeCar(a.cls, a.x, a.z, a.hd || 0, a.color, a.vid, a.plate);
+    placeCar(a.cls, a.x, a.z, a.hd || 0, a.color, a.vid, a.plate, a.look);
     if (TRADE.open) render();
     return c.t === 'buy' ? `Bought for ${a.price} credits: it is on the lot, plate ${a.plate}.` : c.t === 'fetch' ? 'Your car is here.' : a.fee ? `Released for ${a.fee} credits.` : 'Released (insured).';
   }
@@ -212,7 +242,14 @@ export function updTrade(dt: number) {
   const still = !!car && Math.hypot(car.st.vx, car.st.vz) < 2;
   TRADE.start = car && still && !me.run ? EVENTS.find((e) => near(e.pts[0], 18)) || null : null;
   // keys: U the place's panel, O jobs and events, Y start an event
-  if (keys.KeyU && !bPrev && TRADE.at) TRADE.open === 'place' ? closeMenu() : openMenu('place');
+  // U: the showroom (dealer, garage, impound: everywhere a car is chosen); the chop shop keeps its own counter
+  if (keys.KeyU && !bPrev && !S.showroom) {
+    if (TRADE.at === 'chop') TRADE.open === 'place' ? closeMenu() : openMenu('place');
+    else {
+      if (TRADE.open) closeMenu();
+      openShowroom();
+    }
+  }
   if (keys.KeyO && !jPrev) TRADE.open === 'jobs' ? closeMenu() : openMenu('jobs');
   if (keys.KeyY && !tPrev && TRADE.start) send({ t: 'race', id: TRADE.start.id });
   bPrev = !!keys.KeyU;
@@ -228,7 +265,7 @@ export function updTrade(dt: number) {
   // own cars in the street near the player, and the recovery job's car, are real cars to get into
   if ((ownT -= dt) <= 0) {
     ownT = 1;
-    for (const o of me.garage || []) if (o.here && !o.impound && near(o, 150)) placeCar(o.cls, o.x, o.z, 0, o.color, o.id, o.plate);
+    for (const o of me.garage || []) if (o.here && !o.impound && near(o, 150)) placeCar(o.cls, o.x, o.z, o.hd || 0, o.color, o.id, o.plate, o.look);
     if (me.jobCar && near(me.jobCar, 200)) placeCar(me.jobCar.cls, me.jobCar.x, me.jobCar.z, 0, me.jobCar.color, me.jobCar.id);
   }
   // markers and the status line
