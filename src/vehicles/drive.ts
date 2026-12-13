@@ -229,13 +229,14 @@ function readInput(dt: number) {
     if (gp.buttons[6]) brk = Math.max(brk, gp.buttons[6].value);
     if (gp.buttons[0] && gp.buttons[0].pressed) hb = true;
   }
-  // touch (ui/controls.ts): steer +1 is the screen's right, which turns the car to its right (sim -S)
-  if (VIN.active) {
-    thr = Math.max(thr, VIN.throttle);
-    brk = Math.max(brk, VIN.brake);
-    if (Math.abs(VIN.steer) > 0.01) str = -VIN.steer;
-    hb = hb || VIN.handbrake;
-  }
+  // touch (ui/controls.ts): steer +1 is the screen's right, which turns the car to its right (sim -S). The touch
+  // layer keeps every value at 0 while no finger is down (and on release, blur and mode change), so it is always read:
+  // it used to wait for VIN.active, which nothing ever set, and the touch pedals and wheel did nothing.
+  thr = Math.max(thr, VIN.throttle);
+  brk = Math.max(brk, VIN.brake);
+  if (Math.abs(VIN.steer) > 0.01) str = -VIN.steer;
+  hb = hb || VIN.handbrake;
+  VIN.active = VIN.throttle > 0 || VIN.brake > 0 || Math.abs(VIN.steer) > 0.01 || VIN.handbrake;
   inp.throttle = thr;
   inp.brake = brk;
   inp.steer = str;
