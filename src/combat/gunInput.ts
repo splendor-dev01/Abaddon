@@ -11,6 +11,13 @@ export const GUN_IN = {
   ads: false,
   /** other weapon actions: 'reload', 'slot' (a: -1 fists, 0 melee, 1 sidearm, 2 primary), 'next', 'drop', 'loadout' */
   key: null as null | ((k: string, a?: number) => void),
+  /** What the weapon in hand allows right now (gunplay.ts), for the touch controls: weapons to switch between,
+   * a reload possible (rounds in reserve, magazine not full), reloading in progress, the weapon's scope, its name. */
+  slots: 1,
+  canReload: false,
+  reloading: false,
+  scope: false,
+  name: '',
 };
 /** Movement speed multiplier from what the player carries and whether they aim (player.ts). */
 export const MOVE_MUL = { v: 1 };

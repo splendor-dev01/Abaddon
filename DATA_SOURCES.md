@@ -230,3 +230,14 @@ The game's lighting now also uses the slice's two CC0 Poly Haven HDRIs (`public/
 `public/assets/characters/insignia_hero.png` (globe) and `insignia_destroyer.png` (spiked skull) are original
 drawings made by `tools/characters/insignia.py` (Pillow, shapes drawn in code; continent outlines hand-approximated, not
 taken from map data). They follow the designs in the owner's key art and contain no third-party marks.
+
+## Drivable vehicles (V1)
+
+- `public/assets/vehicles/sedan.glb` is an **original** four-door sedan built entirely by script in Blender
+  (`tools/vehicles/build_car.py`: lofted cross-sections, subdivision, boolean wheel arches, ray-cast lamp, grille and
+  trim patches, modelled interior, steering wheel and four wheels). It has no badges or commercial logos and does not
+  copy any real car or game asset. Compressed with `tools/vehicles/compress.sh` (gltf-transform dedup + meshopt).
+  Source: `assets-src/vehicles/sedan_raw.glb` / `.blend`.
+- Handling (`src/vehicles/sim.ts`, `specs.ts`) is our own planar tyre model; its figures are design targets, not
+  measurements of a real car.
+- Engine and horn sounds are synthesized at runtime with Web Audio; no recorded samples.

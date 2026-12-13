@@ -1,5 +1,6 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 import { $, TAU } from '../core/util';
+import { DRIVE } from '../vehicles/drive';
 import { botAI, spawnPt } from './ai';
 import { resolveAttack, slide } from './attacks';
 import { FIGHTERS } from './fighters';
@@ -80,6 +81,11 @@ export function updFighter(f, dt) {
     if (f.atk.t >= f.atk.d.dur) {
       f.atk = null;
     }
+  }
+  if (f.type === 'player' && DRIVE.phase !== 'foot') {
+    // in a car: src/vehicles/drive.ts moves the player with it
+    f.speed = 0;
+    return;
   }
   if (f.type === 'player') playerInput(f, dt);
   else if (f.type === 'bot') botAI(f, dt);

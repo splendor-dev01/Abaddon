@@ -562,5 +562,36 @@ section('melee weapons and pickups');
   ok(A.cmd('a', { t: 'drop' }).ok && A.kit(a).sel === -1, 'dropping the gun in hand leaves fists');
 }
 
+section('vehicles: driving speeds, no strikes from the driver seat');
+{
+  const A = mk(21);
+  A.cmd('a', { t: 'join', name: 'A', side: 'h' });
+  A.cmd('b', { t: 'join', name: 'B', side: 'v' });
+  const a = A.s.players.a, b = A.s.players.b;
+  a.x = 0; a.z = 0; b.x = 0; b.z = 1.5;
+  run(A, 1);
+  ok(!A.cmd('a', { t: 'veh', on: true, kind: 'tank' }).ok, 'an unknown vehicle kind is refused');
+  A.cmd('a', { t: 'pos', x: a.x, z: a.z });
+  run(A, 0.5);
+  const x0 = a.x;
+  ok(!A.cmd('a', { t: 'pos', x: x0 + 12, z: a.z }).ok, 'on foot, 12 m in half a second is refused');
+  ok(A.cmd('a', { t: 'veh', on: true, kind: 'sedan' }).ok && a.veh === 'sedan', 'getting into a sedan is accepted');
+  run(A, 0.5);
+  ok(A.cmd('a', { t: 'pos', x: x0 + 12, z: a.z }).ok, 'driving, 12 m in half a second (24 m/s) is accepted');
+  run(A, 0.5);
+  ok(!A.cmd('a', { t: 'pos', x: a.x + 60, z: a.z }).ok, 'but 60 m in half a second is too fast even for a car');
+  b.x = a.x; b.z = a.z + 1.5;
+  run(A, 1);
+  ok(!A.cmd('a', { t: 'hit', to: 'b', dmg: 20, k: 'p1', ry: 0 }).ok, 'no punches from the driver seat');
+  ok(A.cmd('a', { t: 'veh', on: false }).ok && !a.veh, 'getting out');
+  A.cmd('a', { t: 'pos', x: a.x, z: a.z });
+  run(A, 0.5);
+  ok(!A.cmd('a', { t: 'pos', x: a.x + 12, z: a.z }).ok, 'and back to walking speeds');
+  ok(A.cmd('a', { t: 'veh', on: true, kind: 'taxi' }).ok, 'into a taxi');
+  A.damage(a, 1e4, 'b', 'torso');
+  ok(a.st === 'DOWNED' && !a.veh, 'going down takes the player out of the vehicle');
+  ok(!A.cmd('a', { t: 'veh', on: true, kind: 'sedan' }).ok, 'and a downed player cannot drive');
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

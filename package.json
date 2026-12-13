@@ -20,6 +20,7 @@
     "cf:deploy": "npm run build:cloudflare && wrangler deploy",
     "typecheck:worker": "tsc -p cloudflare/tsconfig.json",
     "test:cloudflare": "CITYWAR_TEST_TARGET=cloudflare node --experimental-strip-types --no-warnings tests/citywar-server.test.mjs",
+    "test:vehicles": "node --experimental-strip-types --no-warnings tests/vehicle-sim.test.ts",
     "test:security": "node --experimental-strip-types --no-warnings tests/citywar-security.test.ts"
   },
   "dependencies": {

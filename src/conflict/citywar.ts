@@ -26,6 +26,8 @@ import { PRISON_O, PRISON_STATE, buildPrison, inPrisonArea, prisonSlide, updPris
 import { initGunplay, updGunplay, gunResult, nearItem } from './gunplay';
 import { gunFired, holdWeapon, sfxCtx } from '../combat/guns';
 import { CHAT, buildCwUi, chatPush, cwBanner, cwToast, updCwUi, updSkirmishHud } from './cwui';
+import { DRIVE, driving, exitVehicle, snapCar } from '../vehicles/drive';
+import { CTL } from '../ui/controls';
 
 const params = new URLSearchParams(location.search);
 export const CW = {
@@ -75,6 +77,16 @@ export function initCityWar() {
     });
     for (const k of ['pointerup', 'pointercancel', 'pointerleave']) btn.addEventListener(k, () => (CW.fHeld = false));
   }
+  // vehicles: getting in and out goes to the authority (rules.ts veh); City War's own F actions come first
+  DRIVE.send = (c) => {
+    if (CW.on && CW.link) CW.link.send(c);
+  };
+  DRIVE.busy = () => !!CW.action && CW.action.k !== 'none';
+  // down or being arrested: no touch controls at all (ui/controls.ts)
+  CTL.blocked.push(() => {
+    const me = CW.on && CW.v && CW.link ? CW.v.players[CW.link.me] : null;
+    return !!me && (me.st === 'DOWNED' || me.st === 'ARRESTED');
+  });
   // the combat code asks City War about hits between registered fighters
   CW_HOOK.hit = cwHit;
   CW_HOOK.on = () => CW.on;
@@ -187,6 +199,17 @@ function onResult(c, r) {
     if (c.t === 'shoot' || (c.t === 'reload' && r.why === 'Magazine full.')) return;
   }
   if (r.ok) return;
+  if (c.t === 'veh' && c.on) {
+    // the authority said no (carrying the take, not able to act): out again
+    exitVehicle(true);
+    if (r.why && r.why !== 'unknown vehicle') cwToast(r.why);
+    return;
+  }
+  if (c.t === 'pos' && driving() && r.a && typeof r.a.x === 'number' && player && !player.inPrison) {
+    // a refused move at the wheel: the car goes back to where the authority has it
+    snapCar(r.a.x, r.a.z);
+    return;
+  }
   if (c.t === 'pos') {
     // refused movement: go back to where the authority has us
     if (r.a && player) {
@@ -644,6 +667,8 @@ function interact(v: View, me, dt: number) {
     const it = nearItem(CFG.pickRange);
     if (it) act = { k: 'pickup', label: it.label, to: it.id };
   }
+  // at the wheel, the car's own controls take over F
+  if (DRIVE.phase !== 'foot') act = null;
   CW.action = act;
   // press / hold
   if (CW.fPressed && act) {

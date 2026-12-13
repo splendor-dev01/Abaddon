@@ -12,7 +12,7 @@ import { seen } from '../core/cull';
 import { camera } from '../core/renderer';
 import { DIST } from './district';
 
-type Slot = { x: number; z: number; yaw: number; kind: VehicleKind; color: number; L: number; W: number; idx: number };
+export type Slot = { x: number; z: number; yaw: number; kind: VehicleKind; color: number; L: number; W: number; idx: number; hidden?: boolean };
 const SLOTS: Slot[] = [];
 const GRID = new Map<number, Slot[]>();
 const GC = 24;
@@ -248,14 +248,14 @@ export function drawParked() {
   const cx = camera.position.x,
     cz = camera.position.z;
   for (const sl of ACTIVE) {
-    if (casts && SHADOW_BOX && nb < 96 && (sl.x - cx) ** 2 + (sl.z - cz) ** 2 < SHADOW_R * SHADOW_R && seen(sl.x, 0.8, sl.z, sl.L / 2 + 0.5, true)) {
+    if (casts && SHADOW_BOX && nb < 96 && !sl.hidden && (sl.x - cx) ** 2 + (sl.z - cz) ** 2 < SHADOW_R * SHADOW_R && seen(sl.x, 0.8, sl.z, sl.L / 2 + 0.5, true)) {
       _p.set(sl.x, 0.02, sl.z);
       _q.setFromAxisAngle(_up, sl.yaw);
       _sb.set(sl.W * 0.92, ROOF[sl.kind] || 1.5, sl.L * 0.95);
       _m.compose(_p, _q, _sb);
       SHADOW_BOX.setMatrixAt(nb++, _m);
     }
-    if (!seen(sl.x, 0.8, sl.z, sl.L / 2 + 0.5, false)) continue;
+    if (sl.hidden || !seen(sl.x, 0.8, sl.z, sl.L / 2 + 0.5, false)) continue;
     const P = MESH[sl.kind]!;
     const i = n[sl.kind]++;
     _p.set(sl.x, 0.02, sl.z);
@@ -282,6 +282,7 @@ export function drawParked() {
 PUSHERS.push((f: { x: number; z: number }, r: number) => {
   const l = GRID.get(gkey(f.x, f.z));
   const check = (s: Slot) => {
+    if (s.hidden) return;
     const dx = f.x - s.x,
       dz = f.z - s.z;
     const fx = Math.sin(s.yaw),
@@ -308,3 +309,16 @@ PUSHERS.push((f: { x: number; z: number }, r: number) => {
       if (ll) for (const s of ll) if (Math.abs(s.x - f.x) < 6 && Math.abs(s.z - f.z) < 6) check(s);
     }
 });
+
+/** Parked cars within r of (x, z) (the drivable-car code: getting in, and bumping into them). */
+export function slotsNear(x: number, z: number, r: number, fn: (s: Slot) => void) {
+  for (let i = Math.floor((x - r) / GC); i <= Math.floor((x + r) / GC); i++)
+    for (let j = Math.floor((z - r) / GC); j <= Math.floor((z + r) / GC); j++) {
+      const l = GRID.get(i * 65536 + j);
+      if (l) for (const s of l) if (!s.hidden && Math.abs(s.x - x) < r + 3 && Math.abs(s.z - z) < r + 3) fn(s);
+    }
+}
+/** Take a parked car off the street (a player drives it away), or put one back. Redraws on the next frame. */
+export function hideSlot(s: Slot, hidden: boolean) {
+  s.hidden = hidden;
+}

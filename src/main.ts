@@ -80,6 +80,9 @@ import { drawMini } from './ui/minimap';
 import { capTextures } from './core/texcap';
 import { geoFreeInfo, sweepGeometry } from './core/geofree';
 import { applyQuality, updLocation, updStats } from './ui/settings';
+import { DRIVE, DRIVE_DEBUG, driving, updDriving } from './vehicles/drive';
+import { updControls } from './ui/controls';
+import { updVehHud } from './vehicles/hud';
 import { GOV, SHADOW, govern, shadowFrame } from './core/governor';
 import { buildBillboards, updBillboards } from './world/billboards';
 import { buildBuildings, initFacades } from './world/buildings';
@@ -323,6 +326,7 @@ function update(dt) {
     updFighter(f, frozen && f === player ? 0 : sdt);
   }
   separate();
+  updDriving(sdt);
   updCityWar(sdt);
   updTraffic(sdt);
   updPeds(sdt, S.time);
@@ -334,7 +338,9 @@ function update(dt) {
   for (const f of FIGHTERS) {
     pose(f, f.type === 'player' && S.mode !== 'play' ? dt * 0.2 : sdt);
     f.rig.root.visible =
-      !(f.dead > 0 && f.deadT > 3.2) && !(f === player && S.mode === 'flyover' && fly && fly.t < fly.dur * 0.8);
+      !(f.dead > 0 && f.deadT > 3.2) &&
+      !(f === player && S.mode === 'flyover' && fly && fly.t < fly.dur * 0.8) &&
+      !(f === player && driving() && DRIVE.phase !== 'enter');
   }
   for (const f of FIGHTERS) {
     // fighters far from the camera use the reduced meshes and skip the shadow pass, like the crowd
@@ -399,6 +405,8 @@ function update(dt) {
     core.userData.ring2.rotation.z = -t * 0.9;
     core.userData.pyl.position.y = 4.4 + Math.sin(t * 1.5) * 0.2;
   }
+  updControls(dt);
+  updVehHud();
   hudT += dt;
   if (hudT > 0.05) {
     updHud(hudT);
@@ -454,6 +462,8 @@ window.__fl = {
   GUN_IN,
   crowdInfo,
   geoFreeInfo,
+  DRIVE,
+  DRIVE_DEBUG,
 };
 boot().catch((e) => {
   console.error(e);

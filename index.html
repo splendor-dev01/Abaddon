@@ -99,13 +99,6 @@ html,body{margin:0;height:100%;background:#05070d;color:#e9eef8;overflow:hidden;
 <div id="touch" hidden>
   <div id="lookZone"></div>
   <div id="joyZone"><div id="joyBase"><div id="joyKnob"></div></div></div>
-  <button class="tb" id="bA" type="button">Punch</button>
-  <button class="tb" id="bB" type="button">Kick</button>
-  <button class="tb" id="bC" type="button">Skill</button>
-  <button class="tb" id="bF" type="button">Elbow</button>
-  <button class="tb" id="bG" type="button">Head</button>
-  <button class="tb" id="bD" type="button">Jump</button>
-  <button class="tb" id="bE" type="button">Dodge</button>
 </div>
 
 <div class="menu" id="menu" hidden>
@@ -314,6 +307,8 @@ window.applyABADDONSkin = function() { alert("ABADDON Skin equipped — full 3D 
   <div class="srow"><b>Weather</b></div><div class="seg" id="sWeather"><button type="button" data-v="clear">Clear</button><button type="button" data-v="rain">Rain</button></div>
   <div class="srow"><b>Graphics</b></div><div class="seg" id="sQual"><button type="button" data-v="low">Low</button><button type="button" data-v="medium">Medium</button><button type="button" data-v="high">High</button></div>
   <div class="srow" id="sLite" hidden><span>Lighter mode is on (the game restarted lighter after your phone ran low on memory).</span> <button type="button" class="sbtn" id="sLiteOff">Full mode</button></div>
+  <div class="srow touch-only"><b>Steering (touch)</b></div><div class="seg touch-only" id="sSteer"><button type="button" data-v="slider">Slider</button><button type="button" data-v="buttons">Left / right buttons</button></div>
+  <div class="srow touch-only"><b>Steering sensitivity</b><span id="sSensL"></span></div><input class="touch-only" type="range" id="sSens" min="0.5" max="2" step="0.05">
   <label class="chk"><input type="checkbox" id="sAdapt"> Keep it smooth (lower resolution or graphics automatically when frames are slow)</label>
   <label class="chk"><input type="checkbox" id="sStats"> Show performance stats</label>
   <button class="sbtn" id="sClose" type="button">Close</button></div>

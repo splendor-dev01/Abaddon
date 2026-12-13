@@ -63,22 +63,12 @@ h1,h2,h3,p,ul{margin:0;padding:0} ul{list-style:none}
 #lookZone{position:absolute;right:0;top:0;width:54%;height:100%;pointer-events:auto;touch-action:none}
 #joyBase{position:absolute;width:120px;height:120px;border-radius:50%;border:2px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);display:none;transform:translate(-50%,-50%)}
 #joyKnob{position:absolute;left:50%;top:50%;width:54px;height:54px;border-radius:50%;background:rgba(255,255,255,.3);transform:translate(-50%,-50%)}
-.tb{position:absolute;pointer-events:auto;border-radius:50%;border:2px solid rgba(255,255,255,.35);background:rgba(10,16,30,.6);font-weight:700;font-size:13px;touch-action:none;display:grid;place-items:center;color:var(--bone)}
-/* fight pad (phone held sideways): punch biggest under the thumb, the other strikes around it */
-#bA{right:calc(22px + env(safe-area-inset-right));bottom:26px;width:80px;height:80px;font-size:15px;border-color:var(--hero)}
-#bB{right:calc(112px + env(safe-area-inset-right));bottom:14px;width:62px;height:62px}
-#bF{right:calc(186px + env(safe-area-inset-right));bottom:30px;width:58px;height:58px;font-size:12px}
-#bG{right:calc(118px + env(safe-area-inset-right));bottom:88px;width:58px;height:58px;font-size:12px}
-#bC{right:calc(28px + env(safe-area-inset-right));bottom:118px;width:56px;height:56px;font-size:12px}
-#bD{right:calc(190px + env(safe-area-inset-right));bottom:102px;width:52px;height:52px;font-size:12px}
-#bE{right:calc(40px + env(safe-area-inset-right));bottom:186px;width:50px;height:50px;font-size:12px}
-.tb:active{background:rgba(255,255,255,.22);transform:scale(.94)}
 /* the game is played sideways on phones */
 #rotate{display:none;position:fixed;inset:0;z-index:100;background:#05070d;color:var(--bone);flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;font-weight:700;font-size:18px}
 #rotate svg{animation:rot 1.6s ease-in-out infinite}
 @keyframes rot{0%,20%{transform:rotate(0)}60%,100%{transform:rotate(-90deg)}}
 @media (pointer:coarse) and (orientation:portrait){#rotate{display:flex}}
-body.vil #bA{border-color:var(--vill)}
+body.vil
 
 /* menu */
 .menu{position:fixed;inset:0;z-index:10;display:flex;pointer-events:none}
@@ -260,13 +250,6 @@ body.vil .go2{background:var(--vill)}
   .mm .btns{margin-top:4px}
   .mm .sbtn{padding:4px 7px;font-size:11px}
   #joyZone{width:40%;height:52%}
-  #bA{right:calc(22px + env(safe-area-inset-right));bottom:20px;width:74px;height:74px}
-  #bB{right:calc(106px + env(safe-area-inset-right));bottom:10px;width:58px;height:58px}
-  #bF{right:calc(174px + env(safe-area-inset-right));bottom:22px;width:54px;height:54px}
-  #bG{right:calc(106px + env(safe-area-inset-right));bottom:78px;width:54px;height:54px}
-  #bC{right:calc(26px + env(safe-area-inset-right));bottom:104px;width:52px;height:52px}
-  #bE{right:calc(172px + env(safe-area-inset-right));bottom:88px;width:48px;height:48px}
-  #bD{right:calc(240px + env(safe-area-inset-right));bottom:36px;width:50px;height:50px}
 }
 #custom[hidden],.seg[hidden]{display:none}
 
@@ -304,7 +287,6 @@ body.vil #ghArmor span i{background:#ff7a7a}
 #scope::before,#scope::after{content:'';position:absolute;background:rgba(0,0,0,.75)}
 #scope::before{left:50%;top:15vh;bottom:15vh;width:1px}
 #scope::after{top:50%;left:calc(50% - 34vmin);right:calc(50% - 34vmin);height:1px}
-.tb.on{background:rgba(255,255,255,.28);border-color:#fff}
 .lpanel{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:60;width:min(1100px,96vw);max-height:92vh;overflow:auto;background:rgba(8,12,22,.94);border:1px solid rgba(255,255,255,.15);border-radius:14px;color:var(--bone);font:13px/1.35 system-ui,sans-serif;padding:12px 14px;-webkit-overflow-scrolling:touch}
 .lhead{display:flex;align-items:center;gap:12px}
 .lhead h3{margin:0;font-size:17px}
@@ -338,3 +320,62 @@ body.vil #ghArmor span i{background:#ff7a7a}
 #ghSlots button,#ghLoad{padding:3px 7px;font-size:10px}
 #ghArmor span{width:24px}#ghArmor em{display:none}
 #ghRel{width:80px}}
+
+/* ---- touch controls (src/ui/controls.ts): one layout per activity, translucent round buttons, safe-area aware */
+#touch{--u:56px;--sr:env(safe-area-inset-right,0px);--sl:env(safe-area-inset-left,0px);--sb:env(safe-area-inset-bottom,0px)}
+#joyZone[hidden],#lookZone[hidden],#steer[hidden],.cb[hidden]{display:none!important}
+#joyBase{width:calc(var(--u)*2.1);height:calc(var(--u)*2.1);border:1.5px solid rgba(255,255,255,.28);background:radial-gradient(circle,rgba(12,16,26,.25),rgba(12,16,26,.45));box-shadow:0 2px 14px rgba(0,0,0,.35)}
+#joyKnob{width:calc(var(--u)*.92);height:calc(var(--u)*.92);background:rgba(233,238,248,.55);box-shadow:0 1px 6px rgba(0,0,0,.5)}
+#pad{position:absolute;inset:0;pointer-events:none}
+.cb{--s:var(--u);position:absolute;pointer-events:auto;touch-action:none;width:var(--s);height:var(--s);
+  right:calc(var(--sr) + 14px + var(--x) * var(--u) - var(--s) / 2);bottom:calc(var(--sb) + 10px + var(--y) * var(--u) - var(--s) / 2);
+  border-radius:50%;border:1.5px solid rgba(255,255,255,.3);background:rgba(10,14,24,.42);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);
+  box-shadow:0 2px 10px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.08);color:var(--bone);padding:0;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;transition:transform .08s,background .12s,opacity .15s;-webkit-tap-highlight-color:transparent}
+.cb svg{width:46%;height:46%;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 1px rgba(0,0,0,.6))}
+.cb span{font:700 calc(var(--u) * .16)/1 var(--body);letter-spacing:.02em;text-shadow:0 1px 2px #000;opacity:.85;white-space:nowrap}
+.cb-xl{--s:calc(var(--u)*1.45);border-color:rgba(214,200,255,.6)}
+.cb-l{--s:calc(var(--u)*1.12)}
+.cb-m{--s:calc(var(--u)*.98)}
+.cb-s{--s:calc(var(--u)*.84)}
+.cb-s span{display:none}
+.cb-s svg{width:50%;height:50%}
+.cb-pedal,.cb-pedal2{--s:calc(var(--u)*1.2);height:calc(var(--u)*2);border-radius:calc(var(--u)*.38);bottom:calc(var(--sb) + 10px + var(--y) * var(--u) - var(--u))}
+.cb-pedal2{height:calc(var(--u)*1.55);bottom:calc(var(--sb) + 10px + var(--y) * var(--u) - var(--u)*.775)}
+.cb-pedal{border-color:rgba(120,230,160,.55)}
+.cb-pedal2{border-color:rgba(255,120,120,.55)}
+body.vil .cb-xl{border-color:rgba(255,90,110,.6)}
+body:not(.vil) .cb-xl{border-color:rgba(90,220,140,.6)}
+.cb.down{transform:scale(.92);background:rgba(233,238,248,.3)}
+.cb.on{background:rgba(214,200,255,.32);border-color:#fff}
+.cb.off{opacity:.38}
+/* steering: a slider (drag sideways) or two pads, bottom left */
+#steer{position:absolute;left:calc(var(--sl) + 16px);bottom:calc(var(--sb) + 14px);pointer-events:none}
+#steer .st-track{pointer-events:auto;touch-action:none;position:relative;width:calc(var(--u)*4.4);height:calc(var(--u)*1.35);border-radius:calc(var(--u)*.68);
+  border:1.5px solid rgba(255,255,255,.28);background:rgba(10,14,24,.38);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);box-shadow:0 2px 10px rgba(0,0,0,.35)}
+#steer .st-track i{position:absolute;top:50%;width:calc(var(--u)*.6);height:calc(var(--u)*.6);transform:translateY(-50%);opacity:.5;color:var(--bone)}
+#steer .st-track i svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+#steer .st-l{left:calc(var(--u)*.25)}
+#steer .st-r{right:calc(var(--u)*.25)}
+#steer .st-knob{position:absolute;left:50%;top:50%;width:calc(var(--u)*1.05);height:calc(var(--u)*1.05);border-radius:50%;transform:translate(-50%,-50%);background:rgba(233,238,248,.55);box-shadow:0 1px 6px rgba(0,0,0,.5)}
+#steer .st-pad{position:absolute;bottom:0;--x:0;--y:0;right:auto;width:calc(var(--u)*1.5);height:calc(var(--u)*1.5)}
+#steer .st-pad svg{width:50%;height:50%}
+#steer .st-pad[data-d="-1"]{left:0}
+#steer .st-pad[data-d="1"]{left:calc(var(--u)*1.85)}
+#steer[data-m="slider"] .st-pad{display:none}
+#steer[data-m="buttons"] .st-track{display:none}
+#touch[data-mode="drive"] #lookZone{width:34%;left:33%;right:auto;height:70%}
+.settings .touch-only{display:none}
+@media (pointer:coarse){.settings .touch-only{display:flex}.settings input.touch-only{display:block;width:100%}}
+/* ---- driving HUD (src/vehicles/hud.ts) */
+#vehHud{position:fixed;z-index:5;pointer-events:none;color:var(--bone);text-shadow:0 1px 3px #000;font-family:var(--display);display:flex;align-items:flex-end;gap:10px;
+  right:calc(24px + env(safe-area-inset-right,0px));bottom:calc(22px + env(safe-area-inset-bottom,0px))}
+#vehHud[hidden],#vehPrompt[hidden]{display:none}
+#vehHud .vs{font-weight:800;font-size:54px;line-height:.85}
+#vehHud .vu{font:600 12px/1 var(--body);opacity:.75;margin-bottom:4px}
+#vehHud .vg{font-weight:800;font-size:22px;line-height:1;padding:3px 8px;border:1.5px solid rgba(255,255,255,.35);border-radius:6px;background:rgba(10,14,24,.4)}
+#vehHud .vr{width:120px;height:5px;border-radius:3px;background:rgba(255,255,255,.18);overflow:hidden;margin-bottom:6px}
+#vehHud .vr i{display:block;height:100%;width:0;background:linear-gradient(90deg,#9fe3b8,#ffe08a 70%,#ff6a5a)}
+body.touch #vehHud{right:auto;left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom,0px))}
+body.touch #vehHud .vs{font-size:40px}
+#vehPrompt{position:fixed;z-index:5;left:50%;bottom:120px;transform:translateX(-50%);padding:8px 14px;border-radius:20px;background:rgba(8,12,22,.75);border:1px solid rgba(255,255,255,.2);font:600 14px/1 var(--body);color:var(--bone);pointer-events:none}

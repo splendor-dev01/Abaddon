@@ -1,11 +1,12 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
-import { joy, keys, touchBtn } from '../combat/player';
+import { keys } from '../combat/player';
 import { cv } from '../core/renderer';
 import { S, cam, input } from '../core/state';
 import { $, clamp, isTouch } from '../core/util';
 import { lookBy } from '../camera/follow';
 import { closeWardrobe, openWardrobe } from './menu';
 import { GUN_IN } from '../combat/gunInput';
+import { initControls } from './controls';
 /* ================= input ================= */
 window.addEventListener('keydown', (e) => {
   if (S.mode !== 'play' && document.activeElement && document.activeElement.tagName === 'INPUT') return;
@@ -131,104 +132,7 @@ document.addEventListener('pointerlockchange', () => {
   };
   window.addEventListener('pointerup', landscape);
   window.addEventListener('touchend', landscape);
-  $('touch').hidden = false;
   $('hint').hidden = true;
-  const zone = $('joyZone'),
-    base = $('joyBase'),
-    knob = $('joyKnob');
-  let jid = null,
-    ox = 0,
-    oy = 0;
-  zone.addEventListener('pointerdown', (e) => {
-    if (jid !== null) return;
-    jid = e.pointerId;
-    ox = e.clientX;
-    oy = e.clientY;
-    base.style.display = 'block';
-    base.style.left = ox + 'px';
-    base.style.top = oy + 'px';
-    knob.style.transform = 'translate(-50%,-50%)';
-    zone.setPointerCapture(e.pointerId);
-  });
-  zone.addEventListener('pointermove', (e) => {
-    if (e.pointerId !== jid) return;
-    let dx = e.clientX - ox,
-      dy = e.clientY - oy;
-    const m = Math.hypot(dx, dy),
-      R = 56;
-    if (m > R) {
-      dx = (dx / m) * R;
-      dy = (dy / m) * R;
-    }
-    joy.x = dx / R;
-    joy.y = dy / R;
-    knob.style.transform = 'translate(calc(-50% + ' + dx + 'px),calc(-50% + ' + dy + 'px))';
-  });
-  const end = (e) => {
-    if (e.pointerId !== jid) return;
-    jid = null;
-    joy.x = joy.y = 0;
-    base.style.display = 'none';
-  };
-  zone.addEventListener('pointerup', end);
-  zone.addEventListener('pointercancel', end);
-  const lz = $('lookZone');
-  let lid = null,
-    tx = 0,
-    ty = 0;
-  lz.addEventListener('pointerdown', (e) => {
-    if (lid !== null) return;
-    lid = e.pointerId;
-    tx = e.clientX;
-    ty = e.clientY;
-    lz.setPointerCapture(e.pointerId);
-  });
-  lz.addEventListener('pointermove', (e) => {
-    if (e.pointerId !== lid) return;
-    lookBy((e.clientX - tx) * 1.1, (e.clientY - ty) * 1.1);
-    tx = e.clientX;
-    ty = e.clientY;
-  });
-  const lend = (e) => {
-    if (e.pointerId === lid) lid = null;
-  };
-  lz.addEventListener('pointerup', lend);
-  lz.addEventListener('pointercancel', lend);
-  const bind = (id, fn) =>
-    $(id).addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (S.mode === 'play') fn();
-    });
-  // with a firearm in hand the attack button fires (held), Elbow becomes Aim (toggle) and Head becomes Reload
-  bind('bA', () => {
-    if (GUN_IN.firearm) {
-      GUN_IN.fire = true;
-      GUN_IN.tap = true;
-    } else input.aim = 'p';
-  });
-  const fireUp = () => (GUN_IN.fire = false);
-  $('bA').addEventListener('pointerup', fireUp);
-  $('bA').addEventListener('pointercancel', fireUp);
-  $('bA').addEventListener('pointerleave', fireUp);
-  bind('bB', () => {
-    input.aim = 'k';
-  });
-  bind('bC', () => {
-    input.aim = 's';
-  });
-  bind('bF', () => {
-    if (GUN_IN.firearm) GUN_IN.ads = !GUN_IN.ads;
-    else input.aim = 'e';
-  });
-  bind('bG', () => {
-    if (GUN_IN.firearm && GUN_IN.key) GUN_IN.key('reload');
-    else input.aim = 'h';
-  });
-  bind('bD', () => {
-    touchBtn.d = true;
-  });
-  bind('bE', () => {
-    touchBtn.e = true;
-  });
+  // the stick, the camera drag and the buttons: ui/controls.ts (one layout per thing the player is doing)
+  initControls();
 })();

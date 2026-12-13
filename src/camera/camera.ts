@@ -7,6 +7,7 @@ import { camTarget, followCamera } from './follow';
 import { mdown } from '../ui/input';
 import { buildingAt } from '../world/collision';
 import { fly, updFly } from './flyover';
+import { driveCamera, driving } from '../vehicles/drive';
 /* ================= camera ================= */
 export { camTarget };
 const camPos = new T.Vector3();
@@ -34,6 +35,10 @@ export function updCamera(dt) {
       H = innerHeight;
     if (W > 820) camera.setViewOffset(W, H, -200, 0, W, H);
     else camera.setViewOffset(W, H, 0, H * 0.2, W, H);
+    return;
+  }
+  if (driving() && S.mode === 'play') {
+    driveCamera(dt);
     return;
   }
   followCamera(dt, player, keys, buildingAt);

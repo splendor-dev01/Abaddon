@@ -1,0 +1,49 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>ABADDON vehicles</title>
+<style>html,body{margin:0;background:#1c2026;overflow:hidden}#info{position:fixed;left:8px;top:6px;color:#cfd6df;font:12px monospace;white-space:pre}</style></head>
+<body><div id="info"></div>
+<script type="module">
+// Dev viewer for the vehicle models: ?f=/assets/vehicles/sedan.glb  ?view=three|side|front|rear|top|cabin  ?paint=2a3a5c
+// ?yaw=deg orbits the camera, ?dist= metres, ?steer=rad turns the front wheels, ?lights=1 switches every lamp on
+import * as T from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+const q = new URLSearchParams(location.search);
+const r = new T.WebGLRenderer({ antialias: true });
+r.setPixelRatio(devicePixelRatio); r.setSize(innerWidth, innerHeight);
+r.toneMapping = T.AgXToneMapping; r.toneMappingExposure = 1.2;
+r.shadowMap.enabled = true;
+document.body.appendChild(r.domElement);
+const scene = new T.Scene(); scene.background = new T.Color('#3a4250');
+scene.environment = new T.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture;
+const sun = new T.DirectionalLight(0xffffff, 2.4); sun.position.set(3, 6, 4); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4 }); scene.add(sun);
+const ground = new T.Mesh(new T.PlaneGeometry(40, 40), new T.MeshStandardMaterial({ color: 0x55585d, roughness: 0.9 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const cam = new T.PerspectiveCamera(32, innerWidth / innerHeight, 0.05, 100);
+const g = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(q.get('f') || '/assets/vehicles/sedan.glb');
+const car = g.scene; scene.add(car);
+let tris = 0;
+const paint = new T.Color('#' + (q.get('paint') || '5c1a1a'));
+car.traverse((m) => {
+  if (!m.isMesh) return;
+  m.castShadow = m.receiveShadow = true;
+  tris += m.geometry.index ? m.geometry.index.count / 3 : m.geometry.attributes.position.count / 3;
+  const mt = m.material;
+  if (mt.name === 'paint') mt.color.copy(paint);
+  if (mt.name === 'glass') { mt.transparent = true; mt.depthWrite = false; }
+  if (/^(head|tail|brake|reverse|ind_)/.test(mt.name)) mt.emissiveIntensity = q.get('lights') ? 2 : 0;
+});
+const st = +(q.get('steer') || 0);
+for (const n of ['FL', 'FR']) { const w = car.getObjectByName('wheel_' + n); if (w) w.rotation.y += st; }
+const v = q.get('view') || 'three', d = +(q.get('dist') || 8.5), yaw = (+(q.get('yaw') || 0)) * Math.PI / 180;
+const P = { three: [0.75, 0.32, 0.6], side: [1, 0.12, 0], front: [0, 0.18, 1], rear: [0, 0.2, -1], top: [0.01, 1, 0.01], cabin: [0.35, 0.55, -0.1] }[v];
+const ty = +(q.get('ty') || 0.7);
+const x = P[0] * Math.cos(yaw) + P[2] * Math.sin(yaw), z = -P[0] * Math.sin(yaw) + P[2] * Math.cos(yaw);
+const k = d / Math.hypot(P[0], P[1], P[2]);
+cam.position.set(x * k, ty + P[1] * k, z * k); cam.lookAt(0, ty, 0);
+r.setAnimationLoop(() => r.render(scene, cam));
+document.getElementById('info').textContent = 'triangles: ' + Math.round(tris);
+window.__ready = true;
+</script></body></html>

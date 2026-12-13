@@ -32,6 +32,8 @@ export const CFG = {
   hitRange: 4.6,
   hitGap: 0.22,
   maxSpeed: 15,
+  /** A driver's position may move this fast (m/s): the fastest vehicle's top speed with margin (src/vehicles/specs.ts). */
+  vehMaxSpeed: 72,
   /** Players enter the city at a random clear street spot within this many metres of their team's base. */
   spawnR: 150,
   /**
@@ -225,6 +227,9 @@ export type Player = {
   tele: number; // bumped when the authority moves the player (respawn, release, escape)
   stats: Stats;
   ry?: number; // facing (yaw) the client last reported; forward is (sin ry, cos ry)
+  /** The kind of vehicle the player is driving ('' on foot). While set, positions may move at vehicle speeds and the
+   * player cannot strike or shoot. */
+  veh?: string;
   atk?: number; // the client's latest attack (count * 8 + kind), so other players see the swing; no game effect
   lastSelfHurt?: number;
   /** Weapons and armour (src/conflict/arms.ts); added on first use, so older saves load. */
@@ -315,6 +320,7 @@ export type WorldState = {
 export type Cmd =
   | { t: 'join'; name: string; side: Side; bot?: boolean; gd?: number; n?: number }
   | { t: 'pos'; x: number; z: number; ry?: number; a?: number; n?: number }
+  | { t: 'veh'; on: boolean; kind?: string; n?: number }
   | { t: 'hurt'; dmg: number; n?: number }
   | { t: 'start'; site: string; n?: number }
   | { t: 'hit'; to: string; dmg: number; k?: string; ry?: number; n?: number }
@@ -398,6 +404,8 @@ export class Authority {
     switch (c.t) {
       case 'pos':
         return this.pos(p, c.x, c.z, c.ry, c.a);
+      case 'veh':
+        return this.veh(p, !!c.on, c.kind);
       case 'hurt':
         return this.selfHurt(p, c.dmg);
       case 'start':
@@ -570,7 +578,7 @@ export class Authority {
     const dt = Math.max(0.05, s.now - p.pt);
     const back = { ok: false, why: 'rejected', a: { x: p.x, z: p.z, tele: p.tele } };
     // too fast: refuse and tell the client where the authority has them
-    if (dist(x, z, p.x, p.z) > CFG.maxSpeed * dt + 3) return back;
+    if (dist(x, z, p.x, p.z) > (p.veh ? CFG.vehMaxSpeed : CFG.maxSpeed) * dt + 3) return back;
     const w = this.walls;
     if (w) {
       // inside a building, through a wall, or out of the district: refused the same way
@@ -583,6 +591,18 @@ export class Authority {
     p.x = x;
     p.z = z;
     p.pt = s.now;
+    return { ok: true };
+  }
+  /** Getting into or out of a vehicle (V1: the kinds a player can drive; the car itself is not a server record yet). */
+  veh(p: Player, on: boolean, kind?: string): Result {
+    if (!on) {
+      p.veh = '';
+      return { ok: true };
+    }
+    if (p.st !== 'ACTIVE') return { ok: false, why: 'You are not able to drive now.' };
+    if (p.carrying) return { ok: false, why: 'Not with the take in your arms.' };
+    if (kind !== 'sedan' && kind !== 'taxi') return { ok: false, why: 'unknown vehicle' };
+    p.veh = kind;
     return { ok: true };
   }
   start(p: Player, siteId: string): Result {
@@ -666,6 +686,7 @@ export class Authority {
   hit(a: Player, to: string, dmg: number, k?: string, ry?: number): Result {
     const s = this.s;
     if (a.st !== 'ACTIVE') return { ok: false, why: 'not active' };
+    if (a.veh) return { ok: false, why: 'driving' };
     if (!(dmg > 0)) return { ok: false, why: 'bad damage' };
     // a melee weapon in hand: its own damage, reach and pace (the authority's numbers, not the client's)
     const mw = WEAPONS[this.inHand(a)];
@@ -704,6 +725,7 @@ export class Authority {
     t.lastHurt = s.now;
     if (t.hp > 0) return dmg;
     t.st = 'DOWNED';
+    t.veh = '';
     t.downAt = s.now;
     t.downBy = by;
     t.arrestBy = '';
@@ -949,6 +971,7 @@ export class Authority {
   shoot(p: Player, to: string | undefined, ry: number, aimed: boolean): Result {
     const s = this.s;
     if (p.st !== 'ACTIVE') return { ok: false, why: 'not active' };
+    if (p.veh) return { ok: false, why: 'driving' };
     const k = this.kit(p);
     const id = this.inHand(p),
       w = WEAPONS[id];

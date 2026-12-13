@@ -9,6 +9,7 @@ import { $, clamp, isTouch } from '../core/util';
 import { hostile } from '../combat/attacks';
 import { FIGHTERS } from '../combat/fighters';
 import { BOT_HOOK, turn } from '../combat/ai';
+import { DRIVE } from '../vehicles/drive';
 import { GUN_IN, MOVE_MUL } from '../combat/gunInput';
 import { gunDry, gunFired, gunReload, gunState, holdWeapon, loadWeapons, makeHeld, sfx, updGunFx, weaponsReady } from '../combat/guns';
 import { fighterLook } from '../characters/skins';
@@ -154,6 +155,7 @@ function playerGuns(v: View, me: any, dt: number) {
   const w = WEAPONS[id];
   const fire = !!(w && w.mag) && me.st === 'ACTIVE' && !f.inPrison && S.mode === 'play';
   GUN_IN.firearm = fire;
+  GUN_IN.slots = k ? [-1, 0, 1, 2].filter((s) => s < 0 || k.w[s]).length : 1;
   // send a loadout picked in the menu, while the window after entering the city is open
   if (k && !G.loadoutSent && k.win > v.now) {
     G.loadoutSent = true;
@@ -177,6 +179,10 @@ function playerGuns(v: View, me: any, dt: number) {
   if (G.pred.id !== id || now - G.pred.sentAt > 0.5 || a.m > G.pred.m) G.pred = { id, m: a.m, sentAt: G.pred.id === id ? G.pred.sentAt : 0 };
   G.cool -= dt;
   const reloading = !!g.rel || v.now < (k.rel || 0);
+  GUN_IN.reloading = reloading;
+  GUN_IN.canReload = !reloading && a.r > 0 && a.m < (w.mag || 0);
+  GUN_IN.scope = id === 'sniper';
+  GUN_IN.name = w.name;
   // a click or tap counts even if it comes while the weapon is still cycling (kept for a quarter second)
   if (GUN_IN.tap) {
     G.tapT = 0.25;
@@ -526,26 +532,13 @@ function buildHud() {
   lpanel.hidden = true;
 }
 let hudKey = '';
-const TOUCH_LABEL = { gun: ['Fire', 'Aim', 'Reload'], fist: ['Punch', 'Elbow', 'Head'] };
-let touchMode = '';
 function hud(v: View, me: any, dt: number) {
   const k = me && me.kit;
-  const show = !!k && S.mode === 'play' && me.st === 'ACTIVE' && !(player && player.inPrison);
+  const show = !!k && S.mode === 'play' && me.st === 'ACTIVE' && !(player && player.inPrison) && DRIVE.phase === 'foot';
   hudEl.hidden = !show;
   const id = inHandOf(k);
   const w = WEAPONS[id];
   xhair.hidden = !(show && w && w.mag);
-  if (isTouch) {
-    const mode = show && w && w.mag ? 'gun' : 'fist';
-    if (mode !== touchMode) {
-      touchMode = mode;
-      const L = TOUCH_LABEL[mode];
-      $('bA').textContent = L[0];
-      $('bF').textContent = L[1];
-      $('bG').textContent = L[2];
-    }
-    $('bF').classList.toggle('on', mode === 'gun' && GUN_IN.ads);
-  }
   if (!show) return;
   // slots
   const sk = k.w.join(',') + '|' + k.sel;
