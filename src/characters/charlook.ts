@@ -4,6 +4,7 @@
 // Both cost one small draw call or a few shader instructions per person and run on phones too.
 import * as T from 'three';
 import { envHooks, skyU } from '../environment/env';
+import { SH } from '../environment/shadows';
 
 /** Rim colour shared by every character material, set from the sky's horizon colour by the clock. */
 const RIM = { uRimCol: { value: new T.Color(0.2, 0.22, 0.26) } };
@@ -75,7 +76,11 @@ export function contactShadow() {
   return m;
 }
 const _v = new T.Vector3();
-/** Keep the disc under the hips, smaller and fainter as they rise off the ground (jumps, falls). */
+/**
+ * Keep the disc under the hips, smaller and fainter as they rise off the ground (jumps, falls). When people cast real
+ * sun shadows (any shadow profile but Off) the disc is only the occlusion right at the feet, where shadow maps are too
+ * coarse to darken the ground: small and faint. With shadows off it stays the person's only grounding.
+ */
 export function placeContactShadow(blob: T.Mesh, root: T.Object3D, hips: T.Object3D, scale: number) {
   if (!hips) return;
   hips.getWorldPosition(_v);
@@ -84,7 +89,8 @@ export function placeContactShadow(blob: T.Mesh, root: T.Object3D, hips: T.Objec
   const k = Math.max(0, 1 - lift / 1.4);
   blob.position.x = _v.x;
   blob.position.z = _v.z;
-  (blob.material as T.MeshBasicMaterial).opacity = 0.5 * k;
-  const s = 0.95 * scale * (0.7 + 0.3 * k);
+  const real = SH.profile !== 'off';
+  (blob.material as T.MeshBasicMaterial).opacity = (real ? 0.3 : 0.5) * k;
+  const s = (real ? 0.62 : 0.95) * scale * (0.7 + 0.3 * k);
   blob.scale.set(s, 1, s);
 }

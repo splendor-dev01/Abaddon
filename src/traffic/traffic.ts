@@ -9,6 +9,7 @@ import { AO_MAT, aoGeometry } from '../world/parked';
 import { _col, _o, sigPhase, updSignals } from '../world/furniture';
 import { seen } from '../core/cull';
 import { EDGES, NODES, edgePoint } from '../world/streets';
+import { tagShadow } from '../environment/shadows';
 
 /* ================= traffic ================= */
 export const CARS = [];
@@ -136,6 +137,7 @@ export function initTraffic() {
       m.castShadow = part === 'paint' || part === 'trim' || part === 'rubber';
       m.receiveShadow = part !== 'head' && part !== 'tail' && part !== 'beam' && part !== 'ao';
       m.frustumCulled = false;
+      if (m.castShadow) tagShadow(m, 'car');
       m.count = 0;
       if (part === 'beam' || part === 'ao') m.renderOrder = 1;
       scene.add(m);

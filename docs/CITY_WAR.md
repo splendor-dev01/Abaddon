@@ -347,6 +347,36 @@ G drops the weapon in hand, F picks up, B opens the loadout. Phone: with a gun i
 Aim assist picks the enemy closest to the crosshair (a wider cone on touch screens). Bots in solo play carry the same
 loadouts and shoot through the authority like anyone.
 
+## The global war
+
+Every operation in Midtown also counts toward one war between the factions that never resets (research and plan:
+`docs/product/ABADDON_GLOBAL_CONFLICT_RESEARCH.md`; audit: `docs/product/ABADDON_CURRENT_STATE_AUDIT.md`).
+
+- **Only decided outcomes score.** The authority reports what it decided (`Authority.onWar`): an incident it
+  resolved, an arrest, an escape, Midtown changing hands. The server's ledger (`server/war.ts`) turns these into
+  points. No client message becomes points.
+
+  | Outcome | Points |
+  | --- | --- |
+  | operation won (shared between the winning players who took part) | the incident's control value: store 10, gem 18, takeover 22, bank 25 |
+  | the same, with no human on the other side | half |
+  | a Hero arrests a Destroyer (same pair once per 15 min) | 2 to the Heroes |
+  | a Destroyer bribes or breaks out (once per 10 min) | 2 to the Destroyers |
+  | Midtown changes hands (control past ±30) | 50 to the faction |
+
+  Bots, police arrests and bot-only skirmishes score nothing. Each player can bring their side at most 60 points a
+  day as a guest, or 150 with an account. Solo play has no war at all.
+- **Players see it.** The command screen shows both totals, the operations won, arrests and escapes, and the latest
+  world history. After an outcome, each player who earned points gets a toast ("+12 war points for the Heroes · Bank
+  robbery"), and everyone gets the history line in the feed.
+- **It never resets.** The totals are kept apart from the city. On Cloudflare they live in Supabase `world_war` and
+  `world_history` (migration `supabase/migrations/20261213120000_global_war.sql`). The server adds to them through
+  `war_commit()` at most every 10 s, and only when something scored. Triggers refuse any update that lowers a total and
+  any delete. If loading the war fails, the server does not commit until it loads. The Node server keeps the same data
+  in `war.json` next to its state file (`CITYWAR_WAR`).
+- **Public read.** `GET /war` (Worker and Node server) returns the totals and the latest 30 history rows. Supabase
+  allows anyone to read both tables and nobody but the server's secret key to write them.
+
 ## Tests
 
 | Command | What it covers |
@@ -355,6 +385,7 @@ loadouts and shoot through the authority like anyone.
 | `npm run test:security` | Server-side checks (57): walls (inside a building, cutting through one, out of the district, a building corner), hits through a building, facing and the spinning attack, sign-in tokens (valid, other key, expired, wrong issuer, anonymous, bad user id, forged user, `alg: none`, key caching), guest-to-account, saved progress, nearby-only updates, idle disconnect, stale-player cleanup. |
 | `npm run test:server` | Real WebSocket clients against the server, fast-forwarded ×10 (47 or 48 checks depending on the random bribe outcome, about 2 minutes). The scripted players walk along the streets, since the server refuses moves through buildings. Covers validation and anti-exploit, two Destroyers captured by two Heroes, Hero victory, disconnect and reconnect, server restart keeping prisoners and the city, locked back door, bribe (success or failure, both handled), serving a sentence, a Destroyer victory and a Hero victory running at the same time, and accounts (guest to account, a second device, forged and expired tokens refused). |
 | `npm run test:cloudflare` | The same network test against the Cloudflare Worker in wrangler's local runtime, saving to a Supabase stand-in (`tests/mock-supabase.mjs`; needs `npm run build:cloudflare` first). It adds saved progress: only account players are saved, and after the city row is deleted and the Worker restarted, an account gets its money and stats back. |
+| `npm run test:war` | The global war ledger (32 checks): what scores and what does not (bots, police arrests, uncontested halves), per-player daily budgets, arrest and escape cooldowns, district changes and milestones, additions-only saving that never lowers a total. The network test also checks the war end to end: points after a real operation, history sent to everyone, forged messages ignored, the war surviving a restart. |
 | `npm run typecheck:server` | Typecheck of the server and the rules tests. `npm run typecheck:worker` for the Worker. |
 
 Browser checks (headless Chromium, screenshots) were run in both modes.

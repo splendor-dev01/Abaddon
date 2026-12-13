@@ -23,6 +23,7 @@ import { sfxCtx } from '../combat/guns';
 import { Input, VehicleState, advance, forwardSpeed, newState } from './sim';
 import { Box, Impact, collide } from './collide';
 import { DRIVABLE, DriveSpec } from './specs';
+import { KEY, LAYER } from '../environment/shadows';
 
 type Wheel = { node: T.Object3D; spin: T.Object3D; sign: number; front: boolean; idx: number; base: T.Quaternion };
 export type Car = {
@@ -88,7 +89,8 @@ function makeCar(spec: DriveSpec, kind: string, color: number, x: number, z: num
   const mats: Record<string, T.MeshStandardMaterial> = {};
   m.traverse((o: any) => {
     if (!o.isMesh) return;
-    o.castShadow = !isTouch;
+    o.castShadow = true; // the car is a 'car' caster on every shadow profile (environment/shadows.ts)
+    o.layers.enable(LAYER.car);
     o.receiveShadow = true;
     const list = Array.isArray(o.material) ? o.material : [o.material];
     const out = list.map((mt: T.MeshStandardMaterial) => {
@@ -398,6 +400,7 @@ let fPrev = false;
 export function updDriving(dt: number) {
   if (!proto && S.mode === 'play') loadCarModel();
   if (DRIVE.msgT > 0) DRIVE.msgT -= dt;
+  KEY.car.on = false; // the headlight key light (environment/shadows.ts) follows only a car being driven
   // F / gamepad Y: in or out (City War's own F actions come first)
   const f = !!keys.KeyF;
   const fDown = f && !fPrev;
@@ -468,6 +471,14 @@ export function updDriving(dt: number) {
   syncPlayer(c);
   pushPeople(c);
   lamps(c, inp.brake > 0.1 && c.st.gear > 0 && forwardSpeed(c.st) > 0.3, dt);
+  {
+    const on = DRIVE.lights === 1 || (DRIVE.lights === 0 && dusk > 0.3);
+    const fx = Math.sin(c.st.yaw),
+      fz = Math.cos(c.st.yaw),
+      p = centre(c),
+      ahead = c.spec.L / 2 - 0.15;
+    Object.assign(KEY.car, { on, x: p.x + fx * ahead, y: 0.72, z: p.z + fz * ahead, fx, fz });
+  }
   engine(c.st.rpm / c.spec.redline, inp.throttle, true);
   horn(!!keys.KeyH || HORN.on);
   if (imp && imp.speed > 2.5 && hitCd <= 0) {

@@ -3,11 +3,16 @@ import * as T from 'three';
 import { LEGACY_LIGHT, camera, hemi, renderer, scene, sun } from '../core/renderer';
 import { TAU, canvasEl, clamp, col, crand, isTouch, LITE, lerp, mulberry, rnd, smooth } from '../core/util';
 import { GA, GBv } from '../data/nyc';
+import { SH, fitSun } from './shadows';
 /* ================= environment: sky, time of day, weather ================= */
 export const ENV = {
   tod: 17.6,
   auto: false,
   rain: false,
+  /** overcast without rain: soft shadows, flat light */
+  cloudy: false,
+  /** daylight sky-fill factor (1 under cloud, lower under a clear sky): updEnv, used by look.ts */
+  fillK: 1,
   // high everywhere (phones get their own high profile below); the lighter mode after a lost 3D context starts low
   // phones that report little memory (navigator.deviceMemory, Chrome on Android) start a step lower
   quality: LITE ? 'low' : isTouch && (navigator as any).deviceMemory && (navigator as any).deviceMemory <= 2 ? 'low' : isTouch && (navigator as any).deviceMemory && (navigator as any).deviceMemory <= 4 ? 'medium' : 'high',
@@ -289,9 +294,17 @@ export function updEnv(dt, focus) {
   const q = QUAL[ENV.quality];
   (scene.fog as T.Fog).far = ENV.rain ? Math.min(900, q.fog) : q.fog;
   (scene.fog as T.Fog).near = ENV.rain ? 60 : q.fog * 0.3;
-  const rainK = ENV.rain ? 0.35 : 1;
+  // cloud cover eases in and out (about 4 s) so the light does not jump when the weather changes
+  SH.cloud += ((ENV.rain ? 0.85 : ENV.cloudy ? 0.6 : 0) - SH.cloud) * Math.min(1, dt * 0.25);
+  const rainK = ENV.rain ? 0.35 : 1 - 0.5 * SH.cloud;
+  // Sun against sky fill under a clear sky. Measured on an 18% grey card in open sky, the old balance made sunlit
+  // surfaces only 2.4x brighter than shaded ones at noon (1.8x mid-afternoon); real clear days are about 4-6x. That is
+  // why shadows read as faint smudges. By day the fill drops 45% and the sun rises 40%, which keeps sunlit surfaces
+  // as bright as before and gives shade its real depth (about 4.5x at noon). Clouds bring the old flat balance back.
+  const clear = day * (1 - SH.cloud);
+  ENV.fillK = 1 - 0.45 * clear;
   if (el > -0.02) {
-    sun.intensity = 2.3 * smooth(-0.02, 0.2, el) * rainK * LEGACY_LIGHT;
+    sun.intensity = 2.3 * smooth(-0.02, 0.2, el) * rainK * (1 + 0.4 * clear) * LEGACY_LIGHT;
     sun.color.set('#ffae66').lerp(_c2.set('#fff1dc'), smooth(0.02, 0.45, el));
     sun.position.copy(SUNV);
   } else {
@@ -301,7 +314,7 @@ export function updEnv(dt, focus) {
     sun.position.copy(SUNV).multiplyScalar(-1);
     sun.position.y = Math.abs(sun.position.y) + 0.4;
   }
-  hemi.intensity = ((0.05 + 0.95 * day) * (ENV.rain ? 0.75 : 1) + 0.025) * LEGACY_LIGHT;
+  hemi.intensity = ((0.05 + 0.95 * day) * (ENV.rain ? 0.75 : 1 + 0.15 * SH.cloud) * ENV.fillK + 0.025) * LEGACY_LIGHT;
   // night fill: the sky glow above (city light reflected by haze), sodium and LED light bounced off the street below
   hemi.color.set('#cfe0ff').lerp(_c2.set('#5a5468'), night);
   hemi.groundColor.set('#8d7c6c').lerp(_c2.set('#3a2c20'), night);
@@ -311,17 +324,14 @@ export function updEnv(dt, focus) {
   stars.material.opacity = night * (ENV.rain ? 0 : 0.22);
   for (const c of clouds) {
     c.material.color.copy(_ch).lerp(_c2.set('#ffffff'), day * 0.6);
-    c.material.opacity = c.userData.base * (ENV.rain ? 1.6 : 1) * (0.35 + 0.65 * Math.max(day, sunset));
+    c.material.opacity = c.userData.base * (ENV.rain ? 1.6 : 1 + 0.8 * SH.cloud) * (0.35 + 0.65 * Math.max(day, sunset));
   }
   waterMat.color.set('#2a5878').lerp(_c2.set('#0a1322'), night).convertSRGBToLinear();
   waterMat.specular.setScalar(0.25 + 0.5 * day * rainK + 0.2 * sunset);
   waterNormal.offset.x += dt * 0.004;
   waterNormal.offset.y += dt * 0.0025;
   rain.visible = ENV.rain;
-  if (focus) {
-    sun.target.position.set(focus.x, 0, focus.z);
-    const p = sun.position.clone().normalize();
-    sun.position.set(focus.x + p.x * 420, Math.max(40, p.y * 420), focus.z + p.z * 420);
-  }
+  // the sun's shadow area: ahead of the camera, snapped to whole texels (environment/shadows.ts)
+  if (focus) fitSun(focus);
   for (const h of envHooks) h(day, night);
 }

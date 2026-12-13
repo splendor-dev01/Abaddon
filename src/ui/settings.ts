@@ -1,6 +1,7 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 import { renderer, scene, sun } from '../core/renderer';
-import { GOV, pixelRatio } from '../core/governor';
+import { GOV, SHADOW, pixelRatio } from '../core/governor';
+import { PROFILES, SH, applyShadows, setShadowProfile } from '../environment/shadows';
 import { player } from '../core/state';
 import { $, LITE } from '../core/util';
 import { resize } from '../core/viewport';
@@ -13,16 +14,10 @@ import { nearestRoad } from '../world/streets';
 export function applyQuality() {
   const q = QUAL[ENV.quality];
   renderer.setPixelRatio(pixelRatio());
-  const sh = q.shadow;
-  if (renderer.shadowMap.enabled !== sh) {
-    renderer.shadowMap.enabled = sh;
-    sun.castShadow = sh;
-    scene.traverse((o: any) => {
-      if (o.material) {
-        (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => (m.needsUpdate = true));
-      }
-    });
-  }
+  // shadows have their own profile (environment/shadows.ts); an automatic one follows the graphics preset down
+  if (SH.auto && !q.shadow && SH.profile !== 'off' && SH.profile !== 'low') SH.profile = 'low';
+  applyShadows();
+  SHADOW.base = SHADOW.every = SH.p ? SH.p.every : 1;
   if (pedTorso) {
     const n = Math.min(PEDS.length, q.peds);
     pedTorso.count = pedHead.count = pedLegL.count = pedLegR.count = n;
@@ -42,9 +37,18 @@ export function syncSettings() {
   $('sAuto').checked = ENV.auto;
   $('sStats').checked = ENV.stats;
   $('sAdapt').checked = GOV.on;
-  for (const b of $('sWeather').children)
-    b.setAttribute('aria-pressed', (b.dataset.v === 'rain') === ENV.rain ? 'true' : 'false');
-  for (const b of $('sQual').children) b.setAttribute('aria-pressed', b.dataset.v === ENV.quality ? 'true' : 'false');
+  const w = ENV.rain ? 'rain' : ENV.cloudy ? 'cloudy' : 'clear';
+  for (const b of $('sWeather').children) b.setAttribute('aria-pressed', b.dataset.v === w ? 'true' : 'false');
+  for (const b of $('sShadow').children) b.setAttribute('aria-pressed', b.dataset.v === SH.profile ? 'true' : 'false');
+  $('sShadowL').textContent = SH.auto ? '(automatic)' : '';
+  for (const b of $('sShadow').children)
+  b.addEventListener('click', () => {
+    setShadowProfile(b.dataset.v);
+    SHADOW.base = SHADOW.every = SH.p ? SH.p.every : 1;
+    syncSettings();
+  });
+void PROFILES;
+for (const b of $('sQual').children) b.setAttribute('aria-pressed', b.dataset.v === ENV.quality ? 'true' : 'false');
 }
 export function fmtTime(t) {
   const h = Math.floor(t),
@@ -76,6 +80,7 @@ $('sStats').addEventListener('change', (e) => {
 for (const b of $('sWeather').children)
   b.addEventListener('click', () => {
     ENV.rain = b.dataset.v === 'rain';
+    ENV.cloudy = b.dataset.v === 'cloudy';
     syncSettings();
   });
 for (const b of $('sQual').children)

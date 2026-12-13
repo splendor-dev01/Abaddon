@@ -34,6 +34,12 @@ function ok(c, msg) {
   }
 }
 const section = (s) => console.log('\n' + s);
+/** The global war over HTTP, as the game's war screen reads it (server/citywar-server.ts and cloudflare/worker.ts /war). */
+async function getWar() {
+  // the Worker answers from the object's memory; give the hub a moment to score what just happened
+  await sleep(300);
+  return (await fetch(`http://localhost:${PORT}/war`)).json();
+}
 
 /* ---------------------------------------------------------------- streets */
 // The server refuses movement through buildings, so scripted players walk the streets like real ones: a path on a
@@ -180,6 +186,9 @@ class Client {
     this.v = null;
     this.me = '';
     this.chats = [];
+    this.war = null; // the global war as the server sent it (server/war.ts)
+    this.hist = [];
+    this.warp = [];
   }
   connect() {
     return new Promise((res, rej) => {
@@ -223,6 +232,9 @@ class Client {
           this.wait.delete(d.n);
           if (w) w(d.r);
         } else if (d.t === 'chat') this.chats.push(d);
+        else if (d.t === 'war') this.war = d.war;
+        else if (d.t === 'hist') this.hist.push(d.r);
+        else if (d.t === 'warp') this.warp.push(d);
       });
     });
   }
@@ -393,6 +405,26 @@ async function main() {
   ok(H1.v.city.totals.heroWins === 1 && H1.v.city.history.length === 1, 'the city records the Hero victory');
   ok(V1.p.sentenceEnd > V1.v.now, 'Destroyer has a sentence: ' + Math.round(V1.p.sentenceEnd - V1.v.now) + ' s left');
 
+  section('the global war: points from decided outcomes only');
+  ok(H1.war && H1.war.h === 0 && H1.war.v === 0, 'a fresh war starts at 0 - 0 and every player is told on joining');
+  const war1 = await getWar();
+  ok(war1.war.h > 0 && war1.war.v === 0, `the Heroes' win and arrests scored for the Heroes only (${war1.war.h} - ${war1.war.v})`);
+  ok(war1.war.ops.h === 1, 'the war counts the operation the Heroes stopped');
+  const opRow = war1.history.find((r) => r.kind === 'operation');
+  ok(opRow && opRow.side === 'h' && opRow.points > 0 && /bodega|9th Ave/i.test(opRow.title), 'the operation is written into world history: ' + (opRow && opRow.title));
+  ok(H1.hist.some((r) => r.kind === 'operation') && V1.hist.some((r) => r.kind === 'operation'), 'every connected player is sent the new history');
+  const credH = [...H1.warp, ...H2.warp].reduce((a, w) => a + w.pts, 0);
+  ok(credH > 0 && [...H1.warp, ...H2.warp].every((w) => w.side === 'h'), `the Heroes who played are told what they brought (${credH} points)`);
+  ok(V1.warp.length === 0 && V2.warp.length === 0, 'the losing Destroyers get no war points');
+  // nothing a client sends turns into points: repeated or forged commands do nothing to the score
+  for (const c of [{ t: 'start', site: 'bank42' }, { t: 'arrest', to: V1.me }, { t: 'hit', to: V2.me, dmg: 999 }, { t: 'war', h: 9999 }, { t: 'pts', side: 'h', n: 50 }])
+    await Promise.race([H1.send(c), sleep(400)]);
+  H1.ws.send(JSON.stringify({ t: 'warp', pts: 9999, side: 'h' }));
+  H1.ws.send(JSON.stringify({ t: 'hist', r: { title: 'forged' } }));
+  await sleep(1200);
+  const war1b = await getWar();
+  ok(war1b.war.h === war1.war.h && war1b.war.v === war1.war.v && !war1b.history.some((r) => r.title === 'forged'), 'forged war messages and pointless commands change nothing');
+
   section('disconnect and reconnect');
   const sent1 = V1.p.sentenceEnd,
     id1 = V1.me;
@@ -415,6 +447,8 @@ async function main() {
   await Promise.all([V1, V2, H1, H2].map((c) => c.connect()));
   ok(V1.me === id1 && V1.p.st === 'IMPRISONED' && V1.p.sentenceEnd === sent1, 'after a restart the prisoner is still in prison with the same sentence');
   ok(H1.v.city.control === before.control && H1.v.city.history.length === before.hist, 'city control and history survive the restart');
+  const war2 = await getWar();
+  ok(war2.war.h === war1.war.h && war2.war.v === war1.war.v && war2.history.length >= war1.history.length, `the global war survives the restart (${war2.war.h} - ${war2.war.v})`);
 
   section('prison: locked back door, bribe, escape or failure, serving time');
   r = await V2.walk(-20, 0, true);
@@ -444,9 +478,9 @@ async function main() {
   await until(() => (V1.v.siteCool.bodega44 || 0) < V1.v.now, 20000, 'bodega cooldown');
   await Promise.all([V1.walk(SITE.bodega44.x, SITE.bodega44.z), V2.walk(SITE.gems47.x, SITE.gems47.z)]);
   r = await V1.send({ t: 'start', site: 'bodega44' });
-  ok(r.ok, 'Vex starts a second bodega robbery');
+  ok(r.ok, 'Vex starts a second bodega robbery' + (r.ok ? '' : ' (' + r.why + ')'));
   r = await V2.send({ t: 'start', site: 'gems47' });
-  ok(r.ok, 'Rook starts a gem theft at the same time');
+  ok(r.ok, 'Rook starts a gem theft at the same time' + (r.ok ? '' : ' (' + r.why + ')'));
   const live = () => Object.values(H1.v.incidents).filter((i) => !i.ended);
   ok(await until(() => live().length === 2, 3000, 'two incidents'), 'two incidents run at once');
   const inc2 = live().find((i) => i.site === 'bodega44'),
@@ -466,6 +500,17 @@ async function main() {
   ok(c.totals.heroWins === 2 && c.totals.destroyerWins === 1 && c.history.length === 3, 'the city history has all three outcomes');
   ok(c.control !== control1, `city control moved with the outcomes (${control1} -> ${c.control}, ${c.status})`);
   ok(V1.p.stats.won >= 1 && V1.p.cash > 0, 'the Destroyer who got away is rewarded by the server');
+  const war3 = await getWar();
+  ok(war3.war.v > 0 && war3.war.ops.v === 1, `the Destroyers' getaway scored for the Destroyers (${war3.war.h} - ${war3.war.v})`);
+  ok(war3.war.h >= war2.war.h && war3.war.v >= war2.war.v, 'war totals only ever go up');
+  ok(V1.warp.some((w) => w.side === 'v' && w.pts > 0), 'the Destroyer who got away is told the points they brought');
+  const hrow = war3.history.find((r) => r.kind === 'operation' && r.side === 'v');
+  // contested means a Hero took part (was within 80 m during the operation, or arrested someone in it)
+  const contested2 = (H1.v.incidents[inc2.id].heroes || []).length > 0;
+  ok(
+    hrow && hrow.points > 0 && /uncontested/.test(hrow.detail) === !contested2 && hrow.points === (contested2 ? 10 : 5),
+    `the getaway is history at ${contested2 ? 'full points (Heroes were there)' : 'half points (nobody contested it)'}: ${hrow && hrow.points}`,
+  );
 
   section('accounts (Supabase sign-in) and saved progress');
   const U1 = '0b6a1c2e-1111-4a5b-9c8d-0123456789ab';
@@ -517,7 +562,9 @@ main()
   .finally(() => {
     if (srv && srv.exitCode === null) CF ? process.kill(-srv.pid, 'SIGKILL') : srv.kill('SIGKILL');
     if (mock) mock.kill();
-    rmSync(DIR, { recursive: true, force: true });
+    // CITYWAR_KEEP=1 keeps the server's files (city state, war.json) to look at or to start a server from
+    if (process.env.CITYWAR_KEEP) console.log('kept the server data in ' + DIR);
+    else rmSync(DIR, { recursive: true, force: true });
     console.log(`\n${passed} passed, ${failed} failed`);
     process.exit(failed ? 1 : 0);
   });

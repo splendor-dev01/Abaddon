@@ -22,7 +22,8 @@ import './traffic/traffic';
 import { warmShaders } from './core/warmup';
 import { MergedBlocks } from './world/loTiles';
 import { setPrisonLighting } from './conflict/prison';
-import { phoneCasters, updateCull } from './core/cull';
+import { updateCull } from './core/cull';
+import { KEY, SH, setShadowProfile, shadowStats, updKeyLights } from './environment/shadows';
 import { PARKED, drawParked, initParked, planParking, updParked } from './world/parked';
 import './crowds/peds';
 import './navigation/nav';
@@ -283,7 +284,6 @@ function render() {
     // draw only what somebody can see (core/cull.ts): after the camera has moved, right before rendering
     if (isTouch) {
       const now = performance.now();
-      phoneCasters(scene, now);
       if (now > treeT) {
         treeT = now + 400;
         cullTrees(camera.position.x, camera.position.z, 240);
@@ -380,6 +380,7 @@ function update(dt) {
   // in prison the city keeps streaming around the spot where the player was taken
   const fx = S.mode === 'flyover' ? { x: camera.position.x, z: camera.position.z } : player.inPrison ? CW.cityPos : player;
   updEnv(dt, player);
+  updKeyLights(dt, ENV.night, player);
   updDistrict(fx.x, fx.z, S.time, ENV.rain, (scene.fog as T.Fog).color);
   updParked(fx.x, fx.z);
   const inPr = player && player.inPrison && S.mode !== 'flyover';
@@ -464,6 +465,10 @@ window.__fl = {
   geoFreeInfo,
   DRIVE,
   DRIVE_DEBUG,
+  SH,
+  KEY,
+  setShadowProfile,
+  shadowStats,
 };
 boot().catch((e) => {
   console.error(e);

@@ -11,6 +11,7 @@ import { PUSHERS } from './collision';
 import { seen } from '../core/cull';
 import { camera } from '../core/renderer';
 import { DIST } from './district';
+import { tagShadow } from '../environment/shadows';
 
 export type Slot = { x: number; z: number; yaw: number; kind: VehicleKind; color: number; L: number; W: number; idx: number; hidden?: boolean };
 const SLOTS: Slot[] = [];
@@ -198,6 +199,7 @@ export function initParked(scene: T.Scene) {
   SHADOW_BOX.count = 0;
   SHADOW_BOX.frustumCulled = false;
   SHADOW_BOX.castShadow = true;
+  tagShadow(SHADOW_BOX, 'car');
   scene.add(SHADOW_BOX);
 }
 let SHADOW_BOX: T.InstancedMesh | null = null;

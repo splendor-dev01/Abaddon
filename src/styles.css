@@ -379,3 +379,16 @@ body:not(.vil) .cb-xl{border-color:rgba(90,220,140,.6)}
 body.touch #vehHud{right:auto;left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom,0px))}
 body.touch #vehHud .vs{font-size:40px}
 #vehPrompt{position:fixed;z-index:5;left:50%;bottom:120px;transform:translateX(-50%);padding:8px 14px;border-radius:20px;background:rgba(8,12,22,.75);border:1px solid rgba(255,255,255,.2);font:600 14px/1 var(--body);color:var(--bone);pointer-events:none}
+/* the global war on the command screen (src/ui/command.ts) */
+.battle.war .wscore{display:flex;justify-content:space-between;gap:12px;margin-bottom:8px}
+.battle.war .wscore span{display:flex;flex-direction:column;font-size:12px;color:var(--dim)}
+.battle.war .wscore span.v{text-align:right}
+.battle.war .wscore em{font-style:normal;font-size:26px;font-weight:700;line-height:1.1;color:var(--hero)}
+.battle.war .wscore span.v em{color:var(--vill)}
+.battle.war .cnote{margin:8px 0 0}
+.whist{list-style:none;margin:0 0 12px;padding:0;display:flex;flex-direction:column;gap:6px}
+.whist li{background:var(--raised);border:1px solid var(--line2);border-left:3px solid var(--line2);border-radius:6px;padding:7px 10px}
+.whist li.h{border-left-color:var(--hero)}.whist li.v{border-left-color:var(--vill)}
+.whist li b{display:block;font-weight:600;font-size:13.5px}
+.whist li small{display:block;font-size:12px;color:var(--dim);margin-top:2px}
+.whist li.empty{font-size:13px;color:var(--dim)}

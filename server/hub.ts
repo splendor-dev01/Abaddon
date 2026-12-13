@@ -11,6 +11,8 @@
 import { Authority, RULES_VERSION } from '../src/conflict/rules.ts';
 import type { Cmd, Side, Stats } from '../src/conflict/rules.ts';
 import type { Walls } from '../src/conflict/walls.ts';
+import { War } from './war.ts';
+import type { WarTotals, HistoryRow } from './war.ts';
 
 export type Saved = {
   state: any;
@@ -45,6 +47,8 @@ export type HubOpts = {
   verify?: (jwt: string) => Promise<Account | null>;
   /** Load an account's saved progress when its player is not in the city (new device, after cleanup, new city). */
   loadProgress?: (sub: string) => Promise<Pick<Progress, 'cash' | 'stats'> | null>;
+  /** The global war as saved (server/war.ts): totals that never go down, and recent history. */
+  war?: { totals?: Partial<WarTotals> | null; history?: HistoryRow[] | null };
 };
 type Client = { sock: Sock; id: string; sub: string; chatAt: number; known: Set<string>; last: number };
 
@@ -78,6 +82,8 @@ export class Hub {
   /** Set when the world changed since the last snapshot() (the hosts skip saves otherwise). */
   dirty = false;
   private opts: HubOpts;
+  /** The global war: scored here from the authority's decided outcomes, saved by the host (see war.ts). */
+  war: War;
 
   constructor(bases: Record<Side, { x: number; z: number }>, saved: Saved | null, opts: HubOpts = {}) {
     this.opts = opts;
@@ -93,6 +99,25 @@ export class Hub {
     this.seen = (saved && saved.seen) || {};
     this.nextP = (saved && saved.nextP) || 1;
     for (const [sub, id] of Object.entries(this.accounts)) if (this.A.s.players[id]) this.subOf[id] = sub;
+    this.war = new War(opts.war);
+    this.A.onWar = (e) => {
+      this.war.score(e, (id) => {
+        const p = this.A.s.players[id];
+        return p ? { name: p.name, side: p.side, human: !p.bot, account: !!this.subOf[id] } : null;
+      });
+    };
+    this.war.onRow = (r) => this.broadcast(JSON.stringify({ t: 'hist', r }));
+    this.war.onCredit = (c) => {
+      const m = JSON.stringify({ t: 'warp', pts: c.pts, side: c.side, why: c.why, total: this.war.t[c.side] });
+      for (const o of this.clients) if (o.id === c.to && o.sock.isOpen()) o.sock.send(m);
+    };
+  }
+  private broadcast(m: string) {
+    for (const o of this.clients)
+      if (o.sock.isOpen())
+        try {
+          o.sock.send(m);
+        } catch (e) {}
   }
   now() {
     return this.t0 + (real() - this.wall0) * Math.max(1, this.opts.scale || 1);
@@ -116,6 +141,7 @@ export class Hub {
       control: c.control,
       status: c.status,
       online: this.clients.size,
+      war: this.war.summary(),
       incidents: Object.values(this.A.s.incidents).filter(
         (i: any) => !['COMPLETED', 'FAILED', 'CANCELLED'].includes(i.st),
       ).length,
@@ -289,6 +315,7 @@ export class Hub {
     this.seen[id] = real();
     this.dirty = true;
     sock.send(JSON.stringify({ t: 'welcome', id, side: p.side, account: !!acct, why: r.ok ? '' : r.why }));
+    sock.send(JSON.stringify({ t: 'war', war: this.war.summary(), history: this.war.history }));
     sock.send(JSON.stringify({ t: 'state', v: A.view(id) }));
     this.log(`${p.name} (${id}${acct ? ', account' : ', guest'}) joined as ${p.side}, ${p.st}`);
     return cl;
@@ -357,7 +384,10 @@ export class Hub {
           if (c.known.has(id)) for (const k of STATIC_KEYS) delete p[k];
         }
         v.lite = 1;
-      } else v.full = 1;
+      } else {
+        v.full = 1;
+        v.war = { h: this.war.t.h, v: this.war.t.v };
+      }
       for (const id in v.players) c.known.add(id);
       try {
         c.sock.send(JSON.stringify({ t: 'state', v }));

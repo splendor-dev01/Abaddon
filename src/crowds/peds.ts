@@ -16,6 +16,7 @@ import { bloodBurst, bloodPool, popup, sparkBurst } from '../combat/effects';
 import { ease } from '../characters/pose';
 import { CW_HOOK, hit } from '../combat/attacks';
 import { feedLine } from '../ui/hud';
+import { tagShadow } from '../environment/shadows';
 /* ================= sidewalk crowds =================
    Every pedestrian is simulated here. Far away they are drawn as lightweight instanced figures; the ones nearest
    the camera are drawn as full skinned people (MakeHuman bodies, everyday clothes, motion-captured walk/run)
@@ -61,6 +62,7 @@ export function initPeds() {
     m.frustumCulled = false;
     m.visible = BOX_PEDS;
     m.castShadow = !isTouch;
+    tagShadow(m, 'person');
     scene.add(m);
   }
   const shirts = [

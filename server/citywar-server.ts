@@ -7,7 +7,8 @@
 //
 // Run:  node --experimental-strip-types server/citywar-server.ts
 // Env:  PORT (default 8787), SUPABASE_URL (optional: accept signed-in players of that project), CITYWAR_DATA (state file, default server/data/citywar-state.json),
-//       CITYWAR_SENTENCE (seconds, default 240),
+//       CITYWAR_WAR (the global war: totals and history, default server/data/war.json; kept apart from the city so a
+//       new or lost city never resets it), CITYWAR_SENTENCE (seconds, default 240),
 //       CITYWAR_TIME_SCALE (testing only: game seconds per real second, default 1; the network test runs at 10)
 //       CITYWAR_STATIC (folder of the built game, default dist/ when it exists): the server then also serves the
 //       game, and pages it serves connect back to it on their own (same origin), so one URL is the online game.
@@ -28,6 +29,7 @@ import { makeWalls } from '../src/conflict/walls.ts';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 8787);
 const DATA = resolve(process.env.CITYWAR_DATA || resolve(HERE, 'data/citywar-state.json'));
+const WARF = resolve(process.env.CITYWAR_WAR || resolve(dirname(DATA), 'war.json'));
 if (process.env.CITYWAR_SENTENCE) CFG.sentence = Math.max(30, Number(process.env.CITYWAR_SENTENCE) || CFG.sentence);
 
 // faction bases: the same points the game uses (src/data/nyc.ts), from the district's street grid
@@ -41,6 +43,14 @@ try {
 } catch (e) {
   console.error('[citywar] could not read', DATA, e);
 }
+let warSaved: any = null;
+try {
+  if (existsSync(WARF)) warSaved = JSON.parse(readFileSync(WARF, 'utf8'));
+} catch (e) {
+  // never start the war from zero over a file that exists but cannot be read: stop instead
+  console.error('[citywar] could not read', WARF, e);
+  process.exit(1);
+}
 // the rules, tokens, handshake, limits and state messages live in the hub (shared with cloudflare/worker.ts)
 // SUPABASE_URL (optional): accept players signed in with that Supabase project (their tokens are checked with its
 // public keys); without it everyone plays as a guest
@@ -48,16 +58,29 @@ const hub = new Hub(BASES, saved, {
   scale: Number(process.env.CITYWAR_TIME_SCALE) || 1,
   walls: makeWalls(MD),
   verify: process.env.SUPABASE_URL ? makeVerifier(process.env.SUPABASE_URL) : undefined,
+  war: warSaved,
 });
+function write(file: string, data: string) {
+  mkdirSync(dirname(file), { recursive: true });
+  const tmp = file + '.tmp';
+  writeFileSync(tmp, data);
+  renameSync(tmp, file); // atomic: a crash never leaves half a file
+}
 function save() {
   try {
-    mkdirSync(dirname(DATA), { recursive: true });
-    const tmp = DATA + '.tmp';
-    writeFileSync(tmp, JSON.stringify(hub.snapshot()));
-    renameSync(tmp, DATA); // atomic: a crash never leaves half a file
+    write(DATA, JSON.stringify(hub.snapshot()));
   } catch (e) {
     console.error('[citywar] save failed', e);
   }
+  // one server writes this file, so its totals are the truth; points only ever add up
+  if (hub.war.dirty)
+    try {
+      const p = hub.war.pending();
+      write(WARF, JSON.stringify({ totals: hub.war.t, history: hub.war.history }));
+      hub.war.committed(p);
+    } catch (e) {
+      console.error('[citywar] war save failed', e);
+    }
 }
 const status = () => hub.status();
 
@@ -139,6 +162,10 @@ const http = createServer((req, res) => {
       'cache-control': 'no-store',
     });
     return res.end(status());
+  }
+  if (path === '/war') {
+    res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'no-store' });
+    return res.end(JSON.stringify({ war: hub.war.summary(), history: hub.war.history }));
   }
   if (path === '/favicon.ico') return (res.writeHead(204), res.end());
   if (SERVE && (req.method === 'GET' || req.method === 'HEAD')) {

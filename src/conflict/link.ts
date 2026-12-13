@@ -4,6 +4,7 @@
 //   and draws the state the server sends back, so captures, sentences, money and city control are decided there.
 import { Authority, Cmd, Result, Side, View, WorldState } from './rules';
 import { accessToken, refresh } from '../net/account';
+import { addMine, addRow, setTotals, setWar } from './warfront';
 
 export interface Link {
   kind: 'local' | 'server';
@@ -71,6 +72,7 @@ export class NetLink implements Link {
   onResult = (_c: Cmd, _r: Result) => {};
   onStatus = (_s: string) => {};
   onChat = (_m: { ch: string; from: string; side: string; text: string }) => {};
+  onWar = (_e: any) => {};
   chat(ch: string, text: string) {
     if (!this.connected) return;
     this.ws.send(JSON.stringify({ t: 'chat', ch, text }));
@@ -152,8 +154,20 @@ export class NetLink implements Link {
           delete v.lite;
         }
         delete v.full;
+        if (v.war) setTotals(v.war);
+        delete v.war;
         this.v = v;
       } else if (d.t === 'chat') this.onChat(d);
+      // the global war (server/war.ts): totals and history on joining, new history as it happens, and the points
+      // this player's play just brought their faction
+      else if (d.t === 'war') setWar(d.war, d.history);
+      else if (d.t === 'hist') {
+        addRow(d.r);
+        this.onWar({ k: 'hist', r: d.r });
+      } else if (d.t === 'warp') {
+        addMine(d.pts);
+        this.onWar({ k: 'pts', pts: d.pts, side: d.side, why: d.why, total: d.total });
+      }
       else if (d.t === 'res') {
         const c = this.sent.get(d.n);
         this.sent.delete(d.n);

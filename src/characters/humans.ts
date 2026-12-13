@@ -4,6 +4,7 @@
 // body carries a region (`_region`) so covered regions can be painted as suit/clothing or hidden.
 import { capImage, capObject } from '../core/texcap';
 import * as T from 'three';
+import { LAYER } from '../environment/shadows';
 import { addRim, contactShadow, placeContactShadow } from './charlook';
 import { seen } from '../core/cull';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -561,6 +562,7 @@ export class Human {
       if (o.isBone) this.bones[o.name] = o;
       if (o.isMesh) {
         o.castShadow = true;
+        o.layers.enable(LAYER.person); // a person for the shadow profiles (environment/shadows.ts)
         o.frustumCulled = false; // skinned bounds do not follow the animation
         const geo = o.geometry as T.BufferGeometry;
         if (isMH(o.name)) {

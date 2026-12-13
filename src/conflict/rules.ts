@@ -336,6 +336,16 @@ export type Cmd =
   | { t: 'drop'; n?: number }
   | { t: 'pickup'; id: string; n?: number };
 export type Result = { ok: boolean; why?: string; a?: any };
+/**
+ * A decided outcome the authority reports to whoever hosts it (server/war.ts scores the global war from these). Only
+ * the authority creates them, from its own state: an incident it resolved, an arrest it completed, an escape it
+ * allowed, a change of who controls the district. Nothing a client sends becomes one directly.
+ */
+export type WarEvent =
+  | { k: 'incident'; inc: string; type: IncType; site: string; winner: Side; reason: string; by: string[]; heroes: string[] }
+  | { k: 'arrest'; who: string; by: string }
+  | { k: 'escape'; who: string; how: 'bribe' | 'tunnel' }
+  | { k: 'district'; from: CityStatus; to: CityStatus; control: number };
 
 const newStats = (): Stats => ({ captures: 0, arrested: 0, escapes: 0, won: 0, lost: 0, bribes: 0, incidents: 0 });
 const dist = (ax: number, az: number, bx: number, bz: number) => Math.hypot(ax - bx, az - bz);
@@ -347,6 +357,9 @@ export class Authority {
   walls: Walls | null = null;
   rng: () => number;
   bases: Record<Side, { x: number; z: number }>;
+  /** Set by the server (server/hub.ts): decided outcomes for the global war. Solo play leaves it unset. */
+  onWar: ((e: WarEvent) => void) | null = null;
+  private lastHeld: CityStatus | '' = '';
   constructor(bases: Record<Side, { x: number; z: number }>, saved?: WorldState | null, now = Date.now() / 1000, rng = Math.random) {
     this.bases = bases;
     this.rng = rng;
@@ -785,6 +798,7 @@ export class Authority {
     }
     const inc = s.incidents[t.inc];
     if (inc && a && !inc.heroes.includes(a.id)) inc.heroes.push(a.id);
+    if (this.onWar) this.onWar({ k: 'arrest', who: t.id, by });
     this.ev('arrest', `${t.name} was arrested by ${byName} and is being taken to the Midtown Detention Center.`, { to: t.id, side: 'h' });
   }
   bribe(p: Player): Result {
@@ -1201,6 +1215,7 @@ export class Authority {
       p.wantedUntil = s.now + CFG.wanted;
       p.stats.escapes++;
       s.city.totals.escapes++;
+      if (this.onWar) this.onWar({ k: 'escape', who: p.id, how });
     }
     this.place(p, this.spawnPoint(p.side, p.id), 0);
     this.rearm(p);
@@ -1376,6 +1391,8 @@ export class Authority {
     s.city.history.length = Math.min(s.city.history.length, 20);
     for (const o of Object.values(s.officers)) if (o.inc === inc.id && o.st !== 'down') o.st = 'gone';
     this.ev('outcome', (winner === 'h' ? 'Heroes stopped it. ' : 'The Destroyers got away with it. ') + reason, { inc: inc.id, side: winner });
+    if (this.onWar)
+      this.onWar({ k: 'incident', inc: inc.id, type: inc.type, site: inc.site, winner, reason, by: [...inc.by], heroes: [...inc.heroes] });
     this.updCity();
   }
   tickOfficer(o: Officer, dt: number) {
@@ -1448,6 +1465,11 @@ export class Authority {
           : c.control <= -30
             ? 'DESTROYER_CONTROLLED'
             : 'CONTESTED';
+    // who holds the district (ignoring the passing attack/recovery states); reported when it changes hands
+    const held: CityStatus = c.control >= 30 ? 'HERO_CONTROLLED' : c.control <= -30 ? 'DESTROYER_CONTROLLED' : 'CONTESTED';
+    if (this.lastHeld && held !== this.lastHeld && this.onWar)
+      this.onWar({ k: 'district', from: this.lastHeld, to: held, control: c.control });
+    this.lastHeld = held;
   }
   /** What a client needs: everything except other players' private details. */
   view(forId?: string) {

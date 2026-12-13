@@ -9,13 +9,17 @@ import { forNear, inBuilding, nearestEdge, pip } from './collision';
 import { PARKS } from './land';
 import { NODES, ROADS, nearestRoad } from './streets';
 import { groundAt, inDistrict } from './district';
+import { KEY, tagShadow } from '../environment/shadows';
 /* ---------- street furniture (instanced) ---------- */
 export function instanced(geoBuilder, mat, count) {
   const g = geoBuilder();
   const m = new T.InstancedMesh(g, mat, Math.max(1, count));
   m.count = 0;
-  m.castShadow = false;
-  m.receiveShadow = false;
+  // street furniture casts (tagged 'prop' so the shadow profiles can pick it: environment/shadows.ts); unlit glow
+  // parts are switched off again by their callers
+  m.castShadow = !(mat as any).isMeshBasicMaterial;
+  m.receiveShadow = !(mat as any).isMeshBasicMaterial;
+  tagShadow(m, 'prop');
   scene.add(m);
   return m;
 }
@@ -219,8 +223,9 @@ export function buildFurniture() {
       m.setColorAt(j, _col);
     });
     m.computeBoundingSphere();
-    m.castShadow = ENV.quality === 'high';
+    m.castShadow = true; // the shadow profile decides (tree layer)
     m.receiveShadow = true;
+    tagShadow(m, 'tree');
     scene.add(m);
     FURN.treeCells.push(m);
   }
@@ -237,6 +242,7 @@ export function buildFurniture() {
     FURN.glow.setMatrixAt(i, _o.matrix);
   });
   FURN.lamps.count = FURN.glow.count = lamps.length;
+  KEY.lamps = lamps as [number, number, number][];
   FURN.hyd = instanced(hydGeo, new T.MeshStandardMaterial({ vertexColors: true }), hyd.length);
   hyd.forEach((h, i) => {
     _o.position.set(h[0], 0, h[1]);

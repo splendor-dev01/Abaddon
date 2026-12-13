@@ -12,13 +12,15 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { SH } from './shadows';
 import { LEGACY_LIGHT, camera, hemi, renderer, scene } from '../core/renderer';
 import { ENV, envHooks, sky, skyU } from './env';
 import { loadRGBE } from '../street/sky';
 import { isTouch } from '../core/util';
 
 const BASE = import.meta.env.BASE_URL + 'assets/street/';
-export const LOOK = { ready: false, envK: 1, post: null as EffectComposer | null, bloom: null as UnrealBloomPass | null, grade: null as ShaderPass | null };
+export const LOOK = { ready: false, envK: 1, post: null as EffectComposer | null, bloom: null as UnrealBloomPass | null, grade: null as ShaderPass | null, ao: null as GTAOPass | null };
 
 const Grade = {
   uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uVig: { value: 0.38 }, uGrain: { value: 0.014 } },
@@ -95,6 +97,16 @@ function buildPost() {
   const rt = new T.WebGLRenderTarget(size.x, size.y, { type: T.HalfFloatType, samples: 4 });
   const c = new EffectComposer(renderer, rt);
   c.addPass(new RenderPass(scene, camera));
+  // ground-truth ambient occlusion, ULTRA shadows only (environment/shadows.ts): it draws the scene a second time for
+  // normals and depth, so it is a desktop extra. Small radius and a partial blend: contact darkening where walls meet
+  // the pavement and under cars, not black corners, and never in place of the sun's shadows.
+  LOOK.ao = new GTAOPass(scene, camera, size.x, size.y);
+  LOOK.ao.updateGtaoMaterial({ radius: 0.9, distanceExponent: 1.6, thickness: 1.2, scale: 1, samples: 12 });
+  LOOK.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+  LOOK.ao.blendIntensity = 0.55;
+  LOOK.ao.enabled = !!(SH.p && SH.p.ao);
+  c.addPass(LOOK.ao);
+  SH.onChange.push(() => LOOK.ao && (LOOK.ao.enabled = !!(SH.p && SH.p.ao)));
   LOOK.bloom = new UnrealBloomPass(new T.Vector2(size.x, size.y), 0.28, 0.45, 1.25);
   c.addPass(LOOK.bloom);
   LOOK.grade = new ShaderPass(Grade);
@@ -124,7 +136,7 @@ export function renderCity(t: number) {
 envHooks.push((day, night) => {
   if (!LOOK.ready) return;
   const rain = ENV.rain ? 0.7 : 1;
-  (scene as any).environmentIntensity = (0.03 + 0.84 * day + 0.08 * (1 - night)) * rain;
+  (scene as any).environmentIntensity = (0.03 + 0.84 * day + 0.08 * (1 - night)) * rain * ENV.fillK;
   // bloom is for light sources: by day sunlit paint and concrete pass the old threshold and haze the whole frame
   if (LOOK.bloom) {
     LOOK.bloom.threshold = 1.0 + 3.5 * day;

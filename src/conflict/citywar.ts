@@ -177,6 +177,11 @@ function connect() {
       cwToast(s === 'connected' ? 'Connected to the City War server.' : 'Lost the City War server. Reconnecting…');
     };
     l.onChat = (m) => chatPush(m.ch, m.from, m.text, m.side);
+    // the global war: the points this player's play earned, and the world's new history, as it happens
+    l.onWar = (e) => {
+      if (e.k === 'pts') cwToast(`+${e.pts} war points for the ${e.side === 'h' ? 'Heroes' : 'Destroyers'} · ${e.why}`);
+      else if (e.k === 'hist' && e.r) chatPush('system', 'World', e.r.title + (e.r.points ? ` (+${e.r.points})` : ''), e.r.side);
+    };
     CHAT.send = (ch, text) => l.chat(ch, text);
     CW.link = l;
     // signing in or out in the menu reconnects as that identity

@@ -5,7 +5,8 @@
 //
 //   /                the game (dist/)
 //   /ws              WebSocket: online City War (the game built with VITE_CITYWAR_SERVER=same-origin connects here)
-//   /status          status JSON (city control, players online, whether saving works)
+//   /status          status JSON (city control, players online, the global war, whether saving works)
+//   /war             the global war: faction totals since the war began and the latest history (public, read-only)
 //   /config          public settings the game needs for sign-in (Supabase URL and publishable key; both public)
 //   /health          liveness (kept from the first abaddon-api Worker)
 //   /supabase-check  can the Worker reach Supabase Auth (kept from the first abaddon-api Worker)
@@ -16,6 +17,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { Hub, basesFromGrid } from '../server/hub.ts';
 import type { Saved, Progress } from '../server/hub.ts';
+import type { HistoryRow, WarTotals } from '../server/war.ts';
 import { makeVerifier } from '../server/auth.ts';
 import { makeWalls } from '../src/conflict/walls.ts';
 import { CFG } from '../src/conflict/rules.ts';
@@ -41,7 +43,7 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const path = new URL(req.url).pathname;
     // one city: every player joins the same object
-    if (path === '/ws' || path === '/status') return env.CITY.get(env.CITY.idFromName('city')).fetch(req);
+    if (path === '/ws' || path === '/status' || path === '/war') return env.CITY.get(env.CITY.idFromName('city')).fetch(req);
     if (path === '/config')
       return Response.json(
         { supabaseUrl: env.SUPABASE_URL || '', publishableKey: env.SUPABASE_PUBLISHABLE_KEY || '' },
@@ -73,7 +75,8 @@ export default {
 
 const ROW = 'city';
 const SAVE_CITY = 10_000; // ms between city saves while anyone is connected (and when the last player leaves)
-const SAVE_PROGRESS = 30_000; // ms between saves of changed account progress (and when the last player leaves)
+const SAVE_PROGRESS = 30_000;
+const SAVE_WAR = 10_000; // ms between commits of new war points and history (only when something happened) // ms between saves of changed account progress (and when the last player leaves)
 
 export class CityWar extends DurableObject<Env> {
   hub!: Hub;
@@ -83,6 +86,9 @@ export class CityWar extends DurableObject<Env> {
   loop: ReturnType<typeof setInterval> | null = null;
   lastCity = 0;
   lastProg = 0;
+  lastWar = 0;
+  /** 'supabase' once the war totals loaded; points are only committed then (never over a war we could not read) */
+  warSaving = 'off';
   busy = false;
   again = false;
 
@@ -120,6 +126,22 @@ export class CityWar extends DurableObject<Env> {
         console.error('[citywar]', this.saving);
       }
     }
+    let war: { totals?: Partial<WarTotals>; history?: HistoryRow[] } | undefined;
+    if (this.saving === 'supabase') {
+      try {
+        const [a, b] = await Promise.all([
+          this.db('world_war?id=eq.world&select=*'),
+          this.db('world_history?select=at,kind,side,title,detail,district,points&order=at.desc&limit=30'),
+        ]);
+        if (!a.ok || !b.ok) throw new Error(`Supabase answered ${a.status}/${b.status}`);
+        const w = ((await a.json()) as any[])[0];
+        war = { totals: w ? rowTotals(w) : {}, history: (await b.json()) as HistoryRow[] };
+        this.warSaving = 'supabase';
+      } catch (e) {
+        this.warSaving = 'off: could not load the war (' + String((e as Error).message || e) + ')';
+        console.error('[citywar]', this.warSaving);
+      }
+    }
     const url = this.env.SUPABASE_URL || '';
     const verify = url ? makeVerifier(url) : undefined;
     this.hub = new Hub(basesFromGrid(md.grid), saved, {
@@ -127,6 +149,7 @@ export class CityWar extends DurableObject<Env> {
       walls: makeWalls(md),
       verify,
       loadProgress: this.saving === 'supabase' ? (sub) => this.loadProgress(sub) : undefined,
+      war,
     });
     console.log(`[citywar] started; ${saved ? 'loaded the saved city' : 'new city'}; saving: ${this.saving}`);
   }
@@ -158,6 +181,20 @@ export class CityWar extends DurableObject<Env> {
           else console.error('[citywar] progress save failed', r.status, (await r.text()).slice(0, 200));
         }
       }
+      if (this.warSaving === 'supabase' && this.hub.war.dirty && (force || t - this.lastWar >= SAVE_WAR)) {
+        this.lastWar = t;
+        const p = this.hub.war.pending();
+        const d = p.delta;
+        const r = await this.db('rpc/war_commit', {
+          method: 'POST',
+          body: JSON.stringify({
+            d: { h: d.h, v: d.v, ops_h: d.ops.h, ops_v: d.ops.v, arrests: d.arrests, escapes: d.escapes, flips_h: d.flips.h, flips_v: d.flips.v },
+            rows: p.rows,
+          }),
+        });
+        if (r.ok) this.hub.war.committed(p, rowTotals(await r.json()));
+        else console.error('[citywar] war commit failed', r.status, (await r.text()).slice(0, 200));
+      }
       if ((force || t - this.lastCity >= SAVE_CITY) && this.hub.dirty) {
         this.lastCity = t;
         const r = await this.db('citywar_state?on_conflict=id', {
@@ -179,9 +216,14 @@ export class CityWar extends DurableObject<Env> {
   }
 
   async fetch(req: Request): Promise<Response> {
+    if (new URL(req.url).pathname === '/war')
+      return new Response(JSON.stringify({ war: this.hub.war.summary(), history: this.hub.war.history }), {
+        headers: { ...JSONH, 'access-control-allow-origin': '*' },
+      });
     if (new URL(req.url).pathname === '/status') {
       const s = JSON.parse(this.hub.status());
       s.saving = this.saving;
+      s.warSaving = this.warSaving;
       return new Response(JSON.stringify(s), { headers: { ...JSONH, 'access-control-allow-origin': '*' } });
     }
     if (req.headers.get('upgrade') !== 'websocket') return new Response('WebSocket only', { status: 426 });
@@ -221,7 +263,8 @@ export class CityWar extends DurableObject<Env> {
     this.loop = setInterval(() => {
       this.hub.tick();
       const t = Date.now();
-      if (t - this.lastCity >= SAVE_CITY || t - this.lastProg >= SAVE_PROGRESS) this.ctx.waitUntil(this.save());
+      if (t - this.lastCity >= SAVE_CITY || t - this.lastProg >= SAVE_PROGRESS || (this.hub.war.dirty && t - this.lastWar >= SAVE_WAR))
+        this.ctx.waitUntil(this.save());
     }, 100);
   }
   stop() {
@@ -230,4 +273,18 @@ export class CityWar extends DurableObject<Env> {
     this.socks = 0;
     this.ctx.waitUntil(this.save(true));
   }
+}
+
+/** A world_war row (or war_commit's answer) as the ledger's totals. */
+function rowTotals(w: any): Partial<WarTotals> | null {
+  if (!w || typeof w !== 'object') return null;
+  const n = (x: any) => Number(x) || 0;
+  return {
+    h: n(w.h),
+    v: n(w.v),
+    ops: { h: n(w.ops_h), v: n(w.ops_v) },
+    arrests: n(w.arrests),
+    escapes: n(w.escapes),
+    flips: { h: n(w.flips_h), v: n(w.flips_v) },
+  };
 }
