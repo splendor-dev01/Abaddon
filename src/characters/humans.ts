@@ -7,6 +7,7 @@ import * as T from 'three';
 import { addRim, contactShadow, placeContactShadow } from './charlook';
 import { seen } from '../core/cull';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 // pure-JavaScript meshopt decoder (meshoptimizer 1.3.0 reference decoder, MIT): slower, but it works in browsers where
 // WebAssembly is switched off (Edge "Enhanced security: Strict", iOS Lockdown Mode, some company policies)
@@ -14,7 +15,7 @@ import { MeshoptDecoder as MeshoptDecoderJS } from './vendor/meshopt_decoder_ref
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { renderer } from '../core/renderer';
-import { col, isTouch } from '../core/util';
+import { LITE, col, isTouch } from '../core/util';
 import { MeshoptSimplifier } from 'meshoptimizer';
 
 export const ROLE = {
@@ -141,9 +142,33 @@ export async function meshoptDecoder() {
 // then only waits for what is not there yet. Each file is fetched and parsed once.
 const fetching: Record<string, Promise<any>> = {};
 let _loader: Promise<GLTFLoader> | null = null;
-const charLoader = () => (_loader ||= meshoptDecoder().then((d) => new GLTFLoader().setMeshoptDecoder(d)));
+// Phones load the KTX2 copies (tools/characters/ktx2.sh): their textures stay compressed on the graphics chip, so a
+// phone can keep them at full size (WebP ones are cut to 512 px there by core/texcap.ts). ?ktx2=off, the lite mode
+// and hosts that serve glTF JSON keep the WebP models; a KTX2 model that fails to load falls back to its WebP one.
+const KTX2_ON = isTouch && !LITE && CHAR_EXT === '.glb' && !/[?&]ktx2=off/.test(location.search) || /[?&]ktx2=on/.test(location.search);
+let ktx2: KTX2Loader | null = null;
+const charLoader = () =>
+  (_loader ||= meshoptDecoder().then((d) => {
+    const l = new GLTFLoader().setMeshoptDecoder(d);
+    try {
+      ktx2 = new KTX2Loader().setTranscoderPath(import.meta.env.BASE_URL + 'assets/basis/').detectSupport(renderer);
+      l.setKTX2Loader(ktx2);
+    } catch (e) {
+      console.warn('KTX2 textures unavailable; characters use WebP textures', e);
+      ktx2 = null;
+    }
+    return l;
+  }));
 function fetchBase(n: string) {
-  return (fetching[n] ||= charLoader().then((l) => l.loadAsync(import.meta.env.BASE_URL + 'assets/characters/' + n + CHAR_EXT)));
+  const url = (ext: string) => import.meta.env.BASE_URL + 'assets/characters/' + n + ext;
+  return (fetching[n] ||= charLoader().then((l) =>
+    KTX2_ON && ktx2
+      ? l.loadAsync(url('.ktx2.glb')).catch((e) => {
+          console.warn('KTX2 model failed, loading the WebP one: ' + n, e);
+          return l.loadAsync(url(CHAR_EXT));
+        })
+      : l.loadAsync(url(CHAR_EXT)),
+  ));
 }
 /** The bodies the first screen needs: the faction pair (the player and the bots wear them until their own arrive). */
 export const CORE_BASES = ['hero', 'destroyer'];

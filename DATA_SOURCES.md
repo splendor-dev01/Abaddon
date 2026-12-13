@@ -95,6 +95,18 @@ script. The face colours are projected from the owner's character sheet `referen
 (an AI render supplied by the owner as the approved target, copied to `assets-src/duo/ref.png`); no other image is used.
 Marks are the ABADDON winged-V and chevron, drawn by the script; no commercial logo.
 
+
+### Character textures for phones (KTX2)
+
+- `public/assets/characters/*.ktx2.glb`: the same models as the `.glb` files, with textures re-encoded as KTX2 /
+  Basis Universal (colour, ORM: ETC1S; normal maps: UASTC, capped at 512 px) by `tools/characters/ktx2.sh`.
+  Tools: KTX-Software 4.4.2 (Khronos, Apache-2.0, release binary from github.com/KhronosGroup/KTX-Software) and
+  glTF-Transform CLI 4.5.1 (MIT). Phones load these; desktops keep the WebP files.
+- `public/assets/basis/basis_transcoder.{js,wasm}`: copied unchanged from three.js r187
+  (`examples/jsm/libs/basis/`, Apache-2.0, Binomial LLC).
+- Duo garments (rebuilt 2026-12-13): ambient occlusion baked with Blender Cycles from the character's own geometry,
+  procedural cloth folds and stitched seams painted by `tools/characters/duo.py` (no external data).
+
 ### Street characters
 
 `street_male.glb` and `street_female.glb` are built by `tools/characters/build_humans.py` from the MakeHuman CC0

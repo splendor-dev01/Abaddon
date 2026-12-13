@@ -309,6 +309,124 @@ def fabric_height(kind, p, ctx, role_border=None):
     return np.zeros(len(p), np.float32)
 
 
+
+# ================================================================ cloth detail: folds, seams, baked occlusion
+FOLDS = {'duo_jacket': 'top', 'duo_tee': 'top', 'duo_pants': 'legs'}
+SEAMS = ('duo_jacket', 'duo_pants', 'duo_backpack', 'duo_shoes')  # not the tee or gloves: their prints are ink, not panels
+
+
+def leg_s_np(ctx, p):
+    """0 at the hip joint, 1 at the knee, 2 at the ankle (mirrored to the +x leg)."""
+    q = p.copy()
+    q[:, 0] = np.abs(q[:, 0])
+    up, kn, an = (np.array([abs(v.x), v.y, v.z], np.float32) for v in (ctx.up, ctx.kn, ctx.an))
+    s1 = np.clip((up[2] - q[:, 2]) / max(1e-4, up[2] - kn[2]), 0, 1.2)
+    s2 = 1 + np.clip((kn[2] - q[:, 2]) / max(1e-4, kn[2] - an[2]), 0, 1.2)
+    return np.where(q[:, 2] >= kn[2], s1, s2)
+
+
+def fold_height(ctx, kind, p):
+    """Sculpted cloth folds as a height field (metres): compression rings at the elbow, stacking at the wrist and
+    ankle, folds behind the knee and diagonal drape from the armpits. Noise bends every fold so none is a clean ring."""
+    h = np.zeros(len(p), np.float32)
+    wob = 3.0 * _noise3(p, 0.05, 11.0)
+    amp = 0.6 + 0.8 * _noise3(p, 0.04, 13.0)
+    if kind == 'top':
+        arm = (np.abs(p[:, 0]) > abs(ctx.sh.x) - 0.01) & (arm_dist_np(ctx, p) < 0.11)
+        s = arm_s_np(ctx, p)
+        elbow = np.exp(-((s - 1.0) / 0.2) ** 2)
+        wrist = np.clip((s - 1.5) / 0.25, 0, 1)
+        h += arm * (0.0032 * elbow * np.sin(s * 2 * math.pi * 9 + wob))
+        h += arm * (0.0026 * wrist * np.sin(s * 2 * math.pi * 15 + wob))
+        tor = ~arm & (p[:, 2] < ctx.sh.z - 0.05)
+        side = np.clip(np.abs(p[:, 0]) / max(0.05, abs(ctx.sh.x)), 0, 1) ** 2
+        h += tor * 0.0018 * side * np.sin((np.abs(p[:, 0]) * 1.1 + p[:, 2] * 0.7) / 0.028 + wob)
+        hem = np.exp(-((p[:, 2] - (ctx.hip.z + 0.02)) / 0.07) ** 2)
+        h += tor * 0.0016 * hem * np.sin(p[:, 2] / 0.011 + wob)
+    elif kind == 'legs':
+        leg = p[:, 2] < ctx.up.z + 0.02
+        s = leg_s_np(ctx, p)
+        a = leg_angle_np(ctx, p)
+        back = np.clip((-a - 20) / 60, 0, 1)  # the back of the knee folds most
+        knee = np.exp(-((s - 1.0) / 0.13) ** 2) * (0.35 + 0.65 * back)
+        ankle = np.clip((s - 1.72) / 0.2, 0, 1)
+        h += leg * 0.003 * knee * np.sin(s * 2 * math.pi * 11 + wob)
+        h += leg * 0.0032 * ankle * np.sin(s * 2 * math.pi * 17 + wob)
+        crotch = np.exp(-(s / 0.18) ** 2) * np.clip(1 - np.abs(a - 180 + 360 * (a < 0)) / 90, 0, 1)
+        h += leg * 0.0015 * crotch * np.sin((p[:, 2] + np.abs(p[:, 0])) / 0.02 + wob)
+    return h * amp * 1.6
+
+
+def bake_ao(ob, S):
+    """Ambient occlusion of ob's UV layout from everything in the scene (body, other garments), with Cycles."""
+    sc = bpy.context.scene
+    eng = sc.render.engine
+    sc.render.engine = 'CYCLES'
+    sc.cycles.device = 'CPU'
+    sc.cycles.samples = 48
+    if sc.world is None:
+        sc.world = bpy.data.worlds.new('bake_world')
+    sc.world.light_settings.distance = 0.12  # creases and the body underneath, not the whole figure
+    img = bpy.data.images.new('ao_' + ob.name, S, S, float_buffer=True)
+    img.colorspace_settings.name = 'Non-Color'
+    mat = bpy.data.materials.new('aobake_' + ob.name)
+    mat.use_nodes = True
+    node = mat.node_tree.nodes.new('ShaderNodeTexImage')
+    node.image = img
+    mat.node_tree.nodes.active = node
+    keep = list(ob.data.materials)
+    ob.data.materials.clear()
+    ob.data.materials.append(mat)
+    for o in bpy.context.view_layer.objects:
+        o.select_set(False)
+    bpy.context.view_layer.objects.active = ob
+    ob.select_set(True)
+    try:
+        bpy.ops.object.bake(type='AO', margin=8, use_clear=True)
+        ao = np.array(img.pixels[:], np.float32).reshape(S, S, 4)[..., 0]
+    except Exception as e:
+        log('  AO bake failed, no occlusion for', ob.name, e)
+        ao = np.ones((S, S), np.float32)
+    ob.data.materials.clear()
+    for m in keep:
+        ob.data.materials.append(m)
+    bpy.data.materials.remove(mat)
+    bpy.data.images.remove(img)
+    sc.render.engine = eng
+    return ao
+
+
+def _shift(a, dy, dx):
+    return np.roll(np.roll(a, dy, 0), dx, 1)
+
+
+def seam_pass(img, mask, H, texel):
+    """Stitched seams where the colour changes (panel edges): a groove on the edge and a dashed line of thread a
+    few millimetres beside it, on the lighter panel."""
+    lum = img @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+    edge = np.zeros(mask.shape, bool)
+    for dy, dx in ((1, 0), (0, 1), (-1, 0), (0, -1)):
+        nb = _shift(lum, dy, dx)
+        edge |= mask & _shift(mask, dy, dx) & (np.abs(nb - lum) > 0.12)
+    if not edge.any():
+        return img, H
+    px = max(1, int(round(0.001 / max(texel, 1e-5))))  # about a millimetre per step
+
+    def grow(m, n):
+        for _ in range(n):
+            m = m | _shift(m, 1, 0) | _shift(m, -1, 0) | _shift(m, 0, 1) | _shift(m, 0, -1)
+        return m
+    groove = grow(edge, px) & mask
+    near, far = grow(edge, 3 * px), grow(edge, 4 * px)
+    ys, xs = np.mgrid[0:mask.shape[0], 0:mask.shape[1]]
+    dash = ((xs + ys) // max(2, 3 * px)) % 2 == 0
+    stitch = far & ~near & mask & dash
+    H = H - 0.0006 * groove + 0.00035 * stitch
+    img = img.copy()
+    img[groove] *= 0.8
+    img[stitch] = np.clip(img[stitch] * 1.18 + 0.02, 0, 1)
+    return img, H
+
 # ================================================================ painting one garment
 def paint_piece(ob, ctx, who, decals=(), size=None, extra=None):
     """Unwrap ob, paint base colour / normal / ORM from its roles and 3D shape, save the maps and give ob a PBR
@@ -351,6 +469,11 @@ def paint_piece(ob, ctx, who, decals=(), size=None, extra=None):
         rough = rough * (1 - v) + 0.6 * v
     if extra:
         extra(A, col, rough, metal, hgt)
+    if name in FOLDS:
+        fh = fold_height(ctx, FOLDS[name], p)
+        hgt += fh
+        # fold valleys catch less light, ridges are rubbed a little lighter
+        col *= (1 - 0.22 * np.clip(-fh / 0.003, 0, 1) + 0.06 * np.clip(fh / 0.003, 0, 1))[:, None]
     # assemble images
     img = np.zeros((S, S, 3), np.float32)
     mask = np.zeros((S, S), bool)
@@ -360,13 +483,19 @@ def paint_piece(ob, ctx, who, decals=(), size=None, extra=None):
     orm[ys, xs] = np.stack([np.ones(N), rough.clip(0.05, 1), metal], 1)
     H = np.zeros((S, S), np.float32)
     H[ys, xs] = hgt
+    area = sum(pp.area for pp in ob.data.polygons)
+    texel = math.sqrt(max(area, 1e-6) / max(1, mask.sum()))
+    if name in SEAMS:
+        img, H = seam_pass(img, mask, H, texel)
+    if os.environ.get('DUO_AO', '1') == '1' and name != 'duo_acc':
+        ao = bake_ao(ob, S).clip(0, 1)
+        ao = 0.25 + 0.75 * ao
+        orm[..., 0] = np.where(mask, ao, 1.0)  # ambient occlusion (glTF reads red)
+        img = img * (0.7 + 0.3 * ao)[..., None]  # a little cavity darkening in the colour too
     img, _ = dilate(img, mask, 10)
     orm, _ = dilate(orm, mask, 10)
     H, _ = dilate(H, mask, 10)
-    area = sum(pp.area for pp in ob.data.polygons)
-    texel = math.sqrt(max(area, 1e-6) / max(1, mask.sum()))
     nrm = height_to_normal(H, texel, 1.0)
-    # seam/crease shading: role borders read as stitched seams (slightly darker, a groove in the normal map)
     base = os.path.join(TEX, name.replace('duo_', who + '_'))
     os.makedirs(TEX, exist_ok=True)
     save_rgb(base + '_basecolor.png', img)
@@ -416,6 +545,14 @@ def pbr_material(ob, base, name):
     nt.links.new(io.outputs['Color'], sep.inputs['Color'])
     nt.links.new(sep.outputs['Green'], bsdf.inputs['Roughness'])
     nt.links.new(sep.outputs['Blue'], bsdf.inputs['Metallic'])
+    # the exporter writes occlusion from a "glTF Material Output" group's Occlusion input
+    g = bpy.data.node_groups.get('glTF Material Output')
+    if g is None:
+        g = bpy.data.node_groups.new('glTF Material Output', 'ShaderNodeTree')
+        g.interface.new_socket('Occlusion', in_out='INPUT', socket_type='NodeSocketFloat')
+    gn = nt.nodes.new('ShaderNodeGroup')
+    gn.node_tree = g
+    nt.links.new(sep.outputs['Red'], gn.inputs['Occlusion'])
     inn = nt.nodes.new('ShaderNodeTexImage')
     inn.image = bpy.data.images.load(base + '_normal.jpg')
     inn.image.colorspace_settings.name = 'Non-Color'
@@ -927,7 +1064,8 @@ def build_duo(ctx, female, base_tex):
     ez = ctx.spine1.z + (0.07 if female else -0.01)
     chest = Vector((0, ctx.chest_y - 0.02, ez + 0.02))
     mark_c = (0.33, 0.33, 0.36) if female else (0.16, 0.16, 0.18)
-    paint_piece(tee, ctx, who, decals=[(chest, (1, 0, 0), (0, 0, 1), 0.055, mark_c, (0, -1, 0), None)])
+    paint_piece(tee, ctx, who, decals=[(chest, (1, 0, 0), (0, 0, 1), 0.055, mark_c, (0, -1, 0), None)],
+                extra=covered_by(jacket))
     paint_piece(jacket, ctx, who, extra=jacket_extra(ctx, who))
     knee = ctx.kn
     tag = [(Vector((s * (abs(knee.x) + 0.085), knee.y + 0.01, knee.z + 0.17)), (0, -1, 0) if s > 0 else (0, 1, 0), (0, 0, 1), 0.02,
@@ -1271,6 +1409,32 @@ def sleeve_bands(ctx, who, A, col):
         col[m] = lin(r) * g[m, None]
 
 
+def covered_by(ob_cover, dark=0.018):
+    """Texels of a garment that another garment covers (a ray out along the normal hits it within 5 cm) are painted
+    near black: they are never seen, except through small gaps in the outer garment, where white would show."""
+    from mathutils.bvhtree import BVHTree
+    from mathutils import Vector as V
+    bvh = BVHTree.FromObject(ob_cover, bpy.context.evaluated_depsgraph_get())
+
+    def f(A, col, rough, metal, hgt):
+        p, n = A['co'], A['no']
+        hit = np.zeros(len(p), bool)
+        for i in range(len(p)):
+            d = V(n[i])
+            o = V(p[i]) + d * 0.0015
+            if bvh.ray_cast(o, d, 0.05)[0] is not None:
+                hit[i] = True
+        # the outer garment has small holes (pruned flaps at the hem): rays slip through them. Everything outside the
+        # front opening (measured where the cover is solid, on the chest) and the whole back count as covered too.
+        front = (n[:, 1] < -0.6) & ~hit
+        if front.sum() > 50:
+            xo = np.percentile(np.abs(p[front, 0]), 95) + 0.01
+            hit |= (np.abs(p[:, 0]) > xo) | (n[:, 1] > 0.2)
+        col[hit] = dark
+        log(f'  {hit.mean() * 100:.0f}% of texels under {ob_cover.name}')
+    return f
+
+
 def jacket_extra(ctx, who):
     """Shoulder patch (his: a white patch on the right upper arm; hers: a black patch with the white mark on the white
     sleeve), and a slightly lighter, worn look on the creases."""
@@ -1280,6 +1444,21 @@ def jacket_extra(ctx, who):
     def f(A, col, rough, metal, hgt):
         p, n = A['co'], A['no']
         sleeve_bands(ctx, who, A, col)
+        if who == 'male':
+            # his jacket body is plain black down to a black rib hem (the sheet): the coarse faces left blocks of the
+            # sleeve's white trim on the front hem, so the body is cleaned per texel and the hem band drawn straight
+            pal = PALETTE[who]
+            lin = lambda r: np.array([x ** 2.2 for x in _c(pal[r][0])], np.float32)
+            role = A['_role']
+            torso = (np.abs(p[:, 0]) < abs(sh.x) - 0.01) | (arm_dist_np(ctx, p) > 0.1)
+            if torso.any():
+                zmin = np.percentile(p[torso, 2], 1)
+                g = (0.94 + 0.12 * _noise3(p, 0.02, 3.0))[:, None]
+                stray = torso & np.isin(role, (TRIM, ACCENT)) & (p[:, 2] < ctx.spine1.z)
+                col[stray] = (lin(SUIT) * g)[stray]
+                hem = torso & (p[:, 2] < zmin + 0.045)
+                col[hem] = (lin(DARK) * g)[hem]
+                hgt[hem] += fabric_height('rib', p[hem], ctx)
         crease = np.clip(_noise3(p, 0.03, 9.0) - 0.55, 0, 1) * 0.6
         col *= (1 + crease)[:, None]
         d = p - c
