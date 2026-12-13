@@ -40,6 +40,12 @@ export const CFG = {
   crashMin: 3, // m/s: below this a knock costs nothing
   crashK: 2.4, // condition lost per m/s above crashMin
   crashMax: 45, // the most one crash can take
+  /** UI3: a car wrecked in a crash smokes, catches fire and blows up this long after (s); the blast hurts whoever is
+   * still in it or close by (the authority's numbers: in the car, or within blastR metres, falling off with distance). */
+  burnFuse: 5,
+  blastIn: 70,
+  blastNear: 45,
+  blastR: 7,
   repairRange: 18,
   repairPerPt: 2, // credits per point of condition
   repairMin: 15,
@@ -486,6 +492,9 @@ export type VCar = {
   owner?: string;
   stolen?: boolean;
   alarmUntil?: number;
+  /** UI3: wrecked in a crash: on fire until it blows up (game time); burned out after. */
+  burnAt?: number;
+  blown?: boolean;
   hist?: { t: number; k: string; by?: string }[];
   /** V4: the police have this car's description on file (until resprayed); impounded at the precinct. */
   flagged?: boolean;
@@ -1802,8 +1811,8 @@ export class Authority {
     p.heatAt = this.s.now;
     if (p.side === 'v') p.wantedUntil = Math.max(p.wantedUntil, this.s.now + CFG.heatCool * p.heat);
   }
-  /** Start (or keep working on) a break-in at a parked car. The time it takes is the authority's; noise the client
-   * reports (fumbled attempts in the minigame) can only make an alarm more likely, never less. */
+  /** Break-ins are gone: a parked car is unlocked (get in) or locked (it stays shut). Kept as a command so an older
+   * client gets a clear answer; an unlocked car needs no break-in. */
   breakin(p: Player, x: number, z: number, k: string, noise?: number): Result {
     const s = this.s;
     if (p.st !== 'ACTIVE' || p.veh) return { ok: false, why: 'Not now.' };
@@ -1813,11 +1822,11 @@ export class Authority {
     if (tier < 0) return { ok: false, why: 'You cannot drive that.' };
     const key = slotKey(x, z);
     if ((s.taken?.[key] || 0) > s.now) return { ok: false, why: 'That car is gone.' };
-    if (!p.brk || p.brk.key !== key) p.brk = { key, t: s.now, need: BREAKIN.time[tier], noise: 0, tier };
-    if (Number.isFinite(noise) && noise! > p.brk.noise) p.brk.noise = Math.min(5, Math.floor(noise!));
-    return { ok: true, a: { tier, need: p.brk.need, left: Math.max(0, p.brk.t + p.brk.need - s.now) } };
+    void noise;
+    if (tier > 0) return { ok: false, why: 'It is locked.' };
+    return { ok: true, a: { tier, need: 0, left: 0 } };
   }
-  /** Taking a parked car: next to it, the right class for that spot, and broken into for long enough. */
+  /** Taking a parked car: next to it, the right class for that spot, and unlocked. A locked car stays shut. */
   takeParked(p: Player, kind: string, slot: { x: number; z: number; k: string }): Result & { how?: string } {
     const s = this.s;
     if (!slot || ![slot.x, slot.z].every(Number.isFinite)) return { ok: false, why: 'bad car' };
@@ -1828,19 +1837,11 @@ export class Authority {
     s.taken = s.taken || {};
     if ((s.taken[key] || 0) > s.now) return { ok: false, why: 'That car is gone.' };
     const tier = tierForSlot(slot.k, slot.x, slot.z);
-    if (tier > 0) {
-      const b = p.brk;
-      if (!b || b.key !== key) return { ok: false, why: 'It is locked.' };
-      if (s.now - b.t < b.need - 0.05) return { ok: false, why: 'Still working on the lock.' };
-    }
+    if (tier !== 0) return { ok: false, why: 'It is locked.' };
     s.taken[key] = s.now + CFG.takenFor;
     for (const k of Object.keys(s.taken)) if (s.taken[k] <= s.now) delete s.taken[k];
-    const noise = p.brk && p.brk.key === key ? p.brk.noise : 0;
     p.brk = undefined;
-    const alarm = tier > 0 && this.rng() < BREAKIN.alarm[tier] + noise * BREAKIN.noise;
-    this.addHeat(p, alarm ? 2 : tier > 0 ? 1 : 0);
-    if (alarm) this.ev('alarm', `A car alarm is going off near ${p.name}.`, { x: slot.x, z: slot.z, by: p.id } as any);
-    return { ok: true, how: alarm ? 'stolen (alarm)' : 'stolen' };
+    return { ok: true, how: 'stolen' };
   }
   /** Pulling a driver out of traffic. Traffic runs in each player's own game, so the authority cannot see the car:
    * it limits how often, and every carjacking is a loud, witnessed crime. */
@@ -1910,7 +1911,15 @@ export class Authority {
       p.lastCrashLost = lost;
       if (lost >= 15) this.carLog(c, 'crash', p.name);
     }
-    return { ok: true, a: { cond: Math.round(c.cond) } };
+    // UI3: wrecked: it smokes, catches fire and blows up a few seconds later (tickBurn)
+    if (c.cond <= 0 && !c.burnAt && !c.blown) {
+      c.burnAt = this.s.now + CFG.burnFuse;
+      c.x = p.x;
+      c.z = p.z;
+      this.carLog(c, 'wrecked', p.name);
+      this.ev('burn', `${p.name}'s car is on fire!`, { x: p.x, z: p.z, by: p.id, a: { vid: c.id, at: c.burnAt } } as any);
+    }
+    return { ok: true, a: { cond: Math.round(c.cond), ...(c.burnAt && !c.blown ? { burnAt: c.burnAt } : {}) } };
   }
   /** Repairs at a garage: stopped at one, in a damaged car, with the credits. The price comes from the authority's own
    * record of the car's condition. */
@@ -1920,6 +1929,7 @@ export class Authority {
     const g = GARAGES.find((q) => dist(q.x, q.z, p.x, p.z) < CFG.repairRange);
     if (!g) return { ok: false, why: 'There is no garage here.' };
     if (this.kit(p).spd > 2.5) return { ok: false, why: 'Stop the car first.' };
+    if (c.blown || c.burnAt) return { ok: false, why: 'It burned out. Nothing left to fix.' };
     if (c.cond >= 99.5) return { ok: false, why: 'Nothing to fix.' };
     const full = Math.max(CFG.repairMin, Math.ceil((100 - c.cond) * CFG.repairPerPt));
     const price = c.ins && this.owns(p, c) ? Math.ceil(full / 2) : full; // insured: half
@@ -2466,6 +2476,7 @@ export class Authority {
     this.tickPullOver(dt);
     this.tickConvoy(dt);
     this.tickPulse();
+    this.tickBurn();
     if (s.heats) for (const k of Object.keys(s.heats)) if (now - s.heats[k].t > 600) delete s.heats[k];
     this.updCity();
     // forget finished incidents and their officers after two minutes (the city history keeps the outcome)
@@ -2474,6 +2485,33 @@ export class Authority {
         delete s.incidents[inc.id];
         for (const o of Object.values(s.officers)) if (o.inc === inc.id) delete s.officers[o.id];
       }
+  }
+  /** UI3: burning wrecks blow up when their fuse runs out. The blast is the authority's: it hurts the driver if they
+   * are still at the wheel and anyone within blastR metres, less with distance. */
+  tickBurn() {
+    const s = this.s;
+    if (!s.cars) return;
+    for (const c of Object.values(s.cars)) {
+      if (!c.burnAt || c.blown || s.now < c.burnAt) continue;
+      c.blown = true;
+      c.burnAt = undefined;
+      const d0 = c.driver && s.players[c.driver];
+      if (d0) {
+        c.x = d0.x;
+        c.z = d0.z;
+      }
+      for (const p of Object.values(s.players)) {
+        if (p.st !== 'ACTIVE') continue;
+        const inIt = p.id === c.driver && p.veh;
+        const d = dist(p.x, p.z, c.x, c.z);
+        if (!inIt && d > CFG.blastR) continue;
+        const dmg = inIt ? CFG.blastIn : Math.round(CFG.blastNear * (1 - d / CFG.blastR));
+        if (dmg > 0) this.damage(p, dmg, '', 'torso');
+      }
+      if (d0 && d0.veh) this.leaveCar(d0);
+      this.carLog(c, 'burned out');
+      this.ev('boom', 'A car exploded.', { x: c.x, z: c.z, a: { vid: c.id } } as any);
+    }
   }
   tickPlayer(p: Player) {
     const s = this.s;

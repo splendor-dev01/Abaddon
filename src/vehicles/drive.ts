@@ -24,6 +24,7 @@ import { onLand } from '../world/land';
 import { sfxCtx } from '../combat/guns';
 import { Input, VehicleState, advance, forwardSpeed, newState } from './sim';
 import { Box, Impact, collide } from './collide';
+import { burningCar, startBurn } from './burn';
 import { BREAKIN, CLASSES, DriveSpec, JACKABLE, classForSlot, slotKey, tierForSlot } from './specs';
 import { CARS as TRAFFIC, setHornCtx, simClock } from '../traffic/traffic';
 import { NODES } from '../world/streets';
@@ -387,7 +388,7 @@ function findNear() {
     if (d < bd) {
       bd = d;
       const tier = tierForSlot(sl.kind, sl.x, sl.z);
-      const label = BRK.slot === sl ? 'Work the lock' : tier === 0 ? 'Get in the ' + spec.name + ' (unlocked)' : 'Break into the ' + spec.name + ' · ' + TIER_NAME[tier];
+      const label = tier === 0 ? 'Get in the ' + spec.name : 'Locked · ' + spec.name;
       best = { label, slot: sl, tier };
     }
   });
@@ -617,10 +618,6 @@ function canAct() {
 /** Get into what is near (F, gamepad Y, the touch car button). */
 export function enterVehicle() {
   if (DRIVE.phase !== 'foot' || !canAct()) return false;
-  if (BRK.slot) {
-    pick();
-    return true;
-  }
   const n = DRIVE.near || findNear();
   if (!n) return false;
   if (n.jack) return jackCar(n.jack);
@@ -628,10 +625,9 @@ export function enterVehicle() {
     const sl = n.slot;
     const spec = classForSlot(sl.kind, sl.x, sl.z);
     if (!spec || !protos[spec.model]) return false;
-    const tier = tierForSlot(sl.kind, sl.x, sl.z);
-    if (tier > 0) {
-      startBreakin(sl, spec, tier);
-      releaseCombat();
+    // unlocked: straight in. Locked: it stays shut (the authority refuses it too: rules.ts takeParked)
+    if (tierForSlot(sl.kind, sl.x, sl.z) !== 0) {
+      say('Locked. Try another car.');
       return true;
     }
     takeSlot(sl, spec);
@@ -647,7 +643,7 @@ export function exitVehicle(force = false) {
   const c = DRIVE.car;
   if (!c || DRIVE.phase !== 'drive') return false;
   const v = Math.hypot(c.st.vx, c.st.vz);
-  if (!force && v > 4) {
+  if (!force && v > 4 && !burningCar(c)) {
     say('Slow down to get out');
     return false;
   }
@@ -842,6 +838,13 @@ export function updDriving(dt: number) {
     c.cond = Math.max(0, c.cond - Math.min(CFG.crashMax, Math.max(0, imp.speed - CFG.crashMin) * CFG.crashK));
     if (crashed && DRIVE.send) DRIVE.send({ t: 'vdmg', s: Math.round(imp.speed * 10) / 10 });
     if (crashed) dent(c, imp);
+    // UI3: wrecked: smoke, then fire, then it blows (the authority's 'burn' event takes over the clock; without one,
+    // the local clock runs it)
+    if (crashed && c.cond <= 0 && !burningCar(c)) {
+      startBurn(c.st.x, c.st.z, c, 5, c.vid, !DRIVE.send);
+      say('It is on fire! Get out before it blows!');
+      DRIVE.msgT = 5;
+    }
   }
   updVehicleFx(c, dt, crashed);
   watchOffences(c, crashed ? imp : null, dt);

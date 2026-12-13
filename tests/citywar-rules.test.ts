@@ -54,15 +54,10 @@ function slotNear(A: Authority, id: string, cls: string, unlocked = false) {
     }
   return null;
 }
-/** Into a car of class `cls` the honest way: next to a parked one, through its lock if it has one. */
+/** Into a car of class `cls` the honest way: next to a parked one that is unlocked. */
 function getIn(A: Authority, id: string, cls: string) {
-  const sl = slotNear(A, id, cls);
+  const sl = slotNear(A, id, cls, true);
   if (!sl) return { ok: false, why: 'no slot' } as any;
-  const tier = tierForSlot(sl.k, sl.x, sl.z);
-  if (tier > 0) {
-    A.cmd(id, { t: 'breakin', ...sl });
-    A.tick(A.s.now + BREAKIN.time[tier] + 0.1);
-  }
   return A.cmd(id, { t: 'veh', on: true, kind: cls, slot: sl });
 }
 function section(n: string) {
@@ -697,52 +692,75 @@ section('vehicles V2: classes, records, damage the authority works out, paid rep
     A.cmd('a', { t: 'vdmg', s: 60 });
   }
   ok(car.cond === 0, 'enough big crashes wreck the car (condition 0)');
-  // V3: theft. A locked car needs the lock worked for the tier's time, and the take is near the car
+  // UI3: a wreck catches fire and blows up on the authority's clock; the blast hurts whoever is in it or close by
+  {
+    ok(!!car.burnAt && !car.blown && A.s.events.some((e: any) => e.k === 'burn' && e.a && e.a.vid === car.id), 'the wreck is on fire (a burn event with its car and fuse)');
+    const fuse = car.burnAt!;
+    ok(Math.abs(fuse - (A.s.now - 4 + CFG.burnFuse)) < 4.5, 'the fuse is the authority\'s');
+    A.kit(a).spd = 0;
+    a.x = G.x + 5; a.z = G.z;
+    ok(/burned/.test(A.cmd('a', { t: 'repair' }).why || ''), 'a burning wreck cannot be repaired');
+    // a bystander 3 m away and one 30 m away
+    A.cmd('n1', { t: 'join', name: 'Near', side: 'h' });
+    A.cmd('n2', { t: 'join', name: 'Far', side: 'h' });
+    const n1 = A.s.players.n1, n2 = A.s.players.n2;
+    a.hp = a.max; a.st = 'ACTIVE';
+    n1.x = a.x + 3; n1.z = a.z; n2.x = a.x + 30; n2.z = a.z;
+    const h0 = a.hp, h1 = n1.hp, h2 = n2.hp;
+    A.tick(fuse - 0.2);
+    ok(!car.blown && a.hp === h0, 'nothing before the fuse runs out');
+    A.tick(fuse + 0.1);
+    ok(car.blown && !car.burnAt && A.s.events.some((e: any) => e.k === 'boom'), 'then it blows (a boom event)');
+    ok(a.hp < h0 && h0 - a.hp <= CFG.blastIn, `the driver still inside is hurt (${h0} -> ${a.hp})`);
+    ok(n1.hp < h1, `a bystander 3 m away is hurt (${h1} -> ${n1.hp})`);
+    ok(n2.hp === h2, 'one 30 m away is not');
+    ok(car.driver === '', 'nobody is at the wheel of a burned-out car');
+    A.tick(A.s.now + 20);
+    ok(!car.burnAt && car.blown, 'it blows only once');
+    A.cmd('n1', { t: 'leave' } as any); A.cmd('n2', { t: 'leave' } as any);
+    delete A.s.players.n1; delete A.s.players.n2;
+    a.hp = a.max; a.st = 'ACTIVE';
+  }
+  // V3 (UI2): parked cars are unlocked (get straight in) or locked (they stay shut, whatever the client sends)
   {
     a.st = 'ACTIVE'; a.hp = a.max;
     A.cmd('a', { t: 'veh', on: false });
     a.x = 5000; a.z = 5000;
-    let sl: any = null;
-    for (let i = 0; i < 400 && !sl; i++) {
+    let sl: any = null, open: any = null;
+    for (let i = 0; i < 400 && !(sl && open); i++) {
       const x = 5000 + (i % 20) * 0.5 - 2, z = 5000 + Math.floor(i / 20) * 0.5 - 2;
-      if (Math.hypot(x - a.x, z - a.z) < 3 && tierForSlot('sedan', x, z) === 2 && classForSlot('sedan', x, z)!.id === 'sedan') sl = { x, z, k: 'sedan' };
+      if (Math.hypot(x - a.x, z - a.z) >= 3 || classForSlot('sedan', x, z)!.id !== 'sedan') continue;
+      if (!sl && tierForSlot('sedan', x, z) > 0) sl = { x, z, k: 'sedan' };
+      if (!open && tierForSlot('sedan', x, z) === 0) open = { x, z, k: 'sedan' };
     }
-    ok(!!sl, 'found a tier-2 parked sedan');
-    ok(/locked/.test(A.cmd('a', { t: 'veh', on: true, kind: 'sedan', slot: sl }).why || ''), 'a locked car cannot just be driven off');
-    const br = A.cmd('a', { t: 'breakin', ...sl });
-    ok(br.ok && br.a.tier === 2 && br.a.need === BREAKIN.time[2], `breaking in: tier 2 takes ${BREAKIN.time[2]} s`);
-    A.tick(A.s.now + 1);
-    ok(/Still working/.test(A.cmd('a', { t: 'veh', on: true, kind: 'sedan', slot: sl }).why || ''), 'taking it early is refused (the authority keeps the time)');
-    ok(!A.cmd('a', { t: 'veh', on: true, kind: 'sports', slot: sl }).ok, 'claiming a different class for that spot is refused');
-    A.tick(A.s.now + BREAKIN.time[2]);
+    ok(!!sl && !!open, 'found a locked and an unlocked parked sedan side by side');
+    ok(/locked/.test(A.cmd('a', { t: 'veh', on: true, kind: 'sedan', slot: sl }).why || ''), 'a locked car cannot be driven off');
+    ok(/locked/.test(A.cmd('a', { t: 'breakin', ...sl, noise: 0 }).why || ''), 'and there is no breaking in: it stays locked');
+    A.tick(A.s.now + 30);
+    ok(/locked/.test(A.cmd('a', { t: 'veh', on: true, kind: 'sedan', slot: sl }).why || ''), 'still locked however long the client waits');
+    ok(!A.cmd('a', { t: 'veh', on: true, kind: 'sports', slot: open }).ok, 'claiming a different class for that spot is refused');
     a.heat = 0;
-    const h0 = 0;
-    const r2 = A.cmd('a', { t: 'veh', on: true, kind: 'sedan', slot: sl });
+    const r2 = A.cmd('a', { t: 'veh', on: true, kind: 'sedan', slot: open });
     const rec = r2.ok ? A.s.cars![r2.a.vid] : null;
-    ok(r2.ok && rec!.stolen && /^[A-Z]{3}-\d{4}$/.test(rec!.plate!) && rec!.hist![0].k.startsWith('stolen'), `taken after the lock's time: reported stolen, plate ${rec && rec.plate}`);
-    ok((a.heat || 0) > h0, `police attention rises (${h0} -> ${a.heat})`);
+    ok(r2.ok && rec!.stolen && /^[A-Z]{3}-\d{4}$/.test(rec!.plate!) && rec!.hist![0].k.startsWith('stolen'), `an unlocked car: straight in, reported stolen, plate ${rec && rec.plate}`);
     A.cmd('a', { t: 'veh', on: false });
     a.x += 0.1;
-    ok(/gone/.test(A.cmd('a', { t: 'breakin', ...sl }).why || ''), 'the spot is empty now for everyone');
+    ok(/gone/.test(A.cmd('a', { t: 'veh', on: true, kind: 'sedan', slot: open }).why || ''), 'the spot is empty now for everyone');
     ok(A.view('a').taken.length > 0, 'and the view lists it so every client hides it');
-    // noise makes alarms likelier: with a lot of noise on tier 3 an alarm is nearly certain
-    let alarms = 0;
-    for (let i = 0; i < 20; i++) {
-      a.x = 7000 + i * 40; a.z = 0;
-      let s3: any = null;
-      for (let j = 0; j < 600 && !s3; j++) {
-        const x = a.x + (j % 24) * 0.25 - 3, z = a.z + Math.floor(j / 24) * 0.25 - 3;
-        if (Math.hypot(x - a.x, z - a.z) < 3 && tierForSlot('sedan', x, z) === 3) s3 = { x, z, k: 'sedan' };
+    // roughly half the ordinary cars are open, fewer sports cars, no police cars
+    let n = 0, o = 0, sp = 0, so = 0, pol = 0, po = 0;
+    for (let x = -400; x < 400; x += 3.7)
+      for (let z = -400; z < 400; z += 5.3) {
+        const c = classForSlot('sedan', x, z);
+        if (!c) continue;
+        const t = tierForSlot('sedan', x, z);
+        if (c.id === 'sedan') { n++; if (t === 0) o++; }
+        if (c.id === 'sports' || c.id === 'muscle') { sp++; if (t === 0) so++; }
+        if (c.id === 'police') { pol++; if (t === 0) po++; }
       }
-      if (!s3) continue;
-      A.cmd('a', { t: 'breakin', ...s3, noise: 5 });
-      A.tick(A.s.now + 9);
-      const r3 = A.cmd('a', { t: 'veh', on: true, kind: classForSlot('sedan', s3.x, s3.z)!.id, slot: s3 });
-      if (r3.ok && r3.a.alarm) alarms++;
-      A.cmd('a', { t: 'veh', on: false });
-    }
-    ok(alarms >= 15, `tier 3 with a noisy break-in: the alarm went off ${alarms}/20 times`);
-    ok(A.s.events.some((e: any) => e.k === 'alarm' && typeof e.x === 'number'), 'alarms are announced with where they are');
+    ok(o / n > 0.4 && o / n < 0.7, `sedans unlocked: ${Math.round((100 * o) / n)}%`);
+    ok(sp === 0 || so / sp < 0.4, `sports and muscle unlocked: ${sp ? Math.round((100 * so) / sp) : 0}%`);
+    ok(po === 0, `police cars unlocked: ${po}/${pol}`);
     // carjacking: rate-limited and always loud
     a.x = 9000; a.z = 0;
     A.tick(A.s.now + 60);

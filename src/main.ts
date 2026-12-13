@@ -3,6 +3,7 @@
 import { updPulse } from './conflict/pulse-ui';
 import { CLIPS, clipFrame, clipNow, updClips } from './share/clips';
 import './styles.css';
+import './ui/hud2.css';
 import './core/util';
 import './core/renderer';
 import './core/geom';
@@ -78,6 +79,8 @@ import { initAccount } from './net/account';
 import { CARS, drawTraffic, initTraffic, updTraffic } from './traffic/traffic';
 import { openCommand, pickFaction } from './ui/command';
 import { newRound, updHud } from './ui/hud';
+import { buildHud2, updHud2 } from './ui/hud2';
+import { BURN_DEBUG, updBurns } from './vehicles/burn';
 import { enterCity, loadProfile, refreshMenu } from './ui/menu';
 import { drawMini } from './ui/minimap';
 import { capTextures } from './core/texcap';
@@ -118,6 +121,7 @@ async function chunked(list, fn, p0, p1, txt) {
   }
 }
 async function boot() {
+  buildHud2();
   resize();
   applyQuality();
   loadProfile();
@@ -336,6 +340,7 @@ function update(dt) {
   }
   separate();
   updDriving(sdt);
+  updBurns(sdt);
   updPuppets(sdt);
   updTrade(sdt);
   updPulse(sdt);
@@ -422,6 +427,7 @@ function update(dt) {
   }
   updControls(dt);
   updVehHud();
+  updHud2(dt);
   hudT += dt;
   if (hudT > 0.05) {
     updHud(hudT);
@@ -482,6 +488,7 @@ window.__fl = {
   DRIVE,
   DRIVE_DEBUG,
   VFX: VFX_DEBUG,
+  BURN: BURN_DEBUG,
   PUP: PUPPET_DEBUG,
   TRADE,
   SH,

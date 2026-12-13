@@ -29,6 +29,7 @@ import { initGunplay, updGunplay, gunResult, nearItem } from './gunplay';
 import { gunFired, holdWeapon, sfxCtx } from '../combat/guns';
 import { CHAT, buildCwUi, chatPush, cwBanner, cwToast, updCwUi, updSkirmishHud } from './cwui';
 import { DRIVE, alarmAt, carResult, driving, exitVehicle, snapCar } from '../vehicles/drive';
+import { boomAt, startBurn } from '../vehicles/burn';
 import { inPuppet, setPuppets } from '../vehicles/puppets';
 import { setTrade, tradeClock, tradeResult } from '../vehicles/trade';
 import { CTL } from '../ui/controls';
@@ -623,6 +624,22 @@ function events(v: View) {
     if (CW.evN === 0 && v.now - e.t > 3) continue; // old events from a saved game
     if (e.k === 'shot') {
       shotFx(v, e);
+      continue;
+    }
+    // UI3: a wreck on fire, and the blast (burn.ts shows them; the authority decided both)
+    if (e.k === 'burn' || e.k === 'boom') {
+      const x = (e as any).x,
+        z = (e as any).z,
+        a = (e as any).a || {};
+      const mineCar = (e as any).by === me && DRIVE.car ? DRIVE.car : null;
+      if (e.k === 'burn') {
+        startBurn(x, z, mineCar, Math.max(0.5, (a.at || v.now + 5) - v.now), a.vid);
+        if ((e as any).by === me) cwBanner('Get out!', 'Your car is on fire. It is going to blow.', mine ? mine.side : 'h');
+      } else {
+        boomAt(x, z, a.vid);
+        if (DRIVE.car && DRIVE.phase === 'drive' && Math.hypot(DRIVE.car.st.x - x, DRIVE.car.st.z - z) < 4) exitVehicle(true);
+        if (player && Math.hypot(player.x - x, player.z - z) < 120) feedLine('A car exploded nearby.', 'v');
+      }
       continue;
     }
     // City Pulse: the surprises the authority puts in the city (pulse-ui.ts)

@@ -78,6 +78,7 @@ html,body{margin:0;height:100%;background:#05070d;color:#e9eef8;overflow:hidden;
     <canvas id="mini" width="280" height="280"></canvas>
     <p id="online"></p>
     <p id="loc" class="loc"></p>
+    <div class="hx-quick" id="hxQuick"><button class="sbtn hx-menu" id="hxMenu" type="button" aria-label="Menu" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><span>Menu</span></button></div>
     <div class="btns"><button class="sbtn" id="worldBtn" type="button">World</button><button class="sbtn" id="wardBtn" type="button">Wardrobe</button><button class="sbtn" id="setBtn" type="button">Settings</button><button class="sbtn" id="recruit" type="button" hidden>Recruit</button></div>
   </div>
   <div class="pc">
@@ -314,9 +315,10 @@ window.applyABADDONSkin = function() { alert("ABADDON Skin equipped — full 3D 
   <div class="srow"><b>Graphics</b></div><div class="seg" id="sQual"><button type="button" data-v="low">Low</button><button type="button" data-v="medium">Medium</button><button type="button" data-v="high">High</button></div>
   <div class="srow"><b>Shadows</b><span id="sShadowL"></span></div><div class="seg" id="sShadow"><button type="button" data-v="off">Off</button><button type="button" data-v="low">Low</button><button type="button" data-v="balanced">Balanced</button><button type="button" data-v="high">High</button><button type="button" data-v="ultra">Ultra</button></div>
   <div class="srow" id="sLite" hidden><span>Lighter mode is on (the game restarted lighter after your phone ran low on memory).</span> <button type="button" class="sbtn" id="sLiteOff">Full mode</button></div>
-  <div class="srow touch-only"><b>Steering (touch)</b></div><div class="seg touch-only" id="sSteer"><button type="button" data-v="slider">Slider</button><button type="button" data-v="buttons">Left / right buttons</button></div>
+  <div class="srow touch-only"><b>Steering (touch)</b></div><div class="seg touch-only" id="sSteer"><button type="button" data-v="stick">Round stick</button><button type="button" data-v="slider">Slider</button><button type="button" data-v="buttons">Left / right buttons</button></div>
   <div class="srow touch-only"><b>Steering sensitivity</b><span id="sSensL"></span></div><input class="touch-only" type="range" id="sSens" min="0.5" max="2" step="0.05">
   <label class="chk"><input type="checkbox" id="sAdapt"> Keep it smooth (lower resolution or graphics automatically when frames are slow)</label>
+  <label class="chk"><input type="checkbox" id="sHudClassic"> Classic HUD (the older, larger panels)</label>
   <label class="chk"><input type="checkbox" id="sClips"> Record highlight clips (the last 30 s, kept on this device; N or the Clip button saves one)</label>
   <label class="chk"><input type="checkbox" id="sStats"> Show performance stats</label>
   <button class="sbtn" id="sClose" type="button">Close</button></div>

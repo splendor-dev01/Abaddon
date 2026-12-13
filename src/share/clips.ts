@@ -202,8 +202,8 @@ function build() {
   btn.setAttribute('aria-label', 'Clip the last 30 seconds');
   btn.addEventListener('click', () => clipNow('My ABADDON moment'));
   document.body.append(card, t);
-  // the Clip button sits with World, Wardrobe and Settings in the HUD (src/ui and index.html), else on its own
-  const row = document.getElementById('worldBtn')?.parentElement;
+  // the Clip button sits next to the Menu button under the minimap (index.html, src/ui/hud2.ts), else on its own
+  const row = document.getElementById('hxQuick') || document.getElementById('worldBtn')?.parentElement;
   if (row) {
     btn.className = 'sbtn clip-row';
     row.prepend(btn);

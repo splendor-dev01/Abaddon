@@ -7,6 +7,7 @@ import { S, player } from '../core/state';
 import { $, HERO, VILL, clamp } from '../core/util';
 import { TS } from '../data/nyc';
 import { CTRL_R } from '../world/coreMarker';
+import { hxFeed } from './hud2';
 /* ================= HUD ================= */
 export const kfEl = $('kf');
 export const feedL = [];
@@ -14,6 +15,7 @@ export function feedLine(t, side) {
   feedL.unshift({ t, side, at: performance.now() });
   if (feedL.length > 5) feedL.pop();
   renderFeed();
+  hxFeed(t, side);
 }
 export function renderFeed() {
   kfEl.textContent = '';

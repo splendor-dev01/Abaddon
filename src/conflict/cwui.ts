@@ -1,4 +1,5 @@
 import { feedLine } from '../ui/hud';
+import { HX, dollars, hxFeed } from '../ui/hud2';
 // City War interface: emergency alerts, the operation card (what happened, where, stage, objective, police,
 // time), Manhattan's status, credits, the action prompt, the down/arrest overlay and the prison panel.
 // Everything shown comes from the authority's state; every control here does something.
@@ -62,6 +63,8 @@ export const CHAT = {
 };
 export function chatPush(ch: string, who: string, text: string, side = '') {
   CHAT.lines.push({ ch, who, text, side });
+  // players' messages also show for a moment in the short feed (system lines already come through feedLine)
+  if (ch !== 'system' && who) hxFeed(`${who}: ${text}`, side);
   if (CHAT.lines.length > 120) CHAT.lines.splice(0, CHAT.lines.length - 120);
   drawChat();
 }
@@ -146,6 +149,8 @@ export function updSkirmishHud(p, dt: number) {
   el('ahQk').textContent = 'Skirmish';
   el('ahQt').textContent = 'Times Square';
   el('ahQs').textContent = (document.getElementById('objective')?.textContent || '').trim();
+  HX.kind = 'Skirmish · Times Square';
+  HX.objective = el('ahQs').textContent;
 }
 
 let alertT = 0,
@@ -156,15 +161,15 @@ export function cwBanner(title: string, msg: string, side: string) {
   a.hidden = false;
   a.className = 'cw-alert ' + (side === 'v' ? 'v' : 'h');
   el('cwAlertK').textContent = 'ABADDON · City alert';
-  el('cwAlertT').textContent = title;
-  el('cwAlertM').textContent = msg;
+  el('cwAlertT').textContent = dollars(title);
+  el('cwAlertM').textContent = dollars(msg);
   alertT = 7;
 }
 export function cwToast(msg: string) {
   if (!root) return;
   const t = el('cwToast');
   t.hidden = false;
-  t.textContent = msg;
+  t.textContent = dollars(msg);
   toastT = 3.5;
 }
 const fmt = (s: number) => {
@@ -234,7 +239,9 @@ export function updCwUi(v: View, me, action, arrestT: number, L: Link) {
   const c = v.city;
   el('cwCityS').textContent = CITY_TEXT[c.status] + (me.wanted ? ' · You are WANTED: Heroes see you on their map' : '');
   el('cwCity').className = 'cw-city ' + (c.control >= 30 ? 'h' : c.control <= -30 ? 'v' : '');
-  el('cwCash').textContent = typeof me.cash === 'number' ? me.cash.toLocaleString() + ' credits' : '';
+  el('cwCash').textContent = typeof me.cash === 'number' ? '$' + me.cash.toLocaleString('en-US') : '';
+  HX.cash = typeof me.cash === 'number' ? me.cash : null;
+  HX.wanted = !!me.wanted;
   el('cwMode').textContent =
     L.kind === 'local' ? 'Solo city war: the rules run on this device, against bots.' : L.connected ? 'City War server: connected' : 'City War server: reconnecting…';
   updOnline(v, me, L);
@@ -306,6 +313,8 @@ export function updCwUi(v: View, me, action, arrestT: number, L: Link) {
       title = INCIDENT_TYPES[inc.type].title + ' · ' + SITES.find((s) => s.id === inc.site).where;
     }
     updAbaddonHud(v, me, o, title, kind, L);
+    HX.kind = kind === 'Objective' ? title : kind;
+    HX.objective = o;
   }
   // action prompt
   const pr = el('cwPrompt');
@@ -347,7 +356,7 @@ export function updCwUi(v: View, me, action, arrestT: number, L: Link) {
         ? `Paid. The back door is open for ${Math.ceil(me.backdoorUntil - v.now)} s: go west through the office!`
         : lock > 0
           ? `Reported. The guard won't talk to you for ${Math.ceil(lock)} s.`
-          : `Officer Dyer, by the office door: ${me.bribePrice} credits. You have ${me.cash}. It might not work.`;
+          : `Officer Dyer, by the office door: $${me.bribePrice}. You have $${me.cash}. It might not work.`;
     const tun = v.prison.tunnelOpenUntil > v.now;
     el('cwP3s').textContent = tun
       ? `The tunnel is open for ${Math.ceil(v.prison.tunnelOpenUntil - v.now)} s. Into the drain, yard corner!`

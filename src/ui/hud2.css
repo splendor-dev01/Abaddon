@@ -1,0 +1,155 @@
+/* HUD v2 (src/ui/hud2.ts, docs/design/ABADDON_UI_REDESIGN.md)
+   Rules: the corners belong to information, the bottom to the thumbs; one look = one answer (money, health, score,
+   map); nothing permanent that the player does not need every second; motion only to say "this changed".
+   Motion timings: 120–180 ms for taps, 220–320 ms for entrances, ease-out in / ease-in out; prefers-reduced-motion
+   turns all of it off. */
+:root{
+  --gold-1:#fff3c4; --gold-2:#ffcf3f; --gold-3:#d99414;
+  --hx-glass:rgba(8,10,16,.62); --hx-edge:rgba(255,255,255,.12);
+  --hx-ease:cubic-bezier(.2,.8,.2,1); --hx-in:cubic-bezier(.4,0,1,1);
+  --sl:env(safe-area-inset-left,0px); --sr:env(safe-area-inset-right,0px); --st:env(safe-area-inset-top,0px);
+}
+.hx-tl,.hx-obj,#hxQuick{display:none}
+body.hud2 .hx-tl{display:flex}
+body.hud2 #hxQuick{display:flex}
+body.hud2 .hx-obj{display:block}
+
+/* ---- what v2 replaces (kept in the page; Settings → Classic HUD shows them again) */
+body.hud2 .pc,
+body.hud2 .kf,
+body.hud2 #cwCity,
+body.hud2 .abaddon-hud .hud-tl,
+body.hud2 .abaddon-hud .hud-br,
+body.hud2 .ctl #objective,
+body.hud2 .ctl #roundInfo{display:none!important}
+body.hud2:not(.hx-chat) .abaddon-hud .hud-bl{display:none!important}
+body.hud2.hx-chat .abaddon-hud .hud-bl{top:calc(120px + var(--st))!important;bottom:auto!important;animation:hxDrop .24s var(--hx-ease)}
+/* the keyboard hint: one line, then it gets out of the way */
+body.hud2 #hint{font-size:12px;padding:5px 12px;border-radius:999px;background:rgba(5,7,13,.5);animation:hxFade .8s var(--hx-in) 10s forwards}
+@media (pointer:coarse){body.hud2 #hint{display:none}}
+
+/* ---- top left: balance, health, skill, wanted, feed */
+.hx-tl{position:absolute;top:calc(12px + var(--st));left:calc(14px + var(--sl));flex-direction:column;align-items:flex-start;gap:7px;animation:hxDrop .32s var(--hx-ease) both}
+.hx-cash{position:relative;display:inline-flex;align-items:center;height:36px;padding:0 14px 0 12px;border-radius:11px;
+  background:linear-gradient(180deg,rgba(26,20,8,.82),rgba(8,8,10,.66));border:1px solid rgba(255,201,74,.38);
+  box-shadow:0 6px 20px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,236,170,.14)}
+.hx-cash[hidden]{display:none}
+.hx-cash b{font:900 25px/1 var(--display);letter-spacing:.02em;font-variant-numeric:tabular-nums;
+  background:linear-gradient(180deg,var(--gold-1) 0%,var(--gold-2) 48%,var(--gold-3) 100%);-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 1px 0 rgba(0,0,0,.55))}
+.hx-cash.bump{animation:hxBump .46s var(--hx-ease)}
+.hx-cash #hxDelta{position:absolute;left:calc(100% + 8px);top:50%;font:800 15px/1 var(--display);font-style:normal;opacity:0;white-space:nowrap;text-shadow:0 1px 4px #000}
+#hxDelta.up{color:#8dffad} #hxDelta.down{color:#ff8a8a}
+#hxDelta.go{animation:hxRise 1.5s var(--hx-ease) forwards}
+.hx-vit{display:flex;align-items:center;gap:8px}
+.hx-hp{position:relative;width:176px;height:8px;border-radius:5px;background:rgba(0,0,0,.55);border:1px solid var(--hx-edge);overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.3)}
+.hx-hp i{position:absolute;inset:0;transform-origin:left center;border-radius:5px;background:linear-gradient(90deg,#2fc463,#6ef59a);transition:background .3s}
+.hx-hp i.lag{background:rgba(255,244,230,.8)}
+.hx-hp.mid i:not(.lag){background:linear-gradient(90deg,#e2a12a,#ffd062)}
+.hx-hp.low i:not(.lag){background:linear-gradient(90deg,#d92a3a,#ff6470)}
+.hx-hp.low{animation:hxLow .9s ease-in-out infinite}
+.hx-sk{--p:1;width:14px;height:14px;border-radius:50%;background:conic-gradient(var(--fault) calc(var(--p)*360deg),rgba(255,255,255,.14) 0);box-shadow:0 0 0 2px rgba(0,0,0,.45)}
+.hx-sk.ready{box-shadow:0 0 0 2px rgba(0,0,0,.45),0 0 10px rgba(214,200,255,.8)}
+.hx-want{font:900 12px/1 var(--display);letter-spacing:.16em;text-transform:uppercase;color:#fff;background:#d4202f;padding:5px 9px;border-radius:6px;animation:hxLow 1s ease-in-out infinite}
+.hx-want[hidden]{display:none}
+.hx-feed{display:flex;flex-direction:column;gap:4px;margin-top:2px;max-width:min(320px,38vw)}
+.hx-feed li{font-size:12.5px;line-height:1.3;color:var(--bone);background:rgba(5,7,13,.58);border-left:2px solid rgba(255,255,255,.35);padding:4px 10px;border-radius:0 7px 7px 0;
+  animation:hxSlide .26s var(--hx-ease),hxFade .6s var(--hx-in) 4.9s forwards}
+.hx-feed li.h{border-color:var(--hero)} .hx-feed li.v{border-color:var(--vill)}
+
+/* ---- top centre: score chip (the control bar, made small) and the objective ticker */
+body.hud2 .ctl{top:calc(10px + var(--st));width:auto;padding:5px 12px;border-radius:999px;background:var(--hx-glass);border:1px solid var(--hx-edge);
+  box-shadow:0 6px 20px rgba(0,0,0,.3);pointer-events:auto;cursor:pointer;animation:hxDrop .32s var(--hx-ease) .05s both}
+body.hud2 .ctl .row{grid-template-columns:auto 132px auto;gap:10px}
+body.hud2 .ctl b{font-size:19px;min-width:1ch}
+body.hud2 #fault{height:6px;border-radius:3px;overflow:hidden;filter:none}
+body.hud2 .ctl:active{transform:translateX(-50%) scale(.97)}
+.hx-obj{position:absolute;top:calc(50px + var(--st));left:50%;transform:translate(-50%,-8px);opacity:0;pointer-events:none;
+  max-width:min(520px,62vw);text-align:center;padding:7px 16px 8px;border-radius:12px;background:rgba(6,8,14,.7);border:1px solid var(--hx-edge);
+  transition:opacity .26s var(--hx-ease),transform .26s var(--hx-ease);box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.hx-obj.show{opacity:1;transform:translate(-50%,0)}
+.hx-obj small{display:block;font:800 10.5px/1.2 var(--body);letter-spacing:.14em;text-transform:uppercase;color:var(--gold-2);margin-bottom:2px}
+.hx-obj span{font-size:13.5px;color:var(--bone)}
+
+/* ---- top right: minimap, Clip and Menu; the old button row is the menu sheet */
+body.hud2 .mm{top:calc(12px + var(--st));right:calc(14px + var(--sr));animation:hxDrop .32s var(--hx-ease) .1s both}
+body.hud2 #mini:not(.big){width:128px;height:128px;border:2px solid rgba(255,255,255,.22);box-shadow:0 6px 22px rgba(0,0,0,.4)}
+.hx-quick{gap:6px;justify-content:flex-end;margin-top:7px;pointer-events:auto}
+.hx-quick .sbtn{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border-radius:10px;background:var(--hx-glass);border:1px solid var(--hx-edge);
+  transition:transform .12s var(--hx-ease),background .15s}
+.hx-quick .sbtn:active{transform:scale(.94)}
+.hx-menu[aria-expanded="true"]{background:rgba(255,255,255,.16)}
+body.hud2 .mm .btns.hx-sheet{position:absolute;right:0;top:calc(100% + 6px);display:grid;gap:2px;min-width:184px;padding:6px;margin:0;
+  background:rgba(10,12,20,.94);border:1px solid var(--hx-edge);border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.55);
+  opacity:0;visibility:hidden;transform:translateY(-6px) scale(.96);transform-origin:top right;
+  transition:opacity .16s var(--hx-in),transform .16s var(--hx-in),visibility 0s .16s;z-index:40}
+body.hud2 .mm .btns.hx-sheet.open{opacity:1;visibility:visible;transform:none;transition:opacity .2s var(--hx-ease),transform .22s var(--hx-ease)}
+body.hud2 .mm .btns.hx-sheet .sbtn{display:block;width:100%;text-align:left;min-height:42px;padding:0 14px;border:0;border-radius:9px;background:transparent;font:600 14px/42px var(--body)}
+body.hud2 .mm .btns.hx-sheet .sbtn[hidden]{display:none}
+body.hud2 .mm .btns.hx-sheet .sbtn:hover,body.hud2 .mm .btns.hx-sheet .sbtn:focus-visible{background:rgba(255,255,255,.08)}
+/* the operation card only appears during an operation: a tighter card under the minimap */
+body.hud2 .cw-op{top:calc(218px + var(--st));width:min(284px,34vw);padding:10px 12px;border-radius:12px;animation:hxDrop .28s var(--hx-ease)}
+body.hud2 .cw-op-h b{font-size:17px}
+body.hud2 .cw-people{top:calc(196px + var(--st))}
+
+/* ---- phones held sideways */
+@media (pointer:coarse) and (max-height:520px) and (orientation:landscape){
+  .hx-tl{top:calc(8px + var(--st));left:calc(10px + var(--sl));gap:5px}
+  .hx-cash{height:30px;padding:0 11px 0 9px;border-radius:9px}
+  .hx-cash b{font-size:21px}
+  .hx-hp{width:128px;height:7px}
+  .hx-feed{max-width:34vw}
+  .hx-feed li{font-size:11px;padding:3px 8px}
+  body.hud2 .ctl{top:calc(6px + var(--st));padding:3px 10px}
+  body.hud2 .ctl .row{grid-template-columns:auto 96px auto;gap:8px}
+  body.hud2 .ctl b{font-size:16px}
+  .hx-obj{top:calc(38px + var(--st));max-width:52vw;padding:5px 12px 6px}
+  .hx-obj span{font-size:12px}
+  body.hud2 .mm{top:calc(8px + var(--st));right:calc(10px + var(--sr))}
+  body.hud2 #mini:not(.big){width:92px!important;height:92px!important}
+  .hx-quick{margin-top:5px}
+  .hx-quick .sbtn{height:32px;padding:0 9px;font-size:12px}
+  .hx-menu span{display:none}
+  body.hud2 .mm .btns.hx-sheet{min-width:170px}
+  body.hud2 .mm .btns.hx-sheet .sbtn{min-height:40px;line-height:40px}
+  body.hud2 .cw-op{top:calc(150px + var(--st));transform:scale(.8);transform-origin:top right}
+  body.hud2.hx-chat .abaddon-hud .hud-bl{top:calc(84px + var(--st))!important}
+  /* weapons: under Clip and Menu, above the thumb buttons */
+  body.hud2 #gunHud{top:calc(166px + var(--st));right:calc(10px + var(--sr))}
+}
+body.hud2 #ghLoad:disabled{display:none}
+
+@keyframes hxDrop{from{opacity:0;transform:translateY(-10px)}to{opacity:1;transform:none}}
+body.hud2 .ctl{animation-name:hxDropC}
+@keyframes hxDropC{from{opacity:0;transform:translate(-50%,-10px)}to{opacity:1;transform:translate(-50%,0)}}
+@keyframes hxSlide{from{opacity:0;transform:translateX(-12px)}to{opacity:1;transform:none}}
+@keyframes hxFade{to{opacity:0;visibility:hidden}}
+@keyframes hxBump{0%{transform:scale(1)}35%{transform:scale(1.09);box-shadow:0 0 0 1px rgba(255,207,63,.6),0 0 26px rgba(255,190,40,.55)}100%{transform:scale(1)}}
+@keyframes hxRise{0%{opacity:0;transform:translateY(-30%)}15%{opacity:1;transform:translateY(-50%)}70%{opacity:1}100%{opacity:0;transform:translateY(-160%)}}
+@keyframes hxLow{50%{opacity:.55}}
+@media (prefers-reduced-motion:reduce){
+  .hx-tl,.hx-feed li,.hx-cash.bump,#hxDelta.go,.hx-hp.low,.hx-want,body.hud2 .ctl,body.hud2 .mm,body.hud2 .cw-op{animation:none!important}
+  #hxDelta.go{opacity:1}
+  .hx-obj,body.hud2 .mm .btns.hx-sheet{transition:none!important}
+}
+
+/* ---- the round stick (src/ui/controls.ts): always visible bottom left, ring + arrows + thumb knob, glides home */
+#touch #joyBase{display:block;position:absolute;width:calc(var(--u)*2.3);height:calc(var(--u)*2.3);border:0;border-radius:50%;
+  left:calc(var(--sl) + 22px + var(--u)*1.15);top:calc(100% - var(--sb) - 18px - var(--u)*1.15);transform:translate(-50%,-50%);
+  background:none;box-shadow:none;opacity:.78;transition:opacity .18s}
+#touch #joyBase.rest{transition:left .22s var(--hx-ease),top .22s var(--hx-ease),opacity .25s}
+#touch #joyBase.live{opacity:1}
+#touch .joy-ring{position:absolute;inset:0;border-radius:50%;filter:drop-shadow(0 4px 14px rgba(0,0,0,.45))}
+#touch .joy-ring svg{position:absolute;inset:0;width:100%;height:100%}
+#touch .joy-ring .o{fill:rgba(8,12,20,.36);stroke:rgba(255,255,255,.6);stroke-width:2.2}
+#touch .joy-ring .i{fill:none;stroke:rgba(255,255,255,.16);stroke-width:1.2}
+#touch .joy-ring .a{fill:rgba(255,255,255,.78)}
+#touch .joy-ring .glow{position:absolute;inset:3%;border-radius:50%;opacity:0;transition:opacity .15s;
+  background:radial-gradient(circle at calc(50% + var(--ax,0)*42%) calc(50% + var(--ay,0)*42%),rgba(255,207,63,.5),rgba(255,207,63,0) 46%)}
+#touch #joyBase.live .glow{opacity:1}
+#touch #joyKnob{width:calc(var(--u)*.98);height:calc(var(--u)*.98);border-radius:50%;
+  background:radial-gradient(circle at 36% 30%,#ffffff,#d9dfeb 52%,#9aa4b8);border:2px solid rgba(255,255,255,.92);
+  box-shadow:0 4px 12px rgba(0,0,0,.5),inset 0 -3px 6px rgba(0,0,0,.18)}
+#touch #joyBase.rest #joyKnob{transition:transform .18s var(--hx-ease)}
+body.vil #touch #joyKnob{border-color:#ff8a96} body:not(.vil) #touch #joyKnob{border-color:#a9f0c2}
+@media (prefers-reduced-motion:reduce){#touch #joyBase.rest,#touch #joyBase.rest #joyKnob{transition:none}}

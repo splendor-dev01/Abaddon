@@ -1,3 +1,4 @@
+import { HX, setHudClassic } from './hud2';
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 import { CLIPS, setClipsOn } from '../share/clips';
 import { renderer, scene, sun } from '../core/renderer';
@@ -38,6 +39,7 @@ export function syncSettings() {
   $('sAuto').checked = ENV.auto;
   $('sStats').checked = ENV.stats;
   $('sClips').checked = CLIPS.on;
+  ($('sHudClassic') as HTMLInputElement).checked = !HX.on;
   ($('sClips') as HTMLInputElement).disabled = !CLIPS.ok;
   $('sAdapt').checked = GOV.on;
   const w = ENV.rain ? 'rain' : ENV.cloudy ? 'cloudy' : 'clear';
@@ -76,6 +78,7 @@ GOV.onQuality = () => {
   applyQuality();
   syncSettings();
 };
+$('sHudClassic').addEventListener('change', (e) => setHudClassic((e.target as HTMLInputElement).checked));
 $('sClips').addEventListener('change', (e) => setClipsOn((e.target as HTMLInputElement).checked));
 $('sStats').addEventListener('change', (e) => {
   ENV.stats = e.target.checked;

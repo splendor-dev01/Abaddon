@@ -5,7 +5,7 @@
 //   foot       movement stick left; punch, kick, elbow, headbutt, skill, jump, dodge right
 //   gun        the same stick; fire, aim, reload (when there is something to reload), switch weapon (when there is
 //              another to switch to), jump, dodge right
-//   drive      steering left (a slider, or two pads: Settings); accelerator, brake/reverse, handbrake, horn, camera,
+//   drive      steering left (the same round stick by default; a slider or two pads in Settings); accelerator, brake/reverse, handbrake, horn, camera,
 //              exit right; headlights once it is dark
 //   passenger  exit and camera only (passenger seats arrive with shared vehicles, V6: the layout is ready for them)
 //   none       menus, cut scenes, down or arrested, getting in or out: no controls at all
@@ -28,7 +28,7 @@ export type CtlMode = 'none' | 'foot' | 'gun' | 'drive' | 'passenger';
 export const CTL = {
   mode: 'none' as CtlMode,
   blocked: [] as (() => boolean)[],
-  steer: 'slider' as 'slider' | 'buttons',
+  steer: 'stick' as 'stick' | 'slider' | 'buttons',
   sens: 1,
   /** for tests in the browser: how many times the layout changed, and the visible button ids */
   changes: 0,
@@ -36,12 +36,13 @@ export const CTL = {
 };
 try {
   const s = JSON.parse(localStorage.getItem('abaddon.steer') || '{}');
-  if (s.steer === 'buttons' || s.steer === 'slider') CTL.steer = s.steer;
+  // v2: the round stick became the default; a slider or pads chosen before it are not kept
+  if (s.v === 2 && (s.steer === 'buttons' || s.steer === 'slider' || s.steer === 'stick')) CTL.steer = s.steer;
   if (s.sens >= 0.5 && s.sens <= 2) CTL.sens = s.sens;
 } catch (e) {}
 function saveSteer() {
   try {
-    localStorage.setItem('abaddon.steer', JSON.stringify({ steer: CTL.steer, sens: CTL.sens }));
+    localStorage.setItem('abaddon.steer', JSON.stringify({ steer: CTL.steer, sens: CTL.sens, v: 2 }));
   } catch (e) {}
 }
 
@@ -258,37 +259,75 @@ export function releaseAll() {
   steerEnd();
 }
 
-/* ---------------------------------------------------------------- movement stick (on foot) */
+/* ---------------------------------------------------------------- the round stick (on foot; steering by default)
+   Always on screen at its resting place, bottom left, so the player can see where to put a thumb. A thumb that lands
+   on the ring uses it where it is; one that lands elsewhere in the left half brings the stick to it (Apple HIG: the
+   control comes to the thumb). On release it glides back. Driving with the stick: left and right steer. */
 let jid: number | null = null,
   ox = 0,
-  oy = 0;
+  oy = 0,
+  restX = 0,
+  restY = 0;
+/** Where the stick rests: its CSS place (bottom left, inside the safe area); read from the page, not computed here. */
+function readRest() {
+  const r = base.getBoundingClientRect();
+  restX = r.left + r.width / 2;
+  restY = r.top + r.height / 2;
+}
 let base: HTMLElement, knob: HTMLElement;
+const stickDrives = () => CTL.mode === 'drive' && CTL.steer === 'stick';
+function stickRest() {
+  if (!base) return;
+  base.classList.add('rest');
+  base.classList.remove('live');
+  base.style.left = '';
+  base.style.top = '';
+  knob.style.transform = 'translate(-50%,-50%)';
+  base.style.setProperty('--ax', '0');
+  base.style.setProperty('--ay', '0');
+}
 function stickEnd() {
   jid = null;
   joy.x = joy.y = 0;
-  if (base) base.style.display = 'none';
+  if (stickDrives()) VIN.steer = 0;
+  stickRest();
 }
 function buildStick() {
   joyZone = $('joyZone');
   base = $('joyBase');
   knob = $('joyKnob');
+  // the ring: four arrows and a soft direction glow (original drawing)
+  const ring = document.createElement('div');
+  ring.className = 'joy-ring';
+  ring.innerHTML =
+    '<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47" class="o"/><circle cx="50" cy="50" r="37" class="i"/>' +
+    '<path d="M50 6l-6 7h12zM50 94l-6-7h12zM6 50l7-6v12zM94 50l-7-6v12z" class="a"/></svg><i class="glow"></i>';
+  base.prepend(ring);
+  base.style.display = 'block';
   joyZone.addEventListener('pointerdown', (e) => {
-    if (jid !== null || (CTL.mode !== 'foot' && CTL.mode !== 'gun')) return;
+    if (jid !== null || !(CTL.mode === 'foot' || CTL.mode === 'gun' || stickDrives())) return;
     jid = e.pointerId;
-    ox = e.clientX;
-    oy = e.clientY;
-    base.style.display = 'block';
-    base.style.left = ox + 'px';
-    base.style.top = oy + 'px';
-    knob.style.transform = 'translate(-50%,-50%)';
+    const R = base.offsetWidth / 2;
+    if (base.classList.contains('rest')) readRest();
+    base.classList.remove('rest');
+    base.classList.add('live');
+    if (Math.hypot(e.clientX - restX, e.clientY - restY) <= R * 1.15) {
+      ox = restX; // on the ring: it stays put and the knob jumps to the thumb
+      oy = restY;
+    } else {
+      ox = e.clientX;
+      oy = e.clientY;
+      base.style.left = ox + 'px';
+      base.style.top = oy + 'px';
+    }
     try {
       joyZone.setPointerCapture(e.pointerId);
     } catch (_) {}
+    move(e.clientX, e.clientY);
   });
-  joyZone.addEventListener('pointermove', (e) => {
-    if (e.pointerId !== jid) return;
-    let dx = e.clientX - ox,
-      dy = e.clientY - oy;
+  const move = (x: number, y: number) => {
+    let dx = x - ox,
+      dy = y - oy;
     const m = Math.hypot(dx, dy),
       R = Math.max(46, U * 1.0);
     if (m > R) {
@@ -300,9 +339,20 @@ function buildStick() {
       dx = (dx / m) * R;
       dy = (dy / m) * R;
     }
-    joy.x = dx / R;
-    joy.y = dy / R;
+    if (stickDrives()) {
+      const v = Math.max(-1, Math.min(1, (dx / R) * CTL.sens));
+      VIN.steer = Math.sign(v) * Math.pow(Math.abs(v), 1.3); // finer near the centre
+      joy.x = joy.y = 0;
+    } else {
+      joy.x = dx / R;
+      joy.y = dy / R;
+    }
     knob.style.transform = `translate(calc(-50% + ${dx}px),calc(-50% + ${dy}px))`;
+    base.style.setProperty('--ax', (dx / R).toFixed(3));
+    base.style.setProperty('--ay', (dy / R).toFixed(3));
+  };
+  joyZone.addEventListener('pointermove', (e) => {
+    if (e.pointerId === jid) move(e.clientX, e.clientY);
   });
   const end = (e: PointerEvent) => {
     if (e.pointerId === jid) stickEnd();
@@ -418,6 +468,7 @@ function measure() {
   // one unit: about a seventh of the short side of the screen, within comfortable thumb sizes
   U = Math.max(46, Math.min(64, Math.min(innerWidth, innerHeight) * 0.145));
   root.style.setProperty('--u', U + 'px');
+  if (jid === null) stickRest();
 }
 function layout(mode: CtlMode) {
   measure();
@@ -432,8 +483,8 @@ function layout(mode: CtlMode) {
   }
   for (const id in BTN) if (!used.has(id)) BTN[id].hidden = true;
   const onFoot = mode === 'foot' || mode === 'gun';
-  joyZone.hidden = !onFoot;
-  steerEl.hidden = mode !== 'drive';
+  joyZone.hidden = !(onFoot || (mode === 'drive' && CTL.steer === 'stick'));
+  steerEl.hidden = mode !== 'drive' || CTL.steer === 'stick';
   steerEl.dataset.m = CTL.steer;
   lookZone.hidden = mode === 'none';
   root.dataset.mode = mode;
@@ -504,11 +555,12 @@ export function initControls() {
     if (sens) sens.value = String(CTL.sens);
     if (sensL) sensL.textContent = Math.round(CTL.sens * 100) + '%';
     steerEl.dataset.m = CTL.steer;
+    layout(CTL.mode);
   };
   if (seg)
     for (const b of Array.from(seg.children) as HTMLElement[])
       b.addEventListener('click', () => {
-        CTL.steer = b.dataset.v === 'buttons' ? 'buttons' : 'slider';
+        CTL.steer = b.dataset.v === 'buttons' ? 'buttons' : b.dataset.v === 'slider' ? 'slider' : 'stick';
         saveSteer();
         sync();
       });

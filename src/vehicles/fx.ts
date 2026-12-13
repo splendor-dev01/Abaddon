@@ -12,7 +12,7 @@ import { VehicleState, forwardSpeed, sideSpeed } from './sim';
 import type { DriveSpec } from './specs';
 
 /* ---------------------------------------------------------------- smoke (tyres and a damaged engine) */
-const NP = isTouch ? 90 : 180;
+const NP = isTouch ? 140 : 280; // tyres, engines and burning wrecks (burn.ts) share it
 const pos = new Float32Array(NP * 3),
   size = new Float32Array(NP),
   alpha = new Float32Array(NP),
@@ -47,7 +47,8 @@ const smoke = new T.Points(geo, smokeMat);
 smoke.frustumCulled = false;
 smoke.renderOrder = 3;
 let smokeAdded = false;
-function emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, s0: number, g: number, l: number, a: number, sh: number) {
+/** One smoke puff: position, velocity, start size (m), growth (m/s), life (s), alpha, shade (0 black .. 1 white). */
+export function emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, s0: number, g: number, l: number, a: number, sh: number) {
   const i = head;
   head = (head + 1) % NP;
   pos[i * 3] = x;

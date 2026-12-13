@@ -132,9 +132,12 @@ export function tierForSlot(kind: string, x: number, z: number): number {
   let h = (Math.imul(Math.round(x * 2) | 0, 19349663) ^ Math.imul(Math.round(z * 2) | 0, 83492791)) >>> 0;
   h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
   const r = h / 4294967296;
-  const base = c.id === 'sports' || c.id === 'muscle' ? 1 : c.id === 'suv' ? 0.6 : 0;
-  const t = r < 0.12 - base * 0.1 ? 0 : r < 0.62 - base * 0.3 ? 1 : r < 0.92 - base * 0.1 ? 2 : 3;
-  return Math.min(3, t + (base >= 1 && t < 2 ? 1 : 0));
+  // about half of ordinary cars are left unlocked; fewer SUVs and few sports cars. Unlocked (0) means get in;
+  // anything else is locked and cannot be entered (the tier only says how well: a label).
+  const open = c.id === 'sports' || c.id === 'muscle' ? 0.22 : c.id === 'suv' ? 0.4 : 0.55;
+  if (r < open) return 0;
+  const q = (r - open) / (1 - open);
+  return q < 0.5 ? 1 : q < 0.85 ? 2 : 3;
 }
 /** How long breaking in takes at each tier (s, the authority's minimum), and the chance it sets the alarm off. */
 export const BREAKIN = { time: [0, 3, 5, 8], alarm: [0, 0.2, 0.45, 0.85], noise: 0.12, range: 4 };
