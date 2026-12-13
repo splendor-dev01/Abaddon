@@ -13,7 +13,9 @@ import { FACTION_SET } from '../characters/skins';
 const remoteGd = (p: any) => (p.gd === 0 || p.gd === 1 ? p.gd : p.side === 'v' ? 1 : 0);
 import { FIGHTERS, botSkin, mkFighter, removeFighter, attachRig } from '../combat/fighters';
 import { ACODE, CW_HOOK, KFROM, hostile, startAttack } from '../combat/attacks';
-import { BOT_HOOK } from '../combat/ai';
+import { BOT_HOOK, resetBots } from '../combat/ai';
+import { pulseEvent, setPulse } from './pulse-ui';
+import { highlight } from '../share/clips';
 import { MINI_HOOK } from '../ui/minimap';
 import { feedLine } from '../ui/hud';
 import { astar, nearestNode } from '../navigation/nav';
@@ -177,6 +179,12 @@ function connect() {
     l.onStatus = (s) => {
       CW.serverStatus = s;
       cwToast(s === 'connected' ? 'Connected to the City War server.' : 'Lost the City War server. Reconnecting…');
+      // on the server only real players fight: the local bots leave once the city has taken us (until then, and if
+      // it never does, they keep playing)
+      if (s === 'connected') {
+        BOT_HOOK.off = true;
+        for (const f of FIGHTERS.slice()) if (f.type === 'bot') removeFighter(f);
+      }
     };
     l.onChat = (m) => chatPush(m.ch, m.from, m.text, m.side);
     // the global war: the points this player's play earned, and the world's new history, as it happens
@@ -184,13 +192,14 @@ function connect() {
       if (e.k === 'pts') cwToast(`+${e.pts} war points for the ${e.side === 'h' ? 'Heroes' : 'Destroyers'} · ${e.why}`);
       else if (e.k === 'hist' && e.r) chatPush('system', 'World', e.r.title + (e.r.points ? ` (+${e.r.points})` : ''), e.r.side);
     };
+    // the online city is full or out of reach: play a solo city with bots instead of waiting
+    l.onUnavailable = (why) => goSolo(why);
     CHAT.send = (ch, text) => l.chat(ch, text);
     CW.link = l;
     // signing in or out in the menu reconnects as that identity
-    addEventListener('abaddon-account', () => l.reconnect());
-    // on the server only real players fight: the local bots leave
-    BOT_HOOK.off = true;
-    for (const f of FIGHTERS.slice()) if (f.type === 'bot') removeFighter(f);
+    addEventListener('abaddon-account', () => {
+      if (CW.link === l) l.reconnect();
+    });
   } else {
     // solo: this device runs the rules; a shorter side-switch lock suits playing alone
     CFG.sideLock = 60;
@@ -198,6 +207,26 @@ function connect() {
   }
   CW.link.onResult = onResult;
   CW.link.send({ t: 'join', name: S.name || 'You', side: S.side as Side, gd: S.skin && S.skin.gd === 1 ? 1 : 0 });
+}
+/** Hand over from the online city to a solo one on this device (the bots come back to play the other side). */
+export function goSolo(why: 'full' | 'offline') {
+  if (CW.link && CW.link.kind === 'local') return;
+  if (CW.link) (CW.link as NetLink).close();
+  CW.serverStatus = 'solo';
+  CW.v = null;
+  CW.evN = 0;
+  CHAT.send = null as any;
+  CFG.sideLock = 60;
+  BOT_HOOK.off = false;
+  CW.link = new LocalLink(BASES);
+  CW.link.onResult = onResult;
+  CW.link.send({ t: 'join', name: S.name || 'You', side: S.side as Side, gd: S.skin && S.skin.gd === 1 ? 1 : 0 });
+  if (!FIGHTERS.some((f) => f.type === 'bot')) resetBots(S.side, 7, 8);
+  cwToast(
+    why === 'full'
+      ? 'The online city is full right now. You are playing a solo city with bots.'
+      : 'The online city cannot be reached. You are playing a solo city with bots.',
+  );
 }
 function onResult(c, r) {
   // weapon commands: hit markers, refused reloads; a refused shot (rate, empty, reloading) needs no message
@@ -277,6 +306,7 @@ export function updCityWar(dt: number) {
   DRIVE.taken = v.taken || [];
   setPuppets(v, L.me);
   setTrade(v, L.me);
+  setPulse(v, L.me);
   tradeClock(v.now);
   // the authority took the car away (pulled over and impounded, or arrested): out of it
   if (hadVeh && !me.veh && driving()) exitVehicle(true);
@@ -595,6 +625,16 @@ function events(v: View) {
       shotFx(v, e);
       continue;
     }
+    // City Pulse: the surprises the authority puts in the city (pulse-ui.ts)
+    if (e.k === 'pulse') pulseEvent(e, mine ? mine.side : 'h');
+    // highlights this player was part of: a clip a few seconds later (share/clips.ts)
+    if (e.k === 'outcome' && mine && e.side === mine.side) {
+      const inc = e.inc && v.incidents[e.inc];
+      if (inc && (inc.by.includes(me) || inc.heroes.includes(me))) highlight(e.side === 'h' ? 'We stopped a robbery' : 'The getaway');
+    }
+    if (e.k === 'escaped' && e.to === me) highlight('Prison break');
+    if (e.k === 'event' && e.to === me && / credits\.$/.test(e.m)) highlight(e.m.split(':')[0] + ', paid');
+    if (e.k === 'trade' && e.to === me && e.m.includes('your new')) highlight('My new car');
     // V3: someone else's stolen car is howling, or a driver was dragged out: sound and crowd reaction where it happened
     if ((e.k === 'alarm' || e.k === 'jack') && (e as any).by !== me && typeof (e as any).x === 'number') {
       if (e.k === 'alarm') alarmAt((e as any).x, (e as any).z, 20);

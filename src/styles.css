@@ -590,3 +590,39 @@ body.touch #vehJob{top:56px;font-size:12px}
 }
 /* the game's HUD steps aside while the showroom is open (the canvas stays: it draws the showroom) */
 body.sr-open>:not(#showroom):not(#view):not(:has(#view)){visibility:hidden !important}
+
+/* ---------------------------------------------------------------- City Pulse (src/conflict/pulse-ui.ts) */
+#pulsePill{position:fixed;left:50%;top:120px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;max-width:min(560px,92vw);padding:6px 12px 6px 10px;border-radius:999px;background:rgba(14,12,8,.72);border:1px solid rgba(255,201,74,.45);color:#fff3d6;font:600 13px/1.25 var(--body,system-ui);pointer-events:none;z-index:12;white-space:nowrap;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+#pulsePill[hidden]{display:none}
+#pulsePill i{width:9px;height:9px;border-radius:50%;flex:none;animation:pulsedot 1.2s ease-in-out infinite}
+#pulsePill span{font-weight:800;letter-spacing:.02em}
+#pulsePill small{color:#d9cfb8;font-size:12px;overflow:hidden;text-overflow:ellipsis}
+#pulsePill .pr{font:900 10px/1 var(--display,system-ui);letter-spacing:.14em;text-transform:uppercase;padding:3px 6px;border-radius:4px;background:#7fd3ff;color:#06121c}
+#pulsePill .pr.r2{background:linear-gradient(90deg,#ffd76a,#ff9a3a);color:#1a0d00}
+@keyframes pulsedot{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.5);opacity:.6}}
+body.touch #pulsePill{top:88px;font-size:12px;padding:5px 10px 5px 8px}
+body.touch #pulsePill small{font-size:11px}
+
+/* ---------------------------------------------------------------- clips and sharing (src/share/clips.ts) */
+.clip-card{position:fixed;right:16px;bottom:170px;z-index:40;display:flex;gap:10px;align-items:center;width:min(340px,calc(100vw - 32px));padding:8px 30px 8px 8px;border-radius:12px;background:rgba(10,12,18,.86);border:1px solid rgba(255,255,255,.14);box-shadow:0 10px 36px rgba(0,0,0,.45);color:#eef0f3;font:13px/1.3 var(--body,system-ui);animation:cwin2 .3s ease-out}
+.clip-card[hidden]{display:none}
+.clip-card video{width:112px;height:63px;object-fit:cover;border-radius:7px;background:#000;flex:none}
+.clip-b{min-width:0;flex:1}
+.clip-b small{display:block;font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:#d6b56a}
+.clip-b b{display:block;font-weight:800;margin:2px 0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.clip-a{display:flex;gap:6px}
+.clip-a button{pointer-events:auto;flex:1;min-height:34px;border-radius:7px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.06);color:#eef0f3;font:700 13px/1 var(--body,system-ui);cursor:pointer}
+.clip-a .clip-share{background:linear-gradient(180deg,#f1dca0,#d6b56a);border-color:#d6b56a;color:#1a1408}
+.clip-a button[hidden]{display:none}
+.clip-x{position:absolute;top:4px;right:6px;width:24px;height:24px;border:0;background:none;color:#9ba1ab;font-size:18px;cursor:pointer;pointer-events:auto}
+.clip-a button:focus-visible,.clip-x:focus-visible,.clip-btn:focus-visible,.clip-row:focus-visible{outline:2px solid #f1dca0;outline-offset:2px}
+.clip-btn{position:fixed;right:16px;top:120px;z-index:13;display:flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;border:1px solid rgba(255,255,255,.18);background:rgba(10,12,18,.66);color:#eef0f3;font:700 12px/1 var(--body,system-ui);cursor:pointer;pointer-events:auto}
+.clip-btn[hidden]{display:none}
+.clip-btn i{width:8px;height:8px;border-radius:50%;background:#ff3b3b;animation:pulsedot 1.6s ease-in-out infinite}
+.clip-toast{position:fixed;left:50%;bottom:210px;transform:translateX(-50%);z-index:41;max-width:min(520px,90vw);padding:7px 14px;border-radius:8px;background:rgba(5,7,13,.86);border:1px solid rgba(255,255,255,.14);color:#eef0f3;font-size:13px;text-align:center}
+.clip-toast[hidden]{display:none}
+@keyframes cwin2{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.clip-row{display:inline-flex;align-items:center;gap:5px}
+.clip-row[hidden]{display:none}
+.clip-row i{width:7px;height:7px;border-radius:50%;background:#ff3b3b;animation:pulsedot 1.6s ease-in-out infinite}
+body.touch .clip-card{bottom:auto;top:118px;right:auto;left:50%;transform:translateX(-50%);animation:none}

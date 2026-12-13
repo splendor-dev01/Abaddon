@@ -1,4 +1,5 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
+import { CLIPS, setClipsOn } from '../share/clips';
 import { renderer, scene, sun } from '../core/renderer';
 import { GOV, SHADOW, pixelRatio } from '../core/governor';
 import { PROFILES, SH, applyShadows, setShadowProfile } from '../environment/shadows';
@@ -36,6 +37,8 @@ export function syncSettings() {
   $('sTodL').textContent = fmtTime(ENV.tod);
   $('sAuto').checked = ENV.auto;
   $('sStats').checked = ENV.stats;
+  $('sClips').checked = CLIPS.on;
+  ($('sClips') as HTMLInputElement).disabled = !CLIPS.ok;
   $('sAdapt').checked = GOV.on;
   const w = ENV.rain ? 'rain' : ENV.cloudy ? 'cloudy' : 'clear';
   for (const b of $('sWeather').children) b.setAttribute('aria-pressed', b.dataset.v === w ? 'true' : 'false');
@@ -73,6 +76,7 @@ GOV.onQuality = () => {
   applyQuality();
   syncSettings();
 };
+$('sClips').addEventListener('change', (e) => setClipsOn((e.target as HTMLInputElement).checked));
 $('sStats').addEventListener('change', (e) => {
   ENV.stats = e.target.checked;
   $('stats').hidden = !ENV.stats;

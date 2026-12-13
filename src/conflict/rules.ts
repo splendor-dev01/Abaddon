@@ -78,6 +78,14 @@ export const CFG = {
   pullR: 8, // a Hero's car this close to a stopped wanted Destroyer's car ...
   pullTime: 3, // ... for this long: pulled over and arrested
   convoyEvery: 480, // seconds between convoys (while both sides have someone online)
+  // City Pulse: something unexpected somewhere in Midtown every minute or two, for whoever is playing (any side, solo
+  // or online, with or without the other side present). What comes next is drawn at random; rarer ones pay more.
+  pulseFirst: 40,
+  pulseGapMin: 60,
+  pulseGapMax: 140,
+  pulseLife: 210,
+  pulseGrab: 4, // m: close enough to take the bag
+  pulseHome: 26, // m: a Hero hands the bag in at the precinct
   convoyHp: 100,
   convoySpeed: 11,
   crackR: 12, // Destroyers this close to a stopped van, no Hero as close, for crackTime: it is open
@@ -449,7 +457,16 @@ export type WorldState = {
   /** V6: the armoured convoy on the road (one at a time) and when the next one leaves. */
   convoy?: Convoy | null;
   convoyNext?: number;
+  /** City Pulse: the surprise on now (one at a time), when the next one comes, and the kind of the last one. */
+  pulse?: Pulse | null;
+  pulseNext?: number;
+  pulseLast?: string;
 };
+export type PulseKind = 'bag' | 'crate' | 'hotlap' | 'rush';
+/** rare: 0 common, 1 rare, 2 jackpot */
+export type Pulse = { id: string; k: PulseKind; rare: 0 | 1 | 2; x: number; z: number; where: string; t: number; until: number; st: 'live' | 'carried' | 'done'; by?: string; pay?: number; mult?: number; ev?: string; item?: string; w?: string };
+export const PULSE_NAMES: Record<PulseKind, string> = { bag: 'Lost courier bag', crate: 'Weapons crate', hotlap: 'Hot lap', rush: 'Rush hour' };
+export const RARITY = ['', 'Rare', 'Jackpot'];
 /** A police car on the road (V4): patrolling its loop, or after a suspect (searching their last known position). */
 export type Unit = { id: string; x: number; z: number; hd?: number; st: 'patrol' | 'pursuit' | 'escort'; tgt: string; wp: number; lkx: number; lkz: number; seen: number; /** the sighting a search sweeps around */ skx?: number; skz?: number };
 /** What witnesses gave the police: the car (class, paint, plate) and where it was last seen, heading which way. */
@@ -1446,7 +1463,7 @@ export class Authority {
     if (quick) pay *= 1.25;
     if (j.k === 'delivery') pay *= Math.max(0.2, c.cond / Math.max(1, j.cond0 || 100));
     if (j.k === 'recovery') pay *= Math.max(0.3, c.cond / 100);
-    pay = Math.round(pay);
+    pay = Math.round(pay * this.pulseMult('rush'));
     p.cash += pay;
     p.stats.jobs = (p.stats.jobs || 0) + 1;
     this.rep(p, quick ? 3 : 2);
@@ -1524,6 +1541,7 @@ export class Authority {
       h.done.push(p.id);
       if (h.n >= 2 && h.done.length === 1 && fresh) pay += 100;
     }
+    pay = Math.round(pay * this.pulseMult('hotlap', e.id));
     p.cash += pay;
     const extra = e.k === 'drift' ? ` · drift ${Math.round(r.score)}` : '';
     this.ev('event', `${e.name}: ${time.toFixed(2)} s${extra}${pb ? ' (personal best)' : ''}${pay ? ` · ${pay} credits` : time > e.par ? ` · par is ${e.par} s` : ''}.`, { to: p.id });
@@ -1564,6 +1582,138 @@ export class Authority {
   }
   /** The armoured convoy: a cash van and two police escorts on a fixed route. Destroyers ram it to a stop and hold it
    * to crack it; Heroes escort it in. Everything here is decided by the authority. */
+  /** City Pulse multiplier for job or event pay while a Rush hour or Hot lap is on. */
+  pulseMult(k: 'rush' | 'hotlap', ev?: string) {
+    const q = this.s.pulse;
+    if (!q || q.st !== 'live' || q.k !== k || this.s.now > q.until) return 1;
+    if (k === 'hotlap' && q.ev !== ev) return 1;
+    return q.mult || 1;
+  }
+  /** A road point in Midtown 120-350 m from (x, z), on open ground (never inside a building). */
+  pulseSpot(x: number, z: number) {
+    for (let i = 0; i < 16; i++) {
+      const a = this.rng() * Math.PI * 2,
+        r = 120 + this.rng() * 230;
+      const q = snapRoad(x + Math.sin(a) * r, z + Math.cos(a) * r);
+      const w = this.walls;
+      if (w && (!w.inDistrict(q.x, q.z, 70) || w.depth(q.x, q.z) > 0)) continue;
+      return { x: q.x, z: q.z };
+    }
+    return null;
+  }
+  /** City Pulse: one surprise at a time; the next is drawn at random (never the same kind twice running). */
+  tickPulse() {
+    const s = this.s;
+    const humans = Object.values(s.players).filter((q) => !q.bot && q.st === 'ACTIVE');
+    if (!humans.length) return;
+    if (s.pulseNext === undefined) s.pulseNext = s.now + CFG.pulseFirst;
+    const q = s.pulse;
+    if (q && q.st !== 'done') {
+      if (s.now > q.until) {
+        if (q.k === 'bag') this.ev('pulse', q.st === 'carried' ? 'The courier bag\'s tracker went dead: nobody gets it.' : 'The courier came back for the bag.', { a: { id: q.id, end: 1 } });
+        else if (q.k === 'crate') this.ev('pulse', 'The weapons crate was cleared off the street.', { a: { id: q.id, end: 1 } });
+        else this.ev('pulse', `${PULSE_NAMES[q.k]} is over.`, { a: { id: q.id, end: 1 } });
+        if (q.item && s.items) delete s.items[q.item];
+        q.st = 'done';
+        return;
+      }
+      if (q.k === 'bag') this.tickBag(q, humans);
+      if (q.k === 'crate' && (!s.items || !s.items[q.item!]) && q.st === 'live') q.st = 'done';
+      return;
+    }
+    if (q && q.st === 'done') {
+      s.pulse = null;
+      s.pulseNext = s.now + CFG.pulseGapMin + this.rng() * (CFG.pulseGapMax - CFG.pulseGapMin);
+      return;
+    }
+    if (s.now < s.pulseNext) return;
+    // what comes next: weighted, not the same as last time
+    const kinds: [PulseKind, number][] = [['bag', 35], ['crate', 25], ['hotlap', 20], ['rush', 20]];
+    const pool = kinds.filter(([k]) => k !== s.pulseLast);
+    let roll = this.rng() * pool.reduce((a, [, w]) => a + w, 0);
+    let k: PulseKind = pool[0][0];
+    for (const [kk, w] of pool) if ((roll -= w) <= 0) ((k = kk), (roll = 1e9));
+    const rr = this.rng();
+    const rare: 0 | 1 | 2 = rr < 0.06 ? 2 : rr < 0.3 ? 1 : 0;
+    const who = humans[Math.floor(this.rng() * humans.length)];
+    const tag = rare ? `${RARITY[rare].toUpperCase()} · ` : '';
+    const base = { id: this.id('pulse'), k, rare, t: s.now, until: s.now + CFG.pulseLife, st: 'live' as const };
+    if (k === 'bag' || k === 'crate') {
+      const at = this.pulseSpot(who.x, who.z);
+      if (!at) return void (s.pulseNext = s.now + 20);
+      const where = roadName(at.x, at.z);
+      if (k === 'bag') {
+        const pay = Math.round(rare === 2 ? 1500 + this.rng() * 1000 : rare === 1 ? 500 + this.rng() * 400 : 150 + this.rng() * 150);
+        s.pulse = { ...base, x: at.x, z: at.z, where, pay };
+        this.ev('pulse', `${tag}A courier dropped a bag at ${where}. Destroyers keep what's in it; Heroes hand it in at the precinct for a reward.`, { a: { id: s.pulse.id, x: at.x, z: at.z } });
+      } else {
+        const pick = rare === 2 ? ['rifle', 'sniper'] : rare === 1 ? ['smg', 'shotgun'] : ['pistol', 'shotgun'];
+        const wid = pick[Math.floor(this.rng() * pick.length)];
+        const W = WEAPONS[wid];
+        const it: Item = { id: this.id('it'), k: 'w', w: wid, m: W.mag || 0, r: W.mag ? Math.min(W.reserve, W.mag * 2) : 0, x: at.x, z: at.z, t: s.now + CFG.pulseLife - 180 };
+        (s.items = s.items || {})[it.id] = it;
+        s.pulse = { ...base, x: at.x, z: at.z, where, item: it.id, w: wid };
+        this.ev('pulse', `${tag}A weapons crate fell off a truck at ${where}: a ${W.name} for whoever gets there first.`, { a: { id: s.pulse.id, x: at.x, z: at.z } });
+      }
+    } else if (k === 'hotlap') {
+      const e = EVENTS[Math.floor(this.rng() * EVENTS.length)];
+      const mult = rare === 2 ? 4 : rare === 1 ? 3 : 2;
+      s.pulse = { ...base, x: e.pts[0].x, z: e.pts[0].z, where: e.from, ev: e.id, mult, until: s.now + 180 };
+      this.ev('pulse', `${tag}Hot lap: ${e.name} pays ×${mult} for the next 3 minutes. Start line: ${e.from}.`, { a: { id: s.pulse.id, x: e.pts[0].x, z: e.pts[0].z } });
+    } else {
+      const mult = rare === 2 ? 3 : 2;
+      s.pulse = { ...base, x: who.x, z: who.z, where: 'all of Midtown', mult, until: s.now + 180 };
+      this.ev('pulse', `${tag}Rush hour: taxi fares, deliveries and recoveries pay ×${mult} for the next 3 minutes.`, { a: { id: s.pulse.id } });
+    }
+    s.pulseLast = k;
+  }
+  /** The bag: the first to reach it takes it. A Destroyer keeps the money (and the police take an interest); a Hero
+   * carries it to the precinct. Whoever carries it and goes down drops it where they fall. */
+  tickBag(q: Pulse, humans: Player[]) {
+    const s = this.s;
+    if (q.st === 'carried') {
+      const c = s.players[q.by!];
+      if (!c || c.st !== 'ACTIVE') {
+        if (c) ((q.x = c.x), (q.z = c.z));
+        q.st = 'live';
+        q.by = '';
+        q.where = roadName(q.x, q.z);
+        this.ev('pulse', `The courier bag is on the ground at ${q.where}.`, { a: { id: q.id, x: q.x, z: q.z } });
+        return;
+      }
+      q.x = c.x;
+      q.z = c.z;
+      if (dist(c.x, c.z, PRECINCT.x, PRECINCT.z) < CFG.pulseHome) {
+        const pay = Math.round(q.pay! * 1.3);
+        c.cash += pay;
+        this.rep(c, q.rare ? 6 : 3);
+        q.st = 'done';
+        this.ev('pulse', `${c.name} handed the courier bag in at the precinct: ${pay} credits reward.`, { side: 'h', a: { id: q.id, win: c.id, pay, rare: q.rare, end: 1 } });
+      }
+      return;
+    }
+    const g = humans.find((p) => dist(p.x, p.z, q.x, q.z) < CFG.pulseGrab);
+    if (!g) return;
+    if (g.side === 'v') {
+      g.cash += q.pay!;
+      g.heat = Math.max(g.heat || 0, 1);
+      g.heatAt = s.now;
+      q.st = 'done';
+      this.ev('pulse', `${g.name} took the courier bag: ${q.pay} credits${q.rare === 2 ? '. JACKPOT' : ''}. The police want a word.`, { side: 'v', a: { id: q.id, win: g.id, pay: q.pay, rare: q.rare, end: 1 } });
+    } else {
+      q.st = 'carried';
+      q.by = g.id;
+      q.until = Math.max(q.until, s.now + 150);
+      this.ev('pulse', `${g.name} has the courier bag: get it to the precinct at 8th Ave & W 54th St.`, { side: 'h', a: { id: q.id, carry: g.id } });
+    }
+  }
+  /** A crate's weapon was picked up. */
+  pulseTook(p: Player, itemId: string) {
+    const q = this.s.pulse;
+    if (!q || q.k !== 'crate' || q.item !== itemId || q.st !== 'live') return;
+    q.st = 'done';
+    this.ev('pulse', `${p.name} grabbed the ${WEAPONS[q.w!].name} from the weapons crate.`, { side: p.side, a: { id: q.id, win: p.id, rare: q.rare, end: 1 } });
+  }
   tickConvoy(dt: number) {
     const s = this.s;
     const online = Object.values(s.players).filter((q) => !q.bot && q.online);
@@ -2274,6 +2424,7 @@ export class Authority {
       if (add <= 0) return { ok: false, why: 'You are carrying all the ammunition you can.' };
       a.r += add;
       delete s.items[id];
+      this.pulseTook(p, id);
       return { ok: true, a: { ammo: true } };
     }
     this.settleReload(p, true);
@@ -2281,6 +2432,7 @@ export class Authority {
     k.w[sl] = it.w!;
     if (w.mag) k.ammo[it.w!] = { m: it.m || 0, r: it.r || 0 };
     delete s.items[id];
+    this.pulseTook(p, id);
     k.sel = sl;
     k.ready = s.now + w.draw;
     return { ok: true, a: { w: it.w } };
@@ -2313,6 +2465,7 @@ export class Authority {
     this.tickPolice(dt);
     this.tickPullOver(dt);
     this.tickConvoy(dt);
+    this.tickPulse();
     if (s.heats) for (const k of Object.keys(s.heats)) if (now - s.heats[k].t > 600) delete s.heats[k];
     this.updCity();
     // forget finished incidents and their officers after two minutes (the city history keeps the outcome)
@@ -2743,7 +2896,7 @@ export class Authority {
     if (s.taken) for (const k in s.taken) if (s.taken[k] > s.now && taken.length < 200) taken.push(k);
     return {
       now: s.now, seq: s.seq, city: s.city, incidents: s.incidents, officers: s.officers, prison: s.prison, siteCool: s.siteCool, players, events: s.events, items: s.items || {}, taken,
-      units: s.units || {}, blocks: s.blocks || {}, board: s.board || {}, convoy: s.convoy || null,
+      units: s.units || {}, blocks: s.blocks || {}, board: s.board || {}, convoy: s.convoy || null, pulse: s.pulse && s.pulse.st !== 'done' ? s.pulse : null,
       // players' own cars parked in the street (everyone sees them; only the owner can open them)
       parked: Object.values(s.cars || {})
         .filter((c) => c.owner && !c.driver && !c.impound && s.players[c.owner])

@@ -35,6 +35,7 @@ export interface Env {
   CITYWAR_SENTENCE?: string;
   /** testing only (tests/citywar-server.test.mjs): game seconds per real second */
   CITYWAR_TIME_SCALE?: string;
+  CITYWAR_MAX_PLAYERS?: string;
 }
 
 const JSONH = { 'content-type': 'application/json', 'cache-control': 'no-store' };
@@ -146,6 +147,7 @@ export class CityWar extends DurableObject<Env> {
     const verify = url ? makeVerifier(url) : undefined;
     this.hub = new Hub(basesFromGrid(md.grid), saved, {
       scale: Number(this.env.CITYWAR_TIME_SCALE) || 1,
+      maxPlayers: Number(this.env.CITYWAR_MAX_PLAYERS) || undefined,
       walls: makeWalls(md),
       verify,
       loadProgress: this.saving === 'supabase' ? (sub) => this.loadProgress(sub) : undefined,

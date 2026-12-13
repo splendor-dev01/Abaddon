@@ -1266,5 +1266,122 @@ section('showroom: buying with paint and wheels, using a car, the paint shop (al
   ok(vw.parked.some((c: any) => c.id === b.a.vid && c.look.fin === 2), 'everyone sees the parked car with its paint and wheels');
 }
 
+section('City Pulse: a surprise every few minutes, for a lone Hero or Destroyer too (all decided by the authority)');
+{
+  const { makeWalls } = await import('../src/conflict/walls.ts');
+  const fs = await import('node:fs');
+  const { PULSE_NAMES } = await import('../src/conflict/rules.ts');
+  const A = mk(91);
+  A.walls = makeWalls(JSON.parse(fs.readFileSync(new URL('../public/data/nyc-midtown.json', import.meta.url), 'utf8')));
+  const tp = (p: any, x: number, z: number) => { p.x = x; p.z = z; p.pt = A.s.now; };
+  A.cmd('b1', { t: 'join', name: 'Bot', side: 'v', bot: true });
+  run(A, CFG.pulseFirst + 5);
+  ok(!A.s.pulse, 'bots alone get no pulses (nobody to surprise)');
+  A.cmd('h', { t: 'join', name: 'Hana', side: 'h' });
+  const h = A.s.players.h;
+  run(A, CFG.pulseFirst - 2);
+  ok(!A.s.pulse, `nothing in the first ${CFG.pulseFirst - 2} s`);
+  run(A, 4);
+  ok(!!A.s.pulse && A.s.pulse.st === 'live', `the first pulse comes ${CFG.pulseFirst} s after a player is in the city`);
+  ok(A.s.events.some((e) => e.k === 'pulse'), 'and it is announced to everyone');
+  // many in a row: never the same kind twice running, every kind shows up, some are rare; places are real streets
+  const kinds: string[] = [];
+  let rare = 0,
+    jack = 0,
+    spotsOk = true,
+    farOk = true;
+  for (let i = 0; i < 80; i++) {
+    const q = A.s.pulse!;
+    kinds.push(q.k);
+    if (q.rare) rare++;
+    if (q.rare === 2) jack++;
+    if (q.k === 'bag' || q.k === 'crate') {
+      if (A.walls!.depth(q.x, q.z) > 0 || !A.walls!.inDistrict(q.x, q.z, 70)) spotsOk = false;
+      const d = Math.hypot(q.x - h.x, q.z - h.z);
+      if (d < 60 || d > 420) farOk = false;
+    }
+    q.st = 'done';
+    A.tick(A.s.now + 0.1);
+    ok(!A.s.pulse && A.s.pulseNext! - A.s.now >= CFG.pulseGapMin - 0.2 && A.s.pulseNext! - A.s.now <= CFG.pulseGapMax, 'after one ends, the next waits ' + CFG.pulseGapMin + '-' + CFG.pulseGapMax + ' s');
+    A.s.pulseNext = A.s.now;
+    for (let k = 0; k < 30 && !A.s.pulse; k++) A.tick(A.s.now + 0.1);
+  }
+  ok(kinds.every((k, i) => i === 0 || k !== kinds[i - 1]), 'never the same kind twice running');
+  ok(Object.keys(PULSE_NAMES).every((k) => kinds.includes(k)), 'all four kinds come up: ' + [...new Set(kinds)].join(', '));
+  ok(rare > 5 && jack >= 1 && rare < 60, `some are rare (${rare}/80), a few are jackpots (${jack})`);
+  ok(spotsOk, 'bags and crates are on streets inside the district, never inside a building');
+  ok(farOk, 'and a walk or a short drive away (about 120-350 m), not on top of the player');
+  /** The next pulse of kind k, right now. */
+  const next = (k: string) => {
+    for (let i = 0; i < 400; i++) {
+      if (A.s.pulse && A.s.pulse.k === k && A.s.pulse.st === 'live') return A.s.pulse;
+      if (A.s.pulse) A.s.pulse.st = 'done';
+      A.tick(A.s.now + 0.1);
+      A.s.pulseNext = A.s.now;
+      A.tick(A.s.now + 0.1);
+    }
+    return null;
+  };
+  // the bag, taken by a Destroyer: the money at once, and the police take an interest
+  A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  const v = A.s.players.v;
+  let q = next('bag')!;
+  tp(h, q.x + 300, q.z);
+  const c0 = v.cash;
+  tp(v, q.x + 1, q.z);
+  A.tick(A.s.now + 0.1);
+  ok(q.st === 'done' && v.cash - c0 === q.pay && (v.heat || 0) >= 1, `a Destroyer who reaches the bag keeps its ${q.pay} credits and gets heat`);
+  ok(A.s.events.some((e) => e.k === 'pulse' && e.a && e.a.win === 'v' && e.a.pay === q.pay), 'the win is announced with who and how much');
+  ok(!A.view('v').pulse, 'a finished pulse is no longer in the view');
+  // the bag, found by a Hero: carried to the precinct for a reward
+  q = next('bag')!;
+  tp(v, q.x + 300, q.z);
+  const c1 = h.cash;
+  tp(h, q.x, q.z + 1);
+  A.tick(A.s.now + 0.1);
+  ok(q.st === 'carried' && q.by === 'h' && h.cash === c1, 'a Hero picks the bag up (no money yet)');
+  ok(A.view('h').pulse && A.view('h').pulse.by === 'h', 'everyone sees who carries it');
+  // the carrier goes down: the bag is on the ground where they fell
+  tp(h, q.x + 40, q.z);
+  A.tick(A.s.now + 0.1);
+  h.st = 'DOWNED';
+  h.hp = 0;
+  h.downAt = A.s.now;
+  A.tick(A.s.now + 0.1);
+  ok(q.st === 'live' && !q.by && Math.abs(q.x - h.x) < 0.01, 'the carrier goes down: the bag drops where they fell');
+  h.st = 'ACTIVE';
+  h.hp = h.max;
+  tp(h, q.x, q.z);
+  A.tick(A.s.now + 0.1);
+  ok(q.st === 'carried', 'picked up again');
+  tp(h, PRECINCT.x + 5, PRECINCT.z);
+  A.tick(A.s.now + 0.1);
+  ok(q.st === 'done' && h.cash - c1 === Math.round(q.pay! * 1.3), `handed in at the precinct: ${Math.round(q.pay! * 1.3)} credits (the bag's ${q.pay} and a 30% reward)`);
+  // the crate: a real weapon on the street; the first to pick it up has it, and that ends the pulse
+  q = next('crate')!;
+  const it = A.s.items![q.item!];
+  ok(!!it && it.k === 'w' && it.w === q.w && it.x === q.x, `a crate is a real ${q.w} on the street`);
+  tp(v, q.x + 30, q.z);
+  ok(!A.cmd('v', { t: 'pickup', id: q.item! }).ok, 'it cannot be picked up from 30 m away');
+  tp(v, it.x, it.z);
+  const pr = A.cmd('v', { t: 'pickup', id: q.item! });
+  ok(pr.ok && q.st === 'done' && A.s.events.some((e) => e.k === 'pulse' && e.a && e.a.win === 'v' && e.a.id === q.id), 'picked up: the pulse ends and the find is announced');
+  // a crate nobody reached is cleared away with its weapon
+  q = next('crate')!;
+  const iid = q.item!;
+  tp(v, q.x + 300, q.z);
+  tp(h, q.x - 300, q.z);
+  run(A, CFG.pulseLife + 1);
+  ok(!A.s.items![iid] && (q.st === 'done' || A.s.pulse !== q), 'a crate nobody reaches is cleared off the street when the pulse ends');
+  // hot lap and rush hour: the pay multipliers apply while they last, and only to what they name
+  q = next('hotlap')!;
+  ok(A.pulseMult('hotlap', q.ev) === q.mult && q.mult! >= 2 && A.pulseMult('hotlap', EVENTS.find((e) => e.id !== q.ev)!.id) === 1 && A.pulseMult('rush') === 1, `hot lap: ×${q.mult} on ${q.ev} only`);
+  run(A, 181);
+  ok(A.pulseMult('hotlap', q.ev) === 1, 'and back to normal pay when it ends');
+  q = next('rush')!;
+  ok(A.pulseMult('rush') === q.mult && q.mult! >= 2, `rush hour: jobs pay ×${q.mult}`);
+  ok(A.view('v').pulse && A.view('v').pulse.k === 'rush', 'everyone sees the pulse in the view');
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

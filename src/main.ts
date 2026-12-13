@@ -1,5 +1,7 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 // Module evaluation order mirrors the order of sections in the original single-file prototype.
+import { updPulse } from './conflict/pulse-ui';
+import { CLIPS, clipFrame, clipNow, updClips } from './share/clips';
 import './styles.css';
 import './core/util';
 import './core/renderer';
@@ -299,6 +301,8 @@ function render() {
     drawTraffic();
     drawParked();
     renderCity(S.time);
+    // the clip recorder copies the frame just drawn (share/clips.ts)
+    clipFrame();
   }
 }
 function update(dt) {
@@ -334,6 +338,8 @@ function update(dt) {
   updDriving(sdt);
   updPuppets(sdt);
   updTrade(sdt);
+  updPulse(sdt);
+  updClips(dt, keys);
   updShowroom(dt);
   updCityWar(sdt);
   updTraffic(sdt);
@@ -432,6 +438,8 @@ import { FSTAT } from './street/facades';
 import { GUN_IN } from './combat/gunInput';
 import { TSTAT } from './world/streaming';
 window.__fl = {
+  CLIPS,
+  clipNow,
   SHADOW,
   LOOK,
   T,

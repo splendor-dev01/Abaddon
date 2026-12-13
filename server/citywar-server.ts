@@ -56,6 +56,7 @@ try {
 // public keys); without it everyone plays as a guest
 const hub = new Hub(BASES, saved, {
   scale: Number(process.env.CITYWAR_TIME_SCALE) || 1,
+  maxPlayers: Number(process.env.CITYWAR_MAX_PLAYERS) || undefined,
   walls: makeWalls(MD),
   verify: process.env.SUPABASE_URL ? makeVerifier(process.env.SUPABASE_URL) : undefined,
   war: warSaved,

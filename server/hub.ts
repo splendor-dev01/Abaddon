@@ -40,6 +40,8 @@ export type Account = { sub: string; email?: string };
 export type Progress = { user_id: string; name: string; side: Side; cash: number; stats: Stats };
 export type HubOpts = {
   scale?: number;
+  /** Most players connected at once. Others are turned away with close code 4503 and play a solo city instead. */
+  maxPlayers?: number;
   log?: (s: string) => void;
   /** Building footprints: the server refuses movement and hits through walls. */
   walls?: Walls | null;
@@ -61,6 +63,8 @@ export const MAX_MESSAGE = 4096;
 export const NEAR = 150;
 /** A connection that sends nothing for this long (s) is closed (the game sends at least every 10-15 s). */
 export const IDLE = 30;
+/** Default player cap for one city (see HubOpts.maxPlayers). */
+export const MAX_PLAYERS = 80;
 /** Offline players leave the city after this long (s), unless they are in custody or in an operation. */
 export const STALE_GUEST = 24 * 3600,
   STALE_ACCOUNT = 2 * 3600;
@@ -260,12 +264,19 @@ export class Hub {
     const A = this.A;
     const token = String(d.token || '');
     if (!/^[0-9a-f]{16,64}$/i.test(token)) return (sock.close(1008, 'bad token'), null);
+    // a full city turns new players away (the client then plays a solo city with bots); a player who is already
+    // connected (another tab, a reconnect) is never counted twice
+    const cap = this.opts.maxPlayers || MAX_PLAYERS;
+    const ids = new Set([...this.clients].map((o) => o.id));
+    const full = (known: string | undefined) => ids.size >= cap && !(known && ids.has(known));
+    if (!d.jwt && full(this.tokens[token])) return (sock.close(4503, 'city full'), null);
     let acct: Account | null = null;
     if (d.jwt) {
       acct = this.opts.verify ? await this.opts.verify(String(d.jwt)).catch(() => null) : null;
       // the client refreshes its session and reconnects, or signs out and plays as a guest
       if (!acct) return (sock.close(4401, 'sign-in not accepted'), null);
     }
+    if (acct && full(this.accounts[acct.sub])) return (sock.close(4503, 'city full'), null);
     let id: string;
     if (acct) {
       id = this.accounts[acct.sub];

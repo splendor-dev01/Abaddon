@@ -193,7 +193,8 @@ export function tradeResult(c: any, r: any): string {
 }
 
 /* ---------------------------------------------------------------- markers: a column of light where to go */
-const BEAM_MAT = new T.MeshBasicMaterial({ color: 0x7fd3ff, transparent: true, opacity: 0.32, depthWrite: false, blending: T.AdditiveBlending });
+// no fog: markers show through the city's haze
+const BEAM_MAT = new T.MeshBasicMaterial({ color: 0x7fd3ff, transparent: true, opacity: 0.32, depthWrite: false, blending: T.AdditiveBlending, fog: false });
 const BEAM_GEO = new T.CylinderGeometry(2.2, 2.2, 70, 20, 1, true).translate(0, 35, 0);
 const beams: T.Mesh[] = [];
 function beam(i: number, x: number, z: number, color: number, op: number) {

@@ -73,6 +73,18 @@ export class NetLink implements Link {
   onStatus = (_s: string) => {};
   onChat = (_m: { ch: string; from: string; side: string; text: string }) => {};
   onWar = (_e: any) => {};
+  /** The online city cannot take this player: 'full' (the server said so) or 'offline' (no answer for WAIT_MS). */
+  onUnavailable = (_why: 'full' | 'offline') => {};
+  /** When the link last lost (or never had) the server; 0 while connected. */
+  downSince = performance.now();
+  private gaveUp = false;
+  private watch = 0;
+  private giveUp(why: 'full' | 'offline') {
+    if (this.gaveUp) return;
+    this.gaveUp = true;
+    this.close();
+    this.onUnavailable(why);
+  }
   chat(ch: string, text: string) {
     if (!this.connected) return;
     this.ws.send(JSON.stringify({ t: 'chat', ch, text }));
@@ -83,7 +95,12 @@ export class NetLink implements Link {
     public hello: { name: string; side: Side; gd?: number },
   ) {
     this.open();
+    // never leave a player stuck on "Reconnecting…": a city that stays out of reach hands over to a solo city
+    this.watch = setInterval(() => {
+      if (!this.connected && performance.now() - this.downSince > NetLink.WAIT_MS) this.giveUp('offline');
+    }, 1000) as any;
   }
+  static WAIT_MS = 10000;
   token() {
     let t = '';
     try {
@@ -113,7 +130,13 @@ export class NetLink implements Link {
       const was = this.connected;
       this.connected = false;
       clearInterval(this.pinger);
-      if (was) this.onStatus('disconnected');
+      if (was) {
+        this.downSince = performance.now();
+        this.onStatus('disconnected');
+      }
+      // the city is full: play solo now rather than queue (server/hub.ts MAX_PLAYERS)
+      if (e.code === 4503) return this.giveUp('full');
+      if (this.gaveUp) return;
       // the server did not accept the sign-in: refresh the session (or drop it and play as a guest), then reconnect
       if (e.code === 4401) refresh().finally(() => this.open());
       // reconnect; the server keeps the player's state (and sentence) meanwhile
@@ -130,6 +153,7 @@ export class NetLink implements Link {
         this.me = d.id;
         this.account = !!d.account;
         this.connected = true;
+        this.downSince = 0;
         this.lastPos = { x: NaN, z: NaN, t: -1e9 };
         // the server closes connections that stay silent for 30 s (a player who is down or in transport sends no
         // positions): a small ping every 15 s of silence
@@ -205,6 +229,7 @@ export class NetLink implements Link {
     clearInterval(this.pinger);
     old.onclose = null;
     old.close();
+    this.downSince = performance.now();
     this.onStatus('disconnected');
     this.open();
   }
@@ -212,6 +237,8 @@ export class NetLink implements Link {
   tick() {}
   close() {
     clearInterval(this.pinger);
+    clearInterval(this.watch);
+    this.connected = false;
     this.ws.onclose = null;
     this.ws.close();
   }

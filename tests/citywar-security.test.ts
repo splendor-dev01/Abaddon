@@ -352,5 +352,37 @@ ok(
   'once saved it is removed, and the account keeps its player id',
 );
 
+section('a full city turns new players away (they play solo instead), never a player already in it');
+{
+  const cap = new Hub(BASES, null, { walls, log: () => {}, maxPlayers: 2 });
+  const p1 = await join(cap, { token: token(101), name: 'One', side: 'h' });
+  const p2 = await join(cap, { token: token(102), name: 'Two', side: 'v' });
+  ok(!!p1.s.last('welcome') && !!p2.s.last('welcome'), 'two players fill a city of two');
+  const p3 = await join(cap, { token: token(103), name: 'Three', side: 'h' });
+  ok(p3.s.closed === 4503 && !p3.s.last('welcome') && cap.online === 2, 'a third is closed with 4503 "city full" and is not added');
+  ok(!Object.values(cap.A.s.players).some((p: any) => p.name === 'Three'), 'and never enters the world');
+  const again = await join(cap, { token: token(101), name: 'One', side: 'h' });
+  ok(!!again.s.last('welcome') && p1.s.closed === 4000, 'a player already in it can reconnect (a new tab takes over) while it is full');
+  p2.c.close();
+  const p4 = await join(cap, { token: token(103), name: 'Three', side: 'h' });
+  ok(!!p4.s.last('welcome'), 'once someone leaves, the next player gets in');
+}
+
+section('City Pulse reaches every client and survives a restart');
+{
+  const ph = new Hub(BASES, null, { walls, log: () => {} });
+  const c1 = await join(ph, { token: token(201), name: 'Ana', side: 'h' });
+  ph.A.s.pulseNext = ph.A.s.now;
+  for (let i = 0; i < 40 && !ph.A.s.pulse; i++) ph.tick();
+  ok(!!ph.A.s.pulse, 'the hub runs the pulse director with a player in the city');
+  for (let i = 0; i < 12; i++) ph.tick();
+  const st = [...c1.s.got].reverse().find((m) => m.t === 'state');
+  ok(st && st.v.pulse && st.v.pulse.id === ph.A.s.pulse!.id, 'the state sent to the client carries the pulse');
+  const snap = JSON.parse(JSON.stringify(ph.snapshot()));
+  const back = new Hub(BASES, snap, { walls, log: () => {} });
+  ok(back.A.s.pulse && back.A.s.pulse.id === ph.A.s.pulse!.id, 'a saved city keeps its pulse after a restart');
+  c1.c.close();
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
