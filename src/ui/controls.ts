@@ -317,14 +317,19 @@ function buildStick() {
     } else {
       ox = e.clientX;
       oy = e.clientY;
-      base.style.left = ox + 'px';
-      base.style.top = oy + 'px';
+      place();
     }
     try {
       joyZone.setPointerCapture(e.pointerId);
     } catch (_) {}
     move(e.clientX, e.clientY);
   });
+  // the stick sits inside the zone: screen coordinates to the zone's own
+  const place = () => {
+    const z = joyZone.getBoundingClientRect();
+    base.style.left = ox - z.left + 'px';
+    base.style.top = oy - z.top + 'px';
+  };
   const move = (x: number, y: number) => {
     let dx = x - ox,
       dy = y - oy;
@@ -334,8 +339,7 @@ function buildStick() {
       // the stick follows a thumb that keeps going, so a long push never runs out of travel
       ox += (dx / m) * (m - R);
       oy += (dy / m) * (m - R);
-      base.style.left = ox + 'px';
-      base.style.top = oy + 'px';
+      place();
       dx = (dx / m) * R;
       dy = (dy / m) * R;
     }

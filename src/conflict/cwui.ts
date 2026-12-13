@@ -1,5 +1,6 @@
 import { feedLine } from '../ui/hud';
 import { HX, dollars, hxFeed } from '../ui/hud2';
+import { MISSION } from '../ui/minimap';
 // City War interface: emergency alerts, the operation card (what happened, where, stage, objective, police,
 // time), Manhattan's status, credits, the action prompt, the down/arrest overlay and the prison panel.
 // Everything shown comes from the authority's state; every control here does something.
@@ -253,6 +254,16 @@ export function updCwUi(v: View, me, action, arrestT: number, L: Link) {
   const inc = live.find((i) => i.by.includes(me.id)) || live.find((i) => !isOver(i)) || live[0];
   const op = el('cwOp');
   const obj = document.getElementById('objective');
+  // UI4: the operation on the map (blinking blue): where the player is needed right now
+  MISSION.op = null;
+  if (inc && !isOver(inc) && me.st === 'ACTIVE' && (inc.by.includes(me.id) || inc.heroes.includes(me.id) || (me.side === 'h' && inc.alerted))) {
+    const st = SITES.find((s) => s.id === inc.site);
+    const L3 = inc.loot;
+    const ex = st.extract ? EXTRACTS[st.extract] : null;
+    if (L3.state === 'carried' && L3.carrier === me.id && ex) MISSION.op = { x: ex.x, z: ex.z, label: ex.name };
+    else if ((L3.state === 'carried' || L3.state === 'dropped') && Number.isFinite(L3.x)) MISSION.op = { x: L3.x, z: L3.z, label: 'The loot' };
+    else MISSION.op = { x: st.x, z: st.z, label: st.name };
+  }
   if (!inc || me.st === 'IMPRISONED') {
     op.hidden = true;
     if (obj)

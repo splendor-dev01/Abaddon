@@ -1,6 +1,7 @@
 // V5 in the game: the dealer, garages, the chop shop and the impound counter (a panel of what can be done there),
 // driving jobs, events, and markers in the street for where to go. Every action is a command to the City War
 // authority (rules.ts V5), which checks the place, the car and the credits and answers; this file never awards anything.
+import { MISSION } from '../ui/minimap';
 import * as T from 'three';
 import { scene } from '../core/renderer';
 import { S, player } from '../core/state';
@@ -229,6 +230,7 @@ export function updTrade(dt: number) {
   const me = TRADE.me;
   for (const b of beams) b.visible = false;
   if (!me || S.mode !== 'play' || !player) {
+    MISSION.job = null;
     line.hidden = true;
     return;
   }
@@ -274,8 +276,10 @@ export function updTrade(dt: number) {
     txt = '';
   const j = me.job,
     r = me.run;
+  MISSION.job = null;
   if (j) {
     const tgt = j.st === 'pickup' ? (j.k === 'recovery' && me.jobCar ? me.jobCar : { x: j.px, z: j.pz }) : { x: j.dx, z: j.dz };
+    MISSION.job = { x: tgt.x, z: tgt.z, label: j.st === 'pickup' ? j.from : j.to };
     beam(n++, tgt.x, tgt.z, j.st === 'pickup' ? 0xffd36a : 0x7fffa0, 0.35);
     const left = Math.max(0, Math.round(j.until - v0()));
     const d = Math.round(Math.hypot(tgt.x - player.x, tgt.z - player.z));
@@ -284,6 +288,7 @@ export function updTrade(dt: number) {
     const e = EVENTS.find((q) => q.id === r.id)!;
     const cp = e.pts[Math.min(r.i, e.pts.length - 1)];
     beam(n++, cp.x, cp.z, 0xff7a5a, 0.4);
+    MISSION.job = { x: cp.x, z: cp.z, label: e.name };
     const t = v0() - r.t0;
     txt = t < 0 ? `${e.name} · ${Math.ceil(-t)}…` : `${e.name} · checkpoint ${r.i}/${e.pts.length - 1} · ${t.toFixed(1)} s (par ${e.par})${e.k === 'drift' ? ` · drift ${Math.round(r.score)}` : ''}`;
   } else if (TRADE.convoy && TRADE.convoy.st !== 'arrived') {

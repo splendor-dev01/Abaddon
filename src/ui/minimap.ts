@@ -13,6 +13,100 @@ export const MINI_HOOK = {
   screen: null as null | ((ctx: CanvasRenderingContext2D, px: number, pz: number, rot: number, sc: number, cx: number) => void),
 };
 const miniEl = () => document.getElementById('mini');
+/** UI4: where the player's mission is (a driving job or race checkpoint: vehicles/trade.ts; a City War operation:
+ *  conflict/citywar.ts). Shown on the minimap and the big map as a blinking blue pin; on the rim when off the map. */
+export const MISSION = {
+  job: null as null | { x: number; z: number; label: string },
+  op: null as null | { x: number; z: number; label: string },
+};
+const BLUE = '#2f8fff';
+let lastMission = '';
+function drawMission(px: number, pz: number, rot: number, sc: number, cx: number, big: boolean) {
+  const m = MISSION.job || MISSION.op;
+  // a new mission: the map's rim glows blue for a moment so the eye goes to it
+  const key = m ? m.label + Math.round(m.x / 20) + ',' + Math.round(m.z / 20) : '';
+  if (key !== lastMission) {
+    lastMission = key;
+    const el = miniEl();
+    if (m && el) {
+      el.classList.remove('mission-new');
+      void el.offsetWidth;
+      el.classList.add('mission-new');
+      setTimeout(() => el.classList.remove('mission-new'), 3200);
+    }
+  }
+  if (!m) return;
+  const t = performance.now() / 1000;
+  const c = Math.cos(rot),
+    s = Math.sin(rot);
+  const dx = (m.x - px) * sc,
+    dz = (m.z - pz) * sc;
+  let x = dx * c - dz * s,
+    y = dx * s + dz * c;
+  const d = Math.hypot(x, y),
+    edge = cx - 14,
+    off = d > edge;
+  if (off) {
+    x *= edge / d;
+    y *= edge / d;
+  }
+  x += cx;
+  y += cx;
+  const blink = 0.55 + 0.45 * Math.sin(t * 7);
+  mctx.save();
+  if (!off) {
+    // radar pings going out from the spot
+    for (let k = 0; k < 2; k++) {
+      const ph = (t * 0.9 + k * 0.5) % 1;
+      mctx.beginPath();
+      mctx.arc(x, y, 8 + ph * (big ? 30 : 24), 0, TAU);
+      mctx.strokeStyle = `rgba(47,143,255,${(1 - ph) * 0.85})`;
+      mctx.lineWidth = 3;
+      mctx.stroke();
+    }
+    mctx.globalAlpha = blink;
+    mctx.beginPath();
+    mctx.arc(x, y, big ? 9 : 8, 0, TAU);
+    mctx.fillStyle = BLUE;
+    mctx.fill();
+    mctx.lineWidth = 2.5;
+    mctx.strokeStyle = '#fff';
+    mctx.stroke();
+    mctx.globalAlpha = 1;
+    if (big && m.label) {
+      mctx.font = '700 15px "Instrument Sans",system-ui,sans-serif';
+      mctx.textBaseline = 'middle';
+      // above the pin, kept inside the round map
+      mctx.textAlign = 'center';
+      const w = mctx.measureText(m.label).width / 2;
+      const tx = Math.max(w + 18, Math.min(2 * cx - w - 18, x)),
+        ty = y - 24;
+      mctx.lineWidth = 4;
+      mctx.strokeStyle = 'rgba(5,7,13,.85)';
+      mctx.strokeText(m.label, tx, ty);
+      mctx.fillStyle = '#9fd0ff';
+      mctx.fillText(m.label, tx, ty);
+    }
+  } else {
+    // on the rim: a blue arrowhead pointing at it
+    const a = Math.atan2(y - cx, x - cx);
+    mctx.translate(x, y);
+    mctx.rotate(a);
+    mctx.globalAlpha = blink;
+    mctx.beginPath();
+    mctx.moveTo(9, 0);
+    mctx.lineTo(-6, -8);
+    mctx.lineTo(-3, 0);
+    mctx.lineTo(-6, 8);
+    mctx.closePath();
+    mctx.fillStyle = BLUE;
+    mctx.fill();
+    mctx.lineWidth = 2;
+    mctx.strokeStyle = '#fff';
+    mctx.stroke();
+  }
+  mctx.restore();
+}
 /** Dot colour for a side: heroes green, destroyers red, police pale blue. */
 const sideColor = (side: string) => (side === 'h' ? HERO : side === 'p' ? '#cfe0ff' : VILL);
 export function drawMini() {
@@ -89,6 +183,7 @@ export function drawMini() {
   mctx.restore();
   drawPlayers(px, pz, rot, sc, cx, big);
   if (MINI_HOOK.screen) MINI_HOOK.screen(mctx, px, pz, rot, sc, cx);
+  drawMission(px, pz, rot, sc, cx, big);
   mctx.save();
   mctx.translate(cx, cx);
   mctx.rotate(rot + Math.atan2(Math.cos(player.yaw), Math.sin(player.yaw)) + Math.PI / 2);
