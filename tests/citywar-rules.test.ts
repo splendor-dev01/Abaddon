@@ -1401,5 +1401,22 @@ section('City Pulse: a surprise every few minutes, for a lone Hero or Destroyer 
   ok(A.view('v').pulse && A.view('v').pulse.k === 'rush', 'everyone sees the pulse in the view');
 }
 
+section('UI7: a passer-by killed on foot is reported as heat, never as a reward');
+{
+  const A = mk(77);
+  A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  const v = A.s.players.v;
+  v.heat = 0;
+  const cash = v.cash;
+  ok(!A.cmd('v', { t: 'offence', k: 'red' }).ok, 'a driving offence cannot be reported on foot');
+  const r = A.cmd('v', { t: 'offence', k: 'civ' });
+  ok(r.ok && (v.heat || 0) >= 2, `a killed passer-by adds heat on foot: ${v.heat}`);
+  ok(v.cash === cash, 'and pays nothing');
+  ok(!!v.desc && v.desc.foot, 'witnesses describe someone on foot');
+  const h0 = v.heat;
+  A.cmd('v', { t: 'offence', k: 'civ' });
+  ok(v.heat === h0, 'a second report straight away adds nothing (once per offence gap)');
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

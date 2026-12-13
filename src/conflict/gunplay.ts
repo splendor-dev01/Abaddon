@@ -11,9 +11,12 @@ import { FIGHTERS } from '../combat/fighters';
 import { BOT_HOOK, turn } from '../combat/ai';
 import { DRIVE } from '../vehicles/drive';
 import { GUN_IN, MOVE_MUL } from '../combat/gunInput';
-import { gunDry, gunFired, gunReload, gunState, holdWeapon, loadWeapons, makeHeld, sfx, updGunFx, weaponsReady } from '../combat/guns';
+import { gunDry, gunFired, gunFiredSoon, gunReload, gunState, holdWeapon, loadWeapons, makeHeld, sfx, updGunFx, weaponsReady } from '../combat/guns';
 import { fighterLook } from '../characters/skins';
 import { groundAt } from '../world/district';
+import { buildingAt } from '../world/collision';
+import { alarm, shootPeds } from '../crowds/peds';
+import { SHOULDER } from '../camera/follow';
 import {
   ARMORS,
   ARMOR_IDS,
@@ -113,6 +116,7 @@ export function updGunplay(v: View, L: Link, fighters: Map<string, any>, dt: num
         const t = p.shT ? byCw.get(p.shT) || (p.shT === L.me ? player : null) : null;
         const to = t ? new T.Vector3(t.x, groundAt(t.x, t.z) + 1.25, t.z) : null;
         for (let i = 0; i < n; i++) gunFired(f, to, (p.shH || 0) > 0);
+        alarm(f.x, f.z, 45, 9);
         f.gunRaiseT = 2.5;
         if (t) f.yaw = f.tyaw = Math.atan2(t.x - f.x, t.z - f.z);
         if (t === player && (p.shH || 0) > 0) S.shake = Math.max(S.shake, 0.08);
@@ -169,6 +173,8 @@ function playerGuns(v: View, me: any, dt: number) {
     GUN_IN.fire = GUN_IN.tap = false;
     if (GUN_IN.ads) GUN_IN.ads = false;
     adsCamera(false, '', dt);
+    SHOULDER.side = 0.7;
+    SHOULDER.up = 0;
     f.gunRaise = false;
     return;
   }
@@ -217,10 +223,32 @@ function playerGuns(v: View, me: any, dt: number) {
   }
   G.faceT -= dt;
   f.gunRaise = GUN_IN.ads || G.faceT > -1.5 || f.combat > 0;
-  camera.getWorldDirection(_cf);
-  g.aimDir.set(_cf.x, Math.max(-0.35, Math.min(0.35, _cf.y + 0.12)), _cf.z).normalize();
+  // over the right shoulder: the character sits left of the crosshair, never under it
+  SHOULDER.side = GUN_IN.ads ? 0.95 : 0.85;
+  SHOULDER.up = GUN_IN.ads ? 0.1 : 0.18;
+  // the weapon points at what is under the crosshair (a ray from the camera), so arm, barrel and tracer converge on it
+  aimPoint(_ap, w.range);
+  _tv.set(f.x, (f.y || 0) + 1.45, f.z);
+  g.aimDir.subVectors(_ap, _tv).normalize();
+  g.aimDir.y = Math.max(-0.6, Math.min(0.6, g.aimDir.y));
+  g.aimDir.normalize();
   g.ads = GUN_IN.ads;
   adsCamera(GUN_IN.ads, id, dt);
+}
+const _ap = new T.Vector3(),
+  _ao = new T.Vector3();
+/** What is under the crosshair: the first ground or building point on the camera's ray, else the weapon's reach. */
+function aimPoint(out: T.Vector3, range: number) {
+  camera.getWorldPosition(_ao);
+  camera.getWorldDirection(_cf);
+  // start the ray at the character, so a wall behind the camera or the player's own body never counts
+  const t0 = Math.max(1, Math.hypot(player.x - _ao.x, player.z - _ao.z));
+  const max = Math.min(120, range + t0);
+  for (let t = t0; t < max; t += 0.5 + t * 0.03) {
+    out.copy(_ao).addScaledVector(_cf, t);
+    if (out.y < groundAt(out.x, out.z) + 0.02 || buildingAt(out.x, out.z, out.y)) return out;
+  }
+  return out.copy(_ao).addScaledVector(_cf, max);
 }
 /** Whom the shot is meant for: the hostile closest to the crosshair, within reach and in front (aim assist). */
 function pickTarget(w: any): any {
@@ -254,15 +282,43 @@ function shoot(f, w: any, id: string) {
   if (G.cool < 0 && !w.auto) G.cool = w.rate;
   G.pred.m--;
   G.pred.sentAt = performance.now() / 1000;
-  const to = t ? new T.Vector3(t.x, groundAt(t.x, t.z) + 1.2 + (Math.random() - 0.5) * 0.4, t.z) : null;
+  // a shot at nobody goes where the crosshair is, with the weapon's spread
+  const sp = (w.spread || 0.02) * (GUN_IN.ads ? w.aimMul || 1 : 1);
+  const to = t
+    ? new T.Vector3(t.x, groundAt(t.x, t.z) + 1.2 + (Math.random() - 0.5) * 0.4, t.z)
+    : aimPoint(new T.Vector3(), w.range).add(_tv.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(sp * 6));
+  // a passer-by in the line of fire before the target (or the crosshair point) takes the bullet
+  // what is hit is decided by the crosshair's ray (from the camera, starting at the character), as in third-person
+  // shooters; the tracer then runs from the muzzle to that point
+  aimPoint(_mt, w.range);
+  camera.getWorldPosition(_mf);
+  camera.getWorldDirection(_cf);
+  _mf.addScaledVector(_cf, Math.max(1, Math.hypot(f.x - _mf.x, f.z - _mf.z)));
+  const civ = shootPeds(f, _mf, t ? to! : _mt, (w.dmg || 15) * (w.pellets > 1 ? w.pellets * 0.6 : 1));
+  // gunfire empties the street around the shooter
+  alarm(f.x, f.z, 45, 9);
   const L = G.link!;
+  if (civ) {
+    // the bullet stopped in a passer-by: it reaches no one behind them
+    gunFiredSoon(f, civ, true);
+    G.hitT = 0.18;
+    cam.pitch = clamp(cam.pitch - w.recoil * (GUN_IN.ads ? 0.6 : 1), 0.05, 1.1);
+    cam.yaw += (Math.random() - 0.5) * w.recoil * 0.5;
+    S.shake = Math.max(S.shake, 0.025 + w.recoil * 0.2);
+    // the round is still spent: the authority counts it (a shot at nobody)
+    L.send({ t: 'shoot', ry: +ry.toFixed(3), ...(GUN_IN.ads ? { aim: true } : {}) });
+    return;
+  }
   const r: any = L.send({ t: 'shoot', ...(t ? { to: t.cw } : {}), ry: +ry.toFixed(3), ...(GUN_IN.ads ? { aim: true } : {}) });
   // the shot is drawn now (the authority answers within a round trip); in solo play its answer is immediate
-  gunFired(f, to, !!(r && r.a && r.a.hits));
+  gunFiredSoon(f, to, !!(r && r.a && r.a.hits));
   // the camera kicks up and sideways with the weapon's recoil
   cam.pitch = clamp(cam.pitch - w.recoil * (GUN_IN.ads ? 0.6 : 1), 0.05, 1.1);
   cam.yaw += (Math.random() - 0.5) * w.recoil * 0.5;
+  S.shake = Math.max(S.shake, 0.025 + w.recoil * 0.2);
 }
+const _mf = new T.Vector3(),
+  _mt = new T.Vector3();
 /** The authority's answer to one of the player's weapon commands. */
 export function gunResult(c: any, r: any) {
   if (c.t === 'shoot') {

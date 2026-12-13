@@ -20,7 +20,7 @@ import { MINI_HOOK } from '../ui/minimap';
 import { feedLine } from '../ui/hud';
 import { astar, nearestNode } from '../navigation/nav';
 import { NODES } from '../world/streets';
-import { DANGER } from '../crowds/peds';
+import { DANGER, PED_HOOK } from '../crowds/peds';
 import { CFG, EXTRACTS, GUARD_PATHS, INCIDENT_TYPES, PRECINCT, PRISON, SITES, Side, View, guardAt, guardSees, isOver } from './rules';
 import { Link, LocalLink, NetLink } from './link';
 import { cwServerUrl } from '../net/account';
@@ -101,6 +101,13 @@ export function initCityWar() {
     if (!L || f !== player || !player.cw) return;
     if (local()) L.send({ t: 'hurt', dmg }, player.cw);
     else L.send({ t: 'hurt', dmg });
+  };
+  // killing a passer-by is witnessed: it can only add to the player's own heat
+  PED_HOOK.killed = () => {
+    const L = CW.link;
+    if (!L || !CW.on || !player || !player.cw) return;
+    if (local()) L.send({ t: 'offence', k: 'civ' }, player.cw);
+    else L.send({ t: 'offence', k: 'civ' });
   };
   BOT_HOOK.goal = botGoal;
   initGunplay(); // after the bots' goal: it wraps it

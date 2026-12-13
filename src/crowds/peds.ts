@@ -132,6 +132,7 @@ const PED_LIFE = {
   kbz: 0,
   barT: 0,
   fleeT: 0,
+  fallK: 1,
   pool: null as any,
 };
 /** The player's blow (`att` facing att.yaw) lands on pedestrians within `rng` and in front (arc < 0: all round). */
@@ -151,7 +152,7 @@ export function hitPeds(att, dmg: number, rng: number, arc: number, kn: number, 
     if (++n >= 3) break;
   }
 }
-function hitPed(p, att, dmg: number, kx: number, kz: number, kn: number, strong: boolean) {
+function hitPed(p, att, dmg: number, kx: number, kz: number, kn: number, strong: boolean, how: 'shot' | 'beaten' = 'beaten') {
   p.hp -= dmg;
   p.hurtT = strong ? 0.4 : 0.28;
   p.barT = 10;
@@ -169,10 +170,16 @@ function hitPed(p, att, dmg: number, kx: number, kz: number, kn: number, strong:
     p.deadT = 1e-4;
     p.fight = null;
     bloodBurst(p.x, gy + 1.2, p.z, kx, kz, 24);
-    DANGER.push({ x: p.x, z: p.z, r: 30, until: nowS + 10 });
-    feedLine((att.name || 'Someone') + ' beat a passer-by to death', att.side);
+    // they go down away from the blow: face where it came from and fall back
+    p.yaw = Math.atan2(-kx, -kz);
+    p.fallK = 0.93 + Math.random() * 0.07;
+    alarm(p.x, p.z, how === 'shot' ? 45 : 30, 12);
+    feedLine((att.name || 'Someone') + (how === 'shot' ? ' shot a passer-by dead' : ' beat a passer-by to death'), att.side);
+    if (how === 'beaten' && att.type === 'player' && PED_HOOK.killed) PED_HOOK.killed('beaten');
     return;
   }
+  // nobody squares up to a gun: a shot person runs, holding the wound
+  if (how === 'shot') p.brave = 0;
   if (p.brave < 0) p.brave = Math.random() < 0.35 ? 1 : 0;
   if (p.brave === 1 && p.hp > p.max * 0.3) p.fight = att;
   else {
@@ -181,6 +188,65 @@ function hitPed(p, att, dmg: number, kx: number, kz: number, kn: number, strong:
     p.fx = att.x;
     p.fz = att.z;
   }
+}
+/** Gunfire and other alarms: one zone per spot, extended rather than piled up (an automatic weapon fires 10 a second). */
+export function alarm(x: number, z: number, r: number, secs: number) {
+  for (const d of DANGER)
+    if (d.r === r && Math.abs(d.x - x) < 6 && Math.abs(d.z - z) < 6) {
+      d.until = Math.max(d.until, nowS + secs);
+      return;
+    }
+  DANGER.push({ x, z, r, until: nowS + secs });
+}
+/** Called once when the player's gunfire kills a passer-by (citywar reports it to the authority as heat). */
+export const PED_HOOK = { killed: null as null | ((how: 'shot' | 'beaten') => void) };
+const _sa = new T.Vector3(),
+  _sb = new T.Vector3();
+/**
+ * A bullet from `a` to `b` (world points): the first passer-by on its line is hit. Their body is a capsule of radius
+ * 0.32 m from the feet to 1.8 m; head shots (above 1.5 m) do 2.5x, body shots 1.6x the weapon's damage (people on the
+ * street have no armour). Returns where it struck, or null. The crowd is each player's own scenery: no score,
+ * money or capture depends on it, only the player's own heat (reported, never awarded).
+ */
+/** The last bullet tested against the crowd (for browser checks). */
+export const PED_SHOT = { a: [0, 0, 0], b: [0, 0, 0], near: 1e9 };
+export function shootPeds(att, a: T.Vector3, b: T.Vector3, dmg: number): T.Vector3 | null {
+  PED_SHOT.a = [a.x, a.y, a.z];
+  PED_SHOT.b = [b.x, b.y, b.z];
+  _sa.subVectors(b, a);
+  const len = _sa.length();
+  if (len < 0.01) return null;
+  _sa.divideScalar(len);
+  let best = null,
+    bt = len,
+    by = 0;
+  for (const p of PEDS) {
+    if (p.deadT > 0 || p.hid) continue;
+    const dx = p.x - a.x,
+      dz = p.z - a.z;
+    // distance along the bullet's ground track, and across it
+    const hl = Math.hypot(_sa.x, _sa.z) || 1e-6;
+    const t = (dx * _sa.x + dz * _sa.z) / (hl * hl);
+    if (t < 0.4 || t > bt) continue;
+    const cx = a.x + _sa.x * t - p.x,
+      cz = a.z + _sa.z * t - p.z;
+    if (cx * cx + cz * cz > 0.32 * 0.32) continue;
+    const y = a.y + _sa.y * t - groundAt(p.x, p.z);
+    if (y < 0.05 || y > 1.8) continue;
+    best = p;
+    bt = t;
+    by = y;
+  }
+  if (!best) return null;
+  const p = best;
+  const kx = _sa.x,
+    kz = _sa.z,
+    hk = Math.hypot(kx, kz) || 1;
+  const head = by > 1.5;
+  const was = p.hp;
+  hitPed(p, att, dmg * (head ? 2.5 : 1.6), kx / hk, kz / hk, head ? 3 : 2.2, true, 'shot');
+  if (was > 0 && p.hp <= 0 && PED_HOOK.killed) PED_HOOK.killed('shot');
+  return _sb.set(a.x + _sa.x * bt, a.y + _sa.y * bt, a.z + _sa.z * bt);
 }
 let nowS = 0;
 const _civ = { type: 'civ', side: 'c', name: 'A passer-by', x: 0, z: 0, yaw: 0, cw: '' };
@@ -473,10 +539,18 @@ function updPeople(dt) {
       if (p.atkT > 0) h.playOnce(p.atkSeq % 2 ? 'punch' : 'punch_l', 0.45);
     }
     h.mixer.update(dt);
-    const dead = p.deadT > 0 ? ease(Math.min(1, p.deadT / 0.6)) : 0;
-    h.root.position.set(p.x, groundAt(p.x, p.z) + dead * 0.12, p.z);
+    // dying: the knees go (a short sag), then the body tips back to the ground
+    const sag = p.deadT > 0 ? ease(Math.min(1, p.deadT / 0.22)) : 0;
+    const dead = p.deadT > 0 ? ease(Math.min(1, Math.max(0, p.deadT - 0.12) / 0.55)) : 0;
+    h.root.position.set(p.x, groundAt(p.x, p.z) - sag * (1 - dead) * 0.28 + dead * 0.12, p.z);
     h.root.rotation.y = p.yaw;
-    h.root.rotation.x = -dead * (Math.PI / 2);
+    h.root.rotation.x = -dead * (Math.PI / 2) * (p.fallK || 1);
+    if (p.deadT > 0 && dead < 1) {
+      h.root.updateMatrixWorld();
+      _lat.set(Math.cos(p.yaw), 0, -Math.sin(p.yaw));
+      h.addWorldRot('Spine', _lat, 0.5 * sag * (1 - dead));
+      h.addWorldRot('Neck', _lat, -0.4 * (1 - dead) * sag);
+    }
     if (p.hurtT > 0 && !dead) {
       h.root.updateMatrixWorld();
       _lat.set(Math.cos(p.yaw), 0, -Math.sin(p.yaw));

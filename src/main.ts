@@ -66,7 +66,7 @@ import { LEGACY_LIGHT, camera, renderer, scene } from './core/renderer';
 import { S, cam, player, setPlayer } from './core/state';
 import { $, HERO, VILL, clamp, fail, isTouch, lerp, nextFrame } from './core/util';
 import { resize } from './core/viewport';
-import { PEDS, crowdInfo, growCrowd, initPeds, updPeds } from './crowds/peds';
+import { PEDS, PED_SHOT, crowdInfo, growCrowd, initPeds, updPeds } from './crowds/peds';
 import { CW, initCityWar, updCityWar } from './conflict/citywar';
 import { BW, TS } from './data/nyc';
 import { ENV, QUAL, sky, stars, updEnv, updRain } from './environment/env';
@@ -107,6 +107,13 @@ import { EDGES, NODES, ROADS, buildGraph } from './world/streets';
 /* ================= boot ================= */
 function setProg(p, txt) {
   $('lprog').style.width = (p * 100).toFixed(0) + '%';
+  // the splash's loading ring
+  const ld = document.getElementById('loading'),
+    pc = document.getElementById('lpct');
+  if (ld) ld.style.setProperty('--p', String(Math.max(0, Math.min(1, p))));
+  if (pc) pc.textContent = String(Math.round(p * 100));
+  const rp = ld && (ld.querySelector('.sp-rp') as SVGElement | null);
+  if (rp) rp.style.strokeDasharray = `${(Math.max(0, Math.min(1, p)) * 100).toFixed(1)} 100`;
   if (txt) $('lstep').textContent = txt;
 }
 async function chunked(list, fn, p0, p1, txt) {
@@ -473,6 +480,7 @@ window.__fl = {
   TILE_ARR,
   CARS,
   PEDS,
+  PED_SHOT,
   EDGES,
   NODES,
   pickFaction,

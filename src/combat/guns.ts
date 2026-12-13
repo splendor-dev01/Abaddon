@@ -120,7 +120,7 @@ type Stance = {
   oneHand?: boolean;
 };
 const STANCE: Record<string, Stance> = {
-  pistol: { aim: [0.48, 0.17, 0.03], low: [0.32, 0.12, -0.3], lowPitch: 0.75, lowYaw: 0.25, kick: 0.03, climb: 0.16 },
+  pistol: { aim: [0.48, 0.17, 0.03], low: [0.34, 0.07, -0.28], lowPitch: 0.62, lowYaw: 0.06, kick: 0.03, climb: 0.16 },
   smg: { aim: [0.3, 0.05, 0.0], low: [0.26, 0.06, -0.2], lowPitch: 0.6, lowYaw: 0.35, kick: 0.012, climb: 0.035 },
   rifle: { aim: [0.27, 0.05, 0.01], low: [0.24, 0.06, -0.2], lowPitch: 0.65, lowYaw: 0.4, kick: 0.018, climb: 0.05 },
   shotgun: { aim: [0.26, 0.05, 0.0], low: [0.24, 0.06, -0.2], lowPitch: 0.65, lowYaw: 0.4, kick: 0.06, climb: 0.2 },
@@ -195,6 +195,8 @@ export type GunState = {
   draw: number; // drawing (s left)
   aimDir: T.Vector3;
   ads: boolean; // aiming down the sights (the player's aim button)
+  /** a shot to draw after the next pose (gunFiredSoon) */
+  q?: { to: T.Vector3 | null; hit: boolean } | null;
   hidden: boolean;
   /** the animated rotations of the bones this module moved, put back before the next animation update */
   saved: { b: T.Object3D; q: T.Quaternion }[];
@@ -278,6 +280,27 @@ const seg = (u: number, a: number, b: number) => clamp((u - a) / (b - a), 0, 1);
  * aimed stance (firing, aiming, in a fight); otherwise the weapon sits at low ready.
  */
 export function poseGun(f, dt: number, raise: boolean) {
+  poseGunNow(f, dt, raise);
+  // a shot asked for this frame is drawn from where the muzzle is now, after the weapon came up
+  const g = f.gs as GunState | undefined;
+  if (g && g.q) {
+    const q = g.q;
+    g.q = null;
+    gunFired(f, q.to, q.hit);
+  }
+}
+/**
+ * The player's own shot: the weapon snaps up into the aim and the flash and tracer are drawn after this frame's
+ * pose, so a shot fired from low ready never comes out of a barrel pointing at the ground or the player's own legs.
+ */
+export function gunFiredSoon(f, to: T.Vector3 | null, hit: boolean) {
+  const g = f.gs as GunState | undefined;
+  if (!g || !g.held) return;
+  if (g.q) gunFired(f, g.q.to, g.q.hit);
+  g.up = Math.max(g.up, 0.92);
+  g.q = { to: to ? to.clone() : null, hit };
+}
+function poseGunNow(f, dt: number, raise: boolean) {
   const g = f.gs as GunState | undefined;
   if (!g || !g.held || !f.rig) return;
   const h = f.rig.human;

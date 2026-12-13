@@ -962,8 +962,10 @@ export class Authority {
       hitrun: [1, 'drove off after a crash'],
       ped: [2, 'hit a pedestrian'],
       crash: [0, 'crashed into another car'],
+      civ: [2, 'killed a passer-by'],
     };
-    if (!p.veh || !H[k]) return { ok: false, why: 'bad report' };
+    // a killed passer-by can be reported on foot too; the rest are driving offences
+    if (!H[k] || (!p.veh && k !== 'civ') || p.st !== 'ACTIVE') return { ok: false, why: 'bad report' };
     const [n, what] = H[k];
     const witnessed = !!this.policeNear(p.x, p.z, CFG.witnessR) || n >= 2;
     if (witnessed && n > 0) this.offence(p, k, n, `Police: ${p.name} ${what}.`);

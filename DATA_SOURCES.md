@@ -288,3 +288,15 @@ taken from map data). They follow the designs in the owner's key art and contain
   - The floor, walls, the turntable's groove roughness map, the light sweep and the contact shadow are drawn at
     runtime on canvases (`src/showroom/stage.ts`). No external image is used.
 - **UI sounds** are synthesised with the Web Audio API at runtime. No audio files are used.
+
+## Splash screen (`index.html` `#loading`)
+
+| Asset | Source | Licence |
+|---|---|---|
+| `public/assets/abaddon/splash/vanguard.webp`, `shadow.webp` | Downscaled (700 px / 1100 px tall, WebP) from the project's own `public/assets/abaddon/vanguard_male_portrait.jpg` and `shadow_female_portrait.jpg` (approved ABADDON concept art already used by the HUD) | project art |
+| `public/assets/abaddon/splash/city.webp` | Greyscale 1280 px copy of the project's `public/assets/abaddon/bodega_storefront_ref.jpg` | project art |
+| `public/fonts/big-shoulders-display-latin.woff2` | Big Shoulders Display (variable, Latin subset), served by Google Fonts (fonts.gstatic.com), self-hosted so the wordmark renders before any network font arrives | SIL Open Font License 1.1 |
+| Eclipse, smoke, fire glow, lightning, embers, ash, stars, meteors | Drawn at run time with CSS gradients and two small canvases (no image files) | — |
+
+The composition (centred wordmark between the two sides' figures, quiet legal line) takes inspiration from large mobile
+sports titles; no assets, logos or colours were copied.
