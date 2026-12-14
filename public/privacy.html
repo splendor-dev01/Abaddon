@@ -1,0 +1,22 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ABADDON: Privacy</title><link rel="stylesheet" href="/legal.css"></head><body><main>
+<h1>Privacy</h1><p class="d">Last updated 14 December 2026</p>
+<p>This page says what ABADDON keeps about you, where, and why. ABADDON has no ads and does not sell data.</p>
+<h2>Playing as a guest</h2>
+<p>When you play online without an account, the game server gives your browser a random guest token. It is stored in your browser (<code>localStorage</code>) and in the city's saved state so you come back as the same player. It is not linked to your name, email or device.</p>
+<h2>Accounts</h2>
+<p>If you create an account, your email address and password are handled by Supabase Auth (our database provider). We never see your password. Your game progress (side, cash, cars, stats, daily contracts) is stored against your account in our Supabase database so you are the same player on every device.</p>
+<h2>What the game stores on your device</h2>
+<p>Settings, your character, controls, muted chat names and recorded highlight clips stay in your browser. Clips are never uploaded: they only leave your device if you share or save one yourself. You can turn clip recording off in Settings.</p>
+<h2>Chat and names</h2>
+<p>Chat messages and player names are shown to other players in the city. Chat is relayed live and is not saved in our database. Messages and names pass through a word filter on the server. You can mute a player by tapping their name in the chat.</p>
+<h2>Error reports</h2>
+<p>If the game hits a script error, your browser sends the error message, file and line, and the browser's user-agent to our server, which writes them to the server log (Cloudflare Workers Logs) so we can fix bugs. No account, player name or location is included. Logs are kept for Cloudflare's standard log retention period.</p>
+<h2>Service providers</h2>
+<p>The game and its game server run on Cloudflare Workers. Accounts and saved progress are kept in Supabase. Each processes data only to run the game.</p>
+<h2>Deleting your data</h2>
+<p>Clear the site's data in your browser to remove everything stored on your device. To delete an account and its progress, contact the game's operator using the contact details on this page.</p>
+<h2>Contact</h2>
+<p>Contact details for the operator will be listed here before the public launch.</p>
+<p><a href="/">Back to the game</a> · <a href="/terms.html">Terms</a></p>
+</main></body></html>

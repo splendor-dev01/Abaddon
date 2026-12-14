@@ -2,7 +2,7 @@
 // (Tab or I on a keyboard). Its sheet lists jobs, the car shop, the nearest robbery target (Destroyers) or crime to stop
 // (Heroes), food and first aid, garages. Picking a place puts the blue pin on the map; nothing here awards anything:
 // every purchase and heal is a command the authority checks (src/conflict/rules.ts eat, medkit, buy, job).
-import { CFG, DEALER, FOOD, GARAGES, SITES, isOver } from '../conflict/rules';
+import { CFG, DEALER, FOOD, GARAGES, SITES, dailyFor, isOver } from '../conflict/rules';
 import { CW } from '../conflict/citywar';
 import { cwToast } from '../conflict/cwui';
 import { player, S } from '../core/state';
@@ -65,6 +65,15 @@ function render() {
   body.innerHTML = '';
   const m = me();
   const side = m ? m.side : (S as any).side === 'h' ? 'h' : 'v';
+  const st = m && m.stats;
+  if (st && st.dly) {
+    head(`Today${st.streak > 1 ? ` · day ${st.streak} in a row` : ''}`);
+    for (const c of dailyFor(st.dly.day)) {
+      const got = Math.min(c.need, ((st as any)[c.stat] || 0) - (st.dly.base[c.stat] || 0));
+      const done = st.dly.done.includes(c.k);
+      row((done ? '✓ ' : '') + c.label, done ? `Done · +${c.pay} credits paid` : `${got}/${c.need} · pays ${c.pay} credits`, null, done ? 'act-done' : 'info');
+    }
+  }
   head('Health');
   const hp = m ? `${Math.round(m.hp)}/${m.max}` : '';
   const kits = m ? m.kits || 0 : 0;

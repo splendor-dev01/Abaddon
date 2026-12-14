@@ -38,6 +38,24 @@ export interface Env {
   CITYWAR_MAX_PLAYERS?: string;
 }
 
+/** Client error reports (src/net/report.ts): logged with console.log so they show in Workers Logs; nothing is
+ * stored. Size-capped and rate-limited per client address within this isolate. */
+const RL = new Map<string, { n: number; t: number }>();
+async function report(req: Request): Promise<Response> {
+  if (req.method !== 'POST') return new Response(null, { status: 405 });
+  const ip = req.headers.get('cf-connecting-ip') || 'x', now = Date.now();
+  let r = RL.get(ip);
+  if (!r || now - r.t > 60_000) RL.set(ip, (r = { n: 0, t: now }));
+  if (++r.n > 5) return new Response(null, { status: 429 });
+  if (RL.size > 5000) RL.clear();
+  const text = (await req.text()).slice(0, 4000);
+  let d: any;
+  try { d = JSON.parse(text); } catch { return new Response(null, { status: 400 }); }
+  const s = (v: unknown, n: number) => String(v ?? '').slice(0, n);
+  console.log(JSON.stringify({ kind: 'client-error', msg: s(d.msg, 300), src: s(d.src, 200), stack: s(d.stack, 1500), ua: s(req.headers.get('user-agent'), 200), v: s(d.v, 40) }));
+  return new Response(null, { status: 204 });
+}
+
 const JSONH = { 'content-type': 'application/json', 'cache-control': 'no-store' };
 
 export default {
@@ -50,6 +68,7 @@ export default {
         { supabaseUrl: env.SUPABASE_URL || '', publishableKey: env.SUPABASE_PUBLISHABLE_KEY || '' },
         { headers: { 'cache-control': 'public, max-age=300', 'access-control-allow-origin': '*' } },
       );
+    if (path === '/report') return report(req);
     if (path === '/health')
       return Response.json({ status: 'online', service: 'ABADDON API', timestamp: new Date().toISOString() });
     if (path === '/supabase-check') {

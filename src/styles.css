@@ -623,3 +623,5 @@ body.touch #pulsePill small{font-size:11px}
 body.touch .clip-card{bottom:auto;top:118px;right:auto;left:50%;transform:translateX(-50%);animation:none}
 /* UI3: the flash of a car blowing up close by (src/vehicles/burn.ts) */
 .flash.boom{transition:none;box-shadow:inset 0 0 240px 120px rgba(255,170,60,.55);background:rgba(255,210,140,.18)}
+
+.slegal{margin:10px 0 4px;font-size:12px;opacity:.75;text-align:center}.slegal a{color:#c9b8ff}

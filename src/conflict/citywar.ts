@@ -653,6 +653,7 @@ function events(v: View) {
     }
     // City Pulse: the surprises the authority puts in the city (pulse-ui.ts)
     if (e.k === 'pulse') pulseEvent(e, mine ? mine.side : 'h');
+    if (e.k === 'daily' && e.to === me) cwToast(e.m);
     // highlights this player was part of: a clip a few seconds later (share/clips.ts)
     if (e.k === 'outcome' && mine && e.side === mine.side) {
       const inc = e.inc && v.incidents[e.inc];

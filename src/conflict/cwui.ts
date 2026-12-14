@@ -62,7 +62,17 @@ export const CHAT = {
   tab: 'system',
   send: null as null | ((ch: string, text: string) => void),
 };
+/** Names this player muted (tap a name in the chat). Kept on this device. */
+const MUTED = new Set<string>(JSON.parse(localStorage.getItem('abaddon.muted') || '[]'));
+function toggleMute(who: string) {
+  if (MUTED.has(who)) MUTED.delete(who);
+  else MUTED.add(who);
+  localStorage.setItem('abaddon.muted', JSON.stringify([...MUTED]));
+  cwToast(MUTED.has(who) ? `${who} is muted. Tap their name again to unmute.` : `${who} is unmuted.`);
+  drawChat();
+}
 export function chatPush(ch: string, who: string, text: string, side = '') {
+  if (who && ch !== 'system' && MUTED.has(who)) return;
   CHAT.lines.push({ ch, who, text, side });
   // players' messages also show for a moment in the short feed (system lines already come through feedLine)
   if (ch !== 'system' && who) hxFeed(`${who}: ${text}`, side);
@@ -78,6 +88,11 @@ function drawChat() {
     d.className = 'chat-line';
     const b = document.createElement('b');
     b.textContent = (l.who ? l.who : CHAT.tab === 'system' ? 'City' : '') + ': ';
+    if (l.who && l.ch !== 'system') {
+      b.style.cursor = 'pointer';
+      b.title = 'Tap to mute or unmute ' + l.who;
+      b.addEventListener('click', () => toggleMute(l.who));
+    }
     if (l.side) b.style.color = l.side === 'v' ? '#ff8a96' : '#8fc3ff';
     d.append(b, document.createTextNode(l.text));
     box.appendChild(d);

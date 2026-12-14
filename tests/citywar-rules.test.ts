@@ -1,5 +1,6 @@
 // Scenario tests for the City War rules (src/conflict/rules.ts). Run: node --experimental-strip-types tests/citywar-rules.test.ts
-import { Authority, CFG, CONVOY_ROUTE, CHOP, DEALER, EVENTS, EXTRACTS, FOOD, GARAGES, IMPOUND, MODS, PATROL, PRECINCT, PRICES, PRISON, SITES, cleanGarage, guardSees } from '../src/conflict/rules.ts';
+import { Authority, CFG, DAILY, dailyFor, dayOf, CONVOY_ROUTE, CHOP, DEALER, EVENTS, EXTRACTS, FOOD, GARAGES, IMPOUND, MODS, PATROL, PRECINCT, PRICES, PRISON, SITES, cleanGarage, guardSees } from '../src/conflict/rules.ts';
+import { badName, cleanText } from '../src/conflict/filter.ts';
 import { BREAKIN, classForSlot, slotKey, tierForSlot } from '../src/vehicles/specs.ts';
 import { AVE_T, ST_S, fromGrid, nextWaypoint, roadName, snapRoad, toGrid } from '../src/vehicles/grid.ts';
 
@@ -292,7 +293,8 @@ section('police overwhelmed, backup, destroyer victory, city falls');
   p.z = x.z;
   run(C, CFG.extractHold + 0.5, () => (p.hp = 140));
   ok(inc.winner === 'v' && inc.st === 'COMPLETED', 'destroyers win');
-  ok(p.cash === CFG.startCash + 900, 'payout');
+  const dpay = (p.stats.dly?.done || []).reduce((a, k) => a + (DAILY.find((q) => q.k === k)?.pay || 0), 0);
+  ok(p.cash - dpay === CFG.startCash + 900, `payout (daily contracts paid apart: ${dpay})`);
   ok(C.s.city.control === -35, 'control ' + C.s.city.control);
   C.tick(C.s.now + CFG.recovering + 1);
   ok(C.s.city.status === 'DESTROYER_CONTROLLED', 'city controlled by destroyers');
@@ -1464,6 +1466,60 @@ section('P7: health comes back from food, first-aid kits and rest, all checked b
   const v = A.s.players.h;
   ok(!A.cmd('h', { t: 'eat', hp: 999 } as any).ok || v.hp <= v.max, 'nothing the client sends can set health');
   void hurt;
+}
+
+section('Launch: daily contracts and the day streak, paid only by the authority');
+{
+  const A = mk(5);
+  A.cmd('h', { t: 'join', name: 'Ace', side: 'h' });
+  const p = A.s.players.h;
+  const day0 = dayOf(A.s.now);
+  run(A, 1);
+  ok(p.stats.dly?.day === day0 && p.stats.streak === 1, 'the first day starts a streak of 1');
+  const today = dailyFor(day0);
+  ok(today.length === 3 && new Set(today.map((c) => c.stat)).size === 3, 'three different contracts a day');
+  ok(dailyFor(day0).map((c) => c.k).join() === today.map((c) => c.k).join(), 'the same for everyone on a day');
+  const c = today[0];
+  const cash = p.cash;
+  (p.stats as any)[c.stat] = ((p.stats as any)[c.stat] || 0) + c.need - 1;
+  run(A, 1);
+  ok(p.cash === cash && !p.stats.dly!.done.includes(c.k), 'one short pays nothing');
+  (p.stats as any)[c.stat] += 1;
+  run(A, 1);
+  ok(p.cash === cash + c.pay && p.stats.dly!.done.includes(c.k), `done: +${c.pay}`);
+  run(A, 2);
+  ok(p.cash === cash + c.pay, 'and paid once');
+  // next day while playing: streak 2 and its bonus; a fresh set of contracts
+  const c2 = p.cash;
+  A.tick(A.s.now + 86400);
+  run(A, 1);
+  ok(p.stats.streak === 2 && p.cash === c2 + CFG.streakPay * 2, `day two in a row: +${CFG.streakPay * 2}`);
+  ok(p.stats.dly!.day === day0 + 1 && p.stats.dly!.done.length === 0, 'new contracts for the new day');
+  // a missed day: the streak starts again, no bonus
+  const c3 = p.cash;
+  A.tick(A.s.now + 2 * 86400);
+  run(A, 1);
+  ok(p.stats.streak === 1 && p.cash === c3, 'a missed day resets the streak without a bonus');
+  // offline: the day does not advance
+  p.online = false;
+  const d = p.stats.dly!.day;
+  A.tick(A.s.now + 86400);
+  ok(p.stats.dly!.day === d, 'an offline player\'s day does not advance');
+  ok(DAILY.every((q) => q.pay > 0 && q.need > 0), 'every contract has a need and a reward');
+  const b = A.s.players;
+  void b;
+}
+
+section('Launch: chat and name filter');
+{
+  ok(cleanText('you f4gg0t') === 'you ******', 'a slur with letter swaps is masked');
+  ok(cleanText('I am from Nigeria, Niger too') === 'I am from Nigeria, Niger too', 'place names are left alone');
+  ok(cleanText('therapist grape raccoon skills') === 'therapist grape raccoon skills', 'ordinary words containing short slurs are left alone');
+  ok(!/kill/.test(cleanText('kill your self')), 'spaced-out "kill yourself" is masked');
+  ok(badName('xN1ggax') && !badName('Nigerian') && !badName('Ace'), 'names: bad ones refused, normal ones kept');
+  const A = mk(3);
+  A.cmd('z', { t: 'join', name: 'xN1ggax', side: 'h' });
+  ok(A.s.players.z.name === 'Player', 'a bad name joins as "Player"');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

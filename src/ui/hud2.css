@@ -207,3 +207,4 @@ body.hud2 .abaddon-hud .hud-bl>.hx-x{pointer-events:auto}
 @media (pointer:fine) and (min-width:1200px){
   body.hud2.hx-chat .abaddon-hud .hud-bl{top:auto!important;bottom:calc(var(--sb,0px) + 56px)!important}
 }
+.act-i.act-done{border-color:rgba(245,197,66,.45);background:rgba(245,197,66,.08);opacity:1}

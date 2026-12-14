@@ -1,5 +1,7 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 // Module evaluation order mirrors the order of sections in the original single-file prototype.
+import { initReports } from './net/report';
+initReports();
 import { updPulse } from './conflict/pulse-ui';
 import { updActivities } from './ui/activities';
 import { postCount, postsNear } from './world/posts';

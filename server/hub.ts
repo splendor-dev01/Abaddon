@@ -8,6 +8,7 @@
 //   - cloudflare/worker.ts: a Cloudflare Durable Object, saves to Supabase.
 // A host only moves bytes: it hands the hub each connection (a Sock), each message, each close, calls tick() every
 // 100 ms and saves snapshot() (and progress(), for accounts) wherever it keeps data.
+import { cleanText } from '../src/conflict/filter.ts';
 import { Authority, RULES_VERSION, cleanGarage } from '../src/conflict/rules.ts';
 import type { Cmd, Side, Stats } from '../src/conflict/rules.ts';
 import type { Walls } from '../src/conflict/walls.ts';
@@ -229,10 +230,11 @@ export class Hub {
           if (t - cl.chatAt < 1.5) return;
           cl.chatAt = t;
           const p = A.s.players[cl.id];
-          const text = String(d.text || '')
+          let text = String(d.text || '')
             .replace(/[\u0000-\u001f<>]/g, '')
             .trim()
             .slice(0, 140);
+          text = cleanText(text);
           if (!text || !p) return;
           const ch = d.ch === 'crew' ? 'crew' : 'world';
           const m = JSON.stringify({ t: 'chat', ch, from: p.name, side: p.side, text });

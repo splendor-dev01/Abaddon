@@ -4,6 +4,7 @@
 // with the new state. The same code runs in the page for solo play (with bots) and in server/citywar-server.ts for
 // shared multiplayer, so the rules cannot drift apart. It has no DOM and no three.js; its only import is a type.
 import type { Walls } from './walls.ts';
+import { badName } from './filter.ts';
 import { AVE_T, ST_S, fromGrid, heading, nextWaypoint, roadName, snapRoad, toGrid } from '../vehicles/grid.ts';
 import { BREAKIN, JACKABLE, VEH_VMAX, classForSlot, slotKey, tierForSlot } from '../vehicles/specs.ts';
 import {
@@ -40,6 +41,7 @@ export const CFG = {
   restDelay: 10, // seconds without being hurt before resting heals
   restRate: 1.5, // hp per second
   restCap: 0.6, // resting heals up to this share of full health; food and kits go to full
+  streakPay: 25, // credits per day of the streak (from the second day), capped at a week
   arrestRange: 2.6,
   arrestHold: 1.6,
   transport: 4, // arrested -> in prison
@@ -319,7 +321,31 @@ export function guardSees(i: number, t: number, x: number, z: number, du = 0, ds
 }
 
 /* ---------------------------------------------------------------- state */
-export type Stats = { captures: number; arrested: number; escapes: number; won: number; lost: number; bribes: number; incidents: number; rep?: number; jobs?: number; races?: number; activeCar?: string };
+export type Stats = { captures: number; arrested: number; escapes: number; won: number; lost: number; bribes: number; incidents: number; rep?: number; jobs?: number; races?: number; activeCar?: string;
+  /** launch: meals eaten, first-aid kits used, days played in a row, the last day played, today's contracts */
+  meals?: number; kitsUsed?: number; streak?: number; lastDay?: number; dly?: { day: number; base: Record<string, number>; done: string[] } };
+/** Launch: three contracts a day, the same for everyone, drawn from this pool by the day's number. Progress is counted
+ * from the authority's own stats, so only things the authority decided count. */
+export const DAILY = [
+  { k: 'jobs2', label: 'Finish 2 jobs', stat: 'jobs', need: 2, pay: 150 },
+  { k: 'jobs4', label: 'Finish 4 jobs', stat: 'jobs', need: 4, pay: 320 },
+  { k: 'race', label: 'Finish a race or driving event', stat: 'races', need: 1, pay: 120 },
+  { k: 'meal', label: 'Eat a meal at a food spot', stat: 'meals', need: 1, pay: 40 },
+  { k: 'won', label: 'Win an operation (pull it off, or stop it)', stat: 'won', need: 1, pay: 200 },
+  { k: 'kit', label: 'Patch yourself up with a first-aid kit', stat: 'kitsUsed', need: 1, pay: 60 },
+] as const;
+/** The UTC day number for a time in seconds. */
+export const dayOf = (t: number) => Math.floor(t / 86400);
+export function dailyFor(day: number) {
+  const out: (typeof DAILY)[number][] = [];
+  let h = (day * 2654435761) >>> 0;
+  while (out.length < 3) {
+    h = (h * 1103515245 + 12345) >>> 0;
+    const c = DAILY[h % DAILY.length];
+    if (!out.some((o) => o.stat === c.stat)) out.push(c);
+  }
+  return out;
+}
 export type Player = {
   id: string;
   name: string;
@@ -740,7 +766,8 @@ export class Authority {
   join(pid: string, c: { name: string; side: Side; bot?: boolean; gd?: number }): Result {
     const s = this.s;
     if (c.side !== 'h' && c.side !== 'v') return { ok: false, why: 'bad side' };
-    const name = String(c.name || 'Player').replace(/[^\w .\-']/g, '').slice(0, 18) || 'Player';
+    let name = String(c.name || 'Player').replace(/[^\w .\-']/g, '').slice(0, 18) || 'Player';
+    if (badName(name)) name = 'Player';
     let p = s.players[pid];
     const gd = c.gd === 0 || c.gd === 1 ? c.gd : undefined;
     if (p) {
@@ -1973,6 +2000,7 @@ export class Authority {
     if (p.cash < CFG.mealCost) return { ok: false, why: `A meal is ${CFG.mealCost} credits. You have ${p.cash}.` };
     p.cash -= CFG.mealCost;
     p.ateAt = s.now;
+    p.stats.meals = (p.stats.meals || 0) + 1;
     const got = Math.min(CFG.mealHp, p.max - p.hp);
     p.hp += got;
     this.ev('heal', `You eat at the ${f.name.toLowerCase()}: +${Math.round(got)} health.`, { to: p.id });
@@ -2000,10 +2028,37 @@ export class Authority {
     if (s.now - p.lastHurt < 2) return { ok: false, why: 'Not while you are under fire.' };
     p.kits! -= 1;
     p.kitAt = s.now;
+    p.stats.kitsUsed = (p.stats.kitsUsed || 0) + 1;
     const got = Math.min(CFG.kitHp, p.max - p.hp);
     p.hp += got;
     this.ev('heal', `First aid: +${Math.round(got)} health.`, { to: p.id });
     return { ok: true, a: { hp: p.hp, kits: p.kits, got: Math.round(got) } };
+  }
+  /** Launch: a new day for a player who is playing: the streak, then today's three contracts. Pays only for what the
+   * authority's own stats show; offline players' days do not advance. */
+  daily(p: Player) {
+    if (p.bot || !p.online) return;
+    const st = p.stats;
+    const day = dayOf(this.s.now);
+    if (!st.dly || st.dly.day !== day) {
+      st.streak = st.lastDay === day - 1 ? (st.streak || 0) + 1 : 1;
+      st.lastDay = day;
+      const base: Record<string, number> = {};
+      for (const c of dailyFor(day)) base[c.stat] = (st as any)[c.stat] || 0;
+      st.dly = { day, base, done: [] };
+      if (st.streak >= 2) {
+        const bonus = CFG.streakPay * Math.min(7, st.streak);
+        p.cash += bonus;
+        this.ev('daily', `Day ${st.streak} in a row: +${bonus} credits.`, { to: p.id });
+      }
+    }
+    for (const c of dailyFor(day)) {
+      if (st.dly.done.includes(c.k)) continue;
+      if (((st as any)[c.stat] || 0) - (st.dly.base[c.stat] || 0) < c.need) continue;
+      st.dly.done.push(c.k);
+      p.cash += c.pay;
+      this.ev('daily', `Daily contract done: ${c.label}. +${c.pay} credits.`, { to: p.id });
+    }
   }
   /** P7: nobody has hurt you for restDelay seconds: health comes back slowly, up to restCap of full. */
   rest(p: Player, dt: number) {
@@ -2555,6 +2610,7 @@ export class Authority {
     for (const p of Object.values(s.players)) {
       this.tickPlayer(p);
       this.rest(p, dt);
+      this.daily(p);
       if (p.kit && p.kit.rel && s.now >= p.kit.rel) this.settleReload(p);
       if (p.job) this.tickJob(p);
       if (p.run) this.tickRun(p, dt);
