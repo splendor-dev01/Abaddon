@@ -57,6 +57,9 @@ export const DIST = {
   scene: null as T.Scene | null,
   rig: null as LightRig | null,
   lights: [] as Lights,
+  /** the player's velocity (m/s, set by the game each frame): streaming looks ahead when driving fast */
+  vx: 0,
+  vz: 0,
   stats: {
     detail: 0,
     built: 0,
@@ -246,10 +249,52 @@ export async function buildDistrict(scene: T.Scene, x: number, z: number, step?:
   await Promise.race([texturesReady(), new Promise((r) => setTimeout(r, isTouch ? 3000 : 8000))]);
 }
 
+/** A frame boundary inside a job: the step loop stops here even with budget left (spreads GPU uploads). */
+const FRAME = Symbol('frame');
+/** Bytes of new geometry the GPU is given per frame while a block goes up (the rest waits for later frames). */
+const UPLOAD = () => (isTouch ? 2e6 : 4e6);
+/**
+ * Hand a finished block to the GPU a few meshes per frame instead of all at once (a block can be 10-15 MB of vertex
+ * data, a visible hitch on a phone when it lands in one frame). Each mesh is drawn with an empty draw range, which
+ * uploads its buffers and draws nothing; the whole block appears together once every piece is on the GPU, so the
+ * mid-distance version never flickers against a half-shown block.
+ */
+function* uploadSteps(grp: T.Object3D): Generator<unknown, void, void> {
+  const meshes: T.Mesh[] = [];
+  grp.traverse((o) => {
+    if ((o as T.Mesh).isMesh && (o as T.Mesh).geometry && o.visible) meshes.push(o as T.Mesh);
+  });
+  const saved = meshes.map((m) => ({ start: m.geometry.drawRange.start, count: m.geometry.drawRange.count, cull: m.frustumCulled }));
+  for (const m of meshes) {
+    m.visible = false;
+    m.geometry.setDrawRange(0, 0);
+    m.frustumCulled = false;
+  }
+  DIST.group!.add(grp);
+  if (!job || !job.burst) {
+    let bytes = 0;
+    for (const m of meshes) {
+      m.visible = true;
+      const g = m.geometry;
+      for (const k in g.attributes) bytes += (g.attributes[k] as T.BufferAttribute).array.byteLength;
+      if (g.index) bytes += g.index.array.byteLength;
+      if (bytes >= UPLOAD()) {
+        bytes = 0;
+        yield FRAME;
+      }
+    }
+    yield FRAME;
+  }
+  meshes.forEach((m, i) => {
+    m.visible = true;
+    m.geometry.setDrawRange(saved[i].start, saved[i].count);
+    m.frustumCulled = saved[i].cull;
+  });
+}
 /** Building a detailed block, in steps (one building or one finished mesh per step). */
-type Job = { c: Cell; it: Generator<void, void, void>; ms: number };
+type Job = { c: Cell; it: Generator<unknown, void, void>; ms: number; burst: boolean };
 let job: Job | null = null;
-function* detailSteps(c: Cell): Generator<void, void, void> {
+function* detailSteps(c: Cell): Generator<unknown, void, void> {
   const d = DIST.data!;
   const lights: Lights = [];
   const grp = new T.Group();
@@ -260,7 +305,7 @@ function* detailSteps(c: Cell): Generator<void, void, void> {
     grp.add(props);
     addPosts('block ' + c.k, props.userData.posts || []);
   }
-  DIST.group!.add(grp);
+  yield* uploadSteps(grp);
   c.detail = grp;
   c.lights = lights;
   DIST.stats.built++;
@@ -272,7 +317,8 @@ function stepJob(budget: number) {
   const t0 = performance.now();
   for (;;) {
     const ts = performance.now();
-    const done = job.it.next().done;
+    const r = job.it.next();
+    const done = r.done;
     DIST.stats.stepMax = Math.max(DIST.stats.stepMax, performance.now() - ts);
     if (done) {
       job.ms += performance.now() - t0;
@@ -282,14 +328,14 @@ function stepJob(budget: number) {
       job = null;
       return true;
     }
-    if (performance.now() - t0 >= budget) break;
+    if (performance.now() - t0 >= budget || (r.value === FRAME && !job.burst)) break;
   }
   job.ms += performance.now() - t0;
   return false;
 }
 /** Build a whole block now (used while the loading screen is up). */
 function buildDetail(c: Cell) {
-  job = { c, it: detailSteps(c), ms: 0 };
+  job = { c, it: detailSteps(c), ms: 0, burst: true };
   stepJob(1e9);
 }
 /** Milliseconds of block building allowed per frame: small enough not to show as a hitch. */
@@ -386,16 +432,22 @@ export function updDistrict(x: number, z: number, t: number, rain: boolean, haze
     streamT = 0.2;
     const dr = DR();
     // the nearest missing block is started next
+    // at speed in a car the street ahead matters: a detailed block is only started nearer the car and never behind
+    // it (each one built is a big upload, and at 30 m/s it is passed in seconds); the mid-distance version covers the
+    // rest. Blocks already built are kept to the usual distance, so nothing pops in and out.
+    const sp = Math.hypot(DIST.vx, DIST.vz),
+      fast = sp > 8;
     let best: Cell | null = null,
-      bd = dr;
+      bd = fast ? dr * Math.max(0.5, 1 - (sp - 8) / 30) : dr;
     for (const c of DIST.cells.values()) {
       const dist = Math.hypot(c.cx - x, c.cz - z);
-      if (!c.detail && dist < bd && (c.blds.length || c.curbs.length)) {
+      const behind = fast && dist > 60 && (c.cx - x) * DIST.vx + (c.cz - z) * DIST.vz < 0;
+      if (!c.detail && !behind && dist < bd && (c.blds.length || c.curbs.length)) {
         best = c;
         bd = dist;
       } else if (c.detail && dist > dr + 120) dropDetail(c);
     }
-    if (best) job = { c: best, it: detailSteps(best), ms: 0 };
+    if (best) job = { c: best, it: detailSteps(best), ms: 0, burst: false };
     showCells(x, z);
     if (Math.hypot(x - poolAt.x, z - poolAt.z) > 90 || (lightsDirty && !best)) bakeAround(x, z);
   }

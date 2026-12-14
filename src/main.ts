@@ -430,6 +430,11 @@ function update(dt) {
   const fx = S.mode === 'flyover' ? { x: camera.position.x, z: camera.position.z } : player.inPrison ? CW.cityPos : player;
   updEnv(dt, player);
   updKeyLights(dt, ENV.night, player);
+  {
+    const dc = DRIVE.phase === 'drive' && DRIVE.car && S.mode === 'play' && !player.inPrison ? DRIVE.car.st : null;
+    DIST.vx = dc ? dc.vx : 0;
+    DIST.vz = dc ? dc.vz : 0;
+  }
   updDistrict(fx.x, fx.z, S.time, ENV.rain, (scene.fog as T.Fog).color);
   updParked(fx.x, fx.z);
   const inPr = player && player.inPrison && S.mode !== 'flyover';
