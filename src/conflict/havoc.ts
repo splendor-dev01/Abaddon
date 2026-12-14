@@ -18,6 +18,7 @@
 import { AVE_T, ST_S, fromGrid, nextWaypoint } from '../vehicles/grid.ts';
 import { pay } from './econ.ts';
 import { hurtUnit } from './cops.ts';
+import { scarAt } from './scars.ts';
 
 const AV: Record<number, number> = { 12: 0, 11: 1, 10: 2, 9: 3, 8: 4, 7: 5, 6: 6 };
 const X = (st: number, ave: number) => {
@@ -73,6 +74,57 @@ export const HSITES = [
   site('hs11_39', 'Lincoln Tunnel Auto Glass', 39, 11),
   site('hs12_44', 'Pier Bait & Tackle', 44, 12),
 ];
+/** W6: high-rises at real Midtown corners (fictional names; the client sets the tallest building on the block alight).
+ *  They take a lot more to set on fire, burn twice as long and take longer to rebuild. */
+const tower = (id: string, name: string, st: number, ave: number) => ({ id, name, where: `${ave}th Ave & W ${ord(st)} St`, tower: true as const, ...X(st, ave) });
+export const TOWERS = [
+  tower('tw6_47', 'Calder Tower', 47, 6),
+  tower('tw7_52', 'Meridian Plaza', 52, 7),
+  tower('tw6_42', 'Bryant Exchange Building', 42, 6),
+  tower('tw8_45', 'Westway Tower', 45, 8),
+  tower('tw7_38', 'Garment Center Tower', 38, 7),
+  tower('tw9_52', 'Ninth Avenue Heights', 52, 9),
+  tower('tw10_42', 'Hudson View Residences', 42, 10),
+];
+export type Place = { id: string; name: string; where: string; x: number; z: number; tower?: true };
+/** Every place that can burn: storefronts and high-rises. */
+export const PLACES: Place[] = [...HSITES, ...TOWERS];
+export const placeOf = (id: string) => PLACES.find((o) => o.id === id);
+/** W6: what a high-rise and the arson both take; how the city's devastation turns into a Destroyer takeover. */
+export const RUIN = {
+  towerHp: 300,
+  towerBurn: 240, // s a high-rise burns before it is gutted
+  towerSpray: 25, // s for an engine to put it out
+  towerBuild: 30, // s on site to rebuild one
+  towerPay: 400,
+  towerR: 30, // m: a blast this close to the foot of a high-rise hurts it
+  towerK: 0.8, // share of a storefront's blast damage
+  torchFor: 4, // s on site to set a place on fire
+  torchR: 12, // m (a high-rise: 18)
+  torchCool: 20, // s between two fires set by one player
+  torchHeat: 2,
+  weightTower: 3, // a high-rise counts as much as three storefronts towards the devastation
+  driftAt: 30, // % devastation from which the Destroyers gain ground
+  driftEvery: 30, // s
+  fallAt: 90, // %: the city falls to the Destroyers
+  standAt: 50, // %: below this a fallen city stands again
+};
+const maxHp = (q: Place) => (q.tower ? RUIN.towerHp : HAVOC.siteHp);
+/** How wrecked the city is, 0..100 (storefronts and high-rises, by state). */
+export function devastation(s: any) {
+  const h: HavocState | undefined = s.havoc;
+  if (!h) return 0;
+  const V: Record<SiteSt, number> = { ok: 0, hit: 0.35, fire: 0.8, ruin: 1 };
+  let sum = 0,
+    all = 0;
+  for (const q of PLACES) {
+    const w = q.tower ? RUIN.weightTower : 1;
+    all += w;
+    const st = h.sites[q.id];
+    if (st) sum += w * V[st.st];
+  }
+  return all ? Math.round((sum / all) * 1000) / 10 : 0;
+}
 /** Firehouses (fictional companies at real corners). */
 export const FIREHOUSES = [
   { id: 'fh10_48', name: 'Engine Co. 9 / Ladder 4', where: '10th Ave & W 48th St', ...X(48, 10) },
@@ -112,7 +164,7 @@ const day = (now: number) => Math.floor(now / 86400);
 export function havocOf(s: any): HavocState {
   if (!s.havoc) s.havoc = { sites: {}, shells: [], engines: {} };
   const h: HavocState = s.havoc;
-  for (const q of HSITES) if (!h.sites[q.id]) h.sites[q.id] = { hp: HAVOC.siteHp, st: 'ok', t: 0 };
+  for (const q of PLACES) if (!h.sites[q.id]) h.sites[q.id] = { hp: maxHp(q), st: 'ok', t: 0 };
   return h;
 }
 /** Paid a few times a day (numbers in stats, so they persist with the account). */
@@ -208,35 +260,39 @@ function burst(A: Host, sh: Shell) {
     }
   // storefronts
   const h = havocOf(s);
-  for (const q of HSITES) {
+  for (const q of PLACES) {
+    const R0 = q.tower ? RUIN.towerR : B.siteR;
     const dd = d2(q.x, q.z, sh.x, sh.z);
-    if (dd > B.siteR) continue;
+    if (dd > R0) continue;
     const st = h.sites[q.id];
     if (st.st === 'ruin') continue;
-    st.hp = Math.max(0, st.hp - B.site * (1 - (dd / B.siteR) * 0.6));
+    st.hp = Math.max(0, st.hp - B.site * (q.tower ? RUIN.towerK : 1) * (1 - (dd / R0) * 0.6));
     st.by = sh.by;
     setState(A, q, st);
   }
+  // W6: the street keeps the crater
+  scarAt(s, sh.x, sh.z, 'blast');
   A.ev('blast', '', { x: Math.round(sh.x * 10) / 10, z: Math.round(sh.z * 10) / 10, by: sh.by, a: { sh: sh.id, n: hurt, k: sh.k || 'gl' } });
 }
 /** Move a storefront to the state its condition calls for (never back up: only a rebuild does that). */
-function setState(A: Host, q: (typeof HSITES)[number], st: HSite) {
+function setState(A: Host, q: Place, st: HSite) {
   const s = A.s;
-  if (st.st === 'ok' && st.hp <= HAVOC.hitAt) ((st.st = 'hit'), (st.t = s.now), A.ev('site', `${q.name} (${q.where}) was hit.`, { x: q.x, z: q.z, a: { id: q.id, st: 'hit' } }));
-  if ((st.st === 'ok' || st.st === 'hit') && st.hp <= HAVOC.fireAt) ignite(A, q, st);
+  const k = maxHp(q) / HAVOC.siteHp;
+  if (st.st === 'ok' && st.hp <= HAVOC.hitAt * k) ((st.st = 'hit'), (st.t = s.now), A.ev('site', `${q.name} (${q.where}) was hit.`, { x: q.x, z: q.z, a: { id: q.id, st: 'hit' } }));
+  if ((st.st === 'ok' || st.st === 'hit') && st.hp <= HAVOC.fireAt * k) ignite(A, q, st);
 }
-function ignite(A: Host, q: (typeof HSITES)[number], st: HSite) {
+function ignite(A: Host, q: Place, st: HSite) {
   const s = A.s;
   st.st = 'fire';
   st.t = s.now;
   st.fireT = s.now;
   st.spreadT = s.now + HAVOC.spreadEvery;
-  st.hp = Math.min(st.hp, HAVOC.fireAt);
-  A.ev('site', `Fire at ${q.name}, ${q.where}. The fire department is on its way.`, { x: q.x, z: q.z, a: { id: q.id, st: 'fire' } });
+  st.hp = Math.min(st.hp, HAVOC.fireAt * (maxHp(q) / HAVOC.siteHp));
+  A.ev('site', q.tower ? `${q.name} is on fire, floor after floor (${q.where}). The fire department is on its way.` : `Fire at ${q.name}, ${q.where}. The fire department is on its way.`, { x: q.x, z: q.z, a: { id: q.id, st: 'fire' } });
   dispatch(A, q);
 }
 /** The nearest firehouse sends an engine (one per fire). */
-function dispatch(A: Host, q: (typeof HSITES)[number]) {
+function dispatch(A: Host, q: Place) {
   const h = havocOf(A.s);
   if (Object.values(h.engines).some((e) => e.site === q.id && e.st !== 'back')) return;
   const fh = FIREHOUSES.reduce((a, b) => (d2(b.x, b.z, q.x, q.z) < d2(a.x, a.z, q.x, q.z) ? b : a));
@@ -257,9 +313,9 @@ function drive(e: Engine, tx: number, tz: number, spd: number, dt: number) {
   }
 }
 /** The fire at a storefront is out: what is left stays damaged or ruined. */
-function putOut(A: Host, q: (typeof HSITES)[number], st: HSite, ruined: boolean) {
+function putOut(A: Host, q: Place, st: HSite, ruined: boolean) {
   const s = A.s;
-  st.st = ruined || st.hp <= HAVOC.fireAt * 0.5 ? 'ruin' : 'hit';
+  st.st = ruined || st.hp <= HAVOC.fireAt * 0.5 * (maxHp(q) / HAVOC.siteHp) ? 'ruin' : 'hit';
   st.t = s.now;
   st.out = s.now;
   delete st.fireT;
@@ -272,6 +328,7 @@ function putOut(A: Host, q: (typeof HSITES)[number], st: HSite, ruined: boolean)
       if (n) A.ev('solo', `${q.name} is gutted. +$${n} from the Destroyers.`, { to: by.id });
     }
     A.ev('site', `${q.name} (${q.where}) is gutted. Heroes can rebuild it.`, { x: q.x, z: q.z, a: { id: q.id, st: 'ruin' } });
+    if (by) by.stats.gutted = (by.stats.gutted || 0) + (q.tower ? RUIN.weightTower : 1);
   } else A.ev('site', `The fire at ${q.name} is out.`, { x: q.x, z: q.z, a: { id: q.id, st: 'hit' } });
 }
 
@@ -288,7 +345,7 @@ export function tickHavoc(A: Host, dt: number) {
     }
   }
   // fires: burn, hurt, spread, gut
-  for (const q of HSITES) {
+  for (const q of PLACES) {
     const st = h.sites[q.id];
     if (st.st !== 'fire') continue;
     for (const t of Object.values<any>(s.players))
@@ -296,26 +353,30 @@ export function tickHavoc(A: Host, dt: number) {
     if (s.now >= (st.spreadT || 0)) {
       st.spreadT = s.now + HAVOC.spreadEvery;
       if (A.rng() < HAVOC.spreadP) {
-        const next = HSITES.filter((o) => o.id !== q.id && (h.sites[o.id].st === 'ok' || h.sites[o.id].st === 'hit') && d2(o.x, o.z, q.x, q.z) < HAVOC.spreadR).sort(
+        const next = PLACES.filter((o) => o.id !== q.id && (h.sites[o.id].st === 'ok' || h.sites[o.id].st === 'hit') && d2(o.x, o.z, q.x, q.z) < HAVOC.spreadR).sort(
           (a, b) => d2(a.x, a.z, q.x, q.z) - d2(b.x, b.z, q.x, q.z),
         )[0];
         if (next) {
           const ns = h.sites[next.id];
           ns.by = st.by;
-          ns.hp = Math.min(ns.hp, HAVOC.fireAt);
+          ns.hp = Math.min(ns.hp, HAVOC.fireAt * (maxHp(next) / HAVOC.siteHp));
           ignite(A, next, ns);
         }
       }
     }
-    if (s.now - (st.fireT || s.now) >= HAVOC.burnFor) putOut(A, q, st, true);
+    if (s.now - (st.fireT || s.now) >= (q.tower ? RUIN.towerBurn : HAVOC.burnFor)) putOut(A, q, st, true);
   }
   // fire engines: drive there, spray, drive home
   for (const e of Object.values(h.engines)) {
-    const q = HSITES.find((o) => o.id === e.site)!;
+    const q = placeOf(e.site)!;
     const st = h.sites[e.site];
+    if (!q || !st) {
+      delete h.engines[e.id];
+      continue;
+    }
     if (e.st === 'go') {
       if (st.st !== 'fire') e.st = 'back';
-      else if (d2(e.x, e.z, q.x, q.z) <= HAVOC.sprayR) ((e.st = 'spray'), (e.until = s.now + HAVOC.sprayFor));
+      else if (d2(e.x, e.z, q.x, q.z) <= HAVOC.sprayR) ((e.st = 'spray'), (e.until = s.now + (q.tower ? RUIN.towerSpray : HAVOC.sprayFor)));
       else drive(e, q.x, q.z, HAVOC.engineSpd, dt);
     } else if (e.st === 'spray') {
       if (st.st !== 'fire') e.st = 'back';
@@ -332,43 +393,107 @@ export function tickHavoc(A: Host, dt: number) {
   // rebuilds in progress
   for (const p of Object.values<any>(s.players)) {
     if (!p.build) continue;
-    const q = HSITES.find((o) => o.id === p.build.id);
+    const q = placeOf(p.build.id);
     const st = q && h.sites[q.id];
-    if (!q || !st || p.st !== 'ACTIVE' || p.veh || d2(p.x, p.z, q.x, q.z) > HAVOC.buildR + 2 || st.st === 'fire' || st.st === 'ok') {
+    if (!q || !st || p.st !== 'ACTIVE' || p.veh || d2(p.x, p.z, q.x, q.z) > HAVOC.buildR + (q.tower ? 8 : 2) || st.st === 'fire' || st.st === 'ok') {
       if (q && p.st === 'ACTIVE') A.ev('solo', 'Rebuild stopped: stay at the storefront.', { to: p.id });
       delete p.build;
       continue;
     }
-    if (s.now - p.build.t >= HAVOC.buildFor) {
+    if (s.now - p.build.t >= (q.tower ? RUIN.towerBuild : HAVOC.buildFor)) {
       delete p.build;
       st.st = 'ok';
-      st.hp = HAVOC.siteHp;
+      st.hp = maxHp(q);
       st.t = s.now;
       delete st.by;
       p.stats.rebuilt = (p.stats.rebuilt || 0) + 1;
-      const n = payOnce(A, p, HAVOC.buildPay, 'havoc', `Rebuilt ${q.name}`);
+      const n = payOnce(A, p, q.tower ? RUIN.towerPay : HAVOC.buildPay, 'havoc', `Rebuilt ${q.name}`);
       A.ev('site', `${p.name} rebuilt ${q.name}.`, { x: q.x, z: q.z, a: { id: q.id, st: 'ok' } });
       A.ev('solo', n ? `${q.name} is open again. +$${n} from the city.` : `${q.name} is open again. (The city pays for ${HAVOC.payDay} rebuilds a day.)`, { to: p.id });
     }
   }
+  tickRuin(A, dt);
 }
 
-/** Commands: build (a Hero starts rebuilding a storefront). */
+/** W6: Destroyers setting places on fire (a few seconds on site), and what the devastation does to the city. */
+function tickRuin(A: Host, dt: number) {
+  const s = A.s;
+  const h = havocOf(s);
+  for (const p of Object.values<any>(s.players)) {
+    if (!p.torch) continue;
+    const q = placeOf(p.torch.id);
+    const st = q && h.sites[q.id];
+    if (!q || !st || p.st !== 'ACTIVE' || p.veh || d2(p.x, p.z, q.x, q.z) > (q.tower ? 18 : RUIN.torchR) + 2 || st.st === 'fire' || st.st === 'ruin') {
+      if (q && p.st === 'ACTIVE' && st && st.st !== 'fire') A.ev('solo', 'Stopped: stay at the building.', { to: p.id });
+      delete p.torch;
+      continue;
+    }
+    if (s.now - p.torch.t >= RUIN.torchFor) {
+      delete p.torch;
+      p.torchAt = s.now;
+      st.by = p.id;
+      ignite(A, q, st);
+      A.addHeat(p, RUIN.torchHeat);
+      p.stats.torched = (p.stats.torched || 0) + 1;
+      scarAt(s, q.x, q.z, 'blast');
+    }
+  }
+  const c = s.city;
+  if (!c) return;
+  const w = devastation(s);
+  c.wreck = w;
+  // the Destroyers gain ground while the city burns
+  if (w >= RUIN.driftAt) {
+    c.wreckT = (c.wreckT || 0) + dt;
+    if (c.wreckT >= RUIN.driftEvery) {
+      c.wreckT = 0;
+      c.control = Math.max(-100, c.control - Math.floor(w / RUIN.driftAt));
+    }
+  } else c.wreckT = 0;
+  // the city hears when it gets worse, and when it falls
+  const lvl = w >= 75 ? 3 : w >= 50 ? 2 : w >= 25 ? 1 : 0;
+  if (lvl > (c.wreckLvl || 0)) A.ev('wreck', ['', 'A quarter of the city is damaged. Heroes: rebuild.', 'Half the city is in ruins. The Destroyers are winning the streets.', 'The city is burning. Three quarters of it is in ruins.'][lvl], { a: { w, lvl } });
+  c.wreckLvl = lvl;
+  if (!c.fallen && w >= RUIN.fallAt) {
+    c.fallen = s.now;
+    c.control = -100;
+    A.ev('wreck', 'The city has fallen. The Destroyers hold it, until the Heroes rebuild.', { a: { w, fall: 1 } });
+  } else if (c.fallen && w < RUIN.standAt) {
+    delete c.fallen;
+    A.ev('wreck', 'The city stands again. The Heroes rebuilt it.', { a: { w, stand: 1 } });
+  }
+}
+
+/** Commands: build (a Hero starts rebuilding a storefront or a high-rise), burn (a Destroyer sets one on fire). */
 export function havocCmd(A: Host, p: any, c: { k?: string; id?: string }): R {
   const s = A.s;
   if (p.st !== 'ACTIVE') return { ok: false, why: 'You cannot do that now.' };
   const h = havocOf(s);
+  if (c.k === 'burn') {
+    const q = placeOf(String(c.id || ''));
+    if (!q) return { ok: false, why: 'Nothing to burn there.' };
+    if (p.side !== 'v') return { ok: false, why: 'Heroes do not burn the city.' };
+    if (p.veh) return { ok: false, why: 'Get out of the car first.' };
+    if (d2(p.x, p.z, q.x, q.z) > (q.tower ? 18 : RUIN.torchR)) return { ok: false, why: `Go to ${q.name} first.` };
+    const st = h.sites[q.id];
+    if (st.st === 'fire') return { ok: false, why: 'It is already burning.' };
+    if (st.st === 'ruin') return { ok: false, why: 'Nothing left to burn.' };
+    if (s.now - (p.torchAt || -1e9) < RUIN.torchCool) return { ok: false, why: `Wait ${Math.ceil(RUIN.torchCool - (s.now - p.torchAt))} s.` };
+    if (p.torch) return { ok: false, why: 'Already at it.' };
+    p.torch = { id: q.id, t: s.now };
+    return { ok: true, a: { id: q.id, need: RUIN.torchFor } };
+  }
   if (c.k === 'build') {
-    const q = HSITES.find((o) => o.id === String(c.id || ''));
+    const q = placeOf(String(c.id || ''));
     if (!q) return { ok: false, why: 'Nothing to rebuild there.' };
     if (p.side !== 'h') return { ok: false, why: 'Only Heroes rebuild the city.' };
     if (p.veh) return { ok: false, why: 'Get out of the car first.' };
-    if (d2(p.x, p.z, q.x, q.z) > HAVOC.buildR) return { ok: false, why: `Go to ${q.name} first.` };
+    if (d2(p.x, p.z, q.x, q.z) > HAVOC.buildR + (q.tower ? 6 : 0)) return { ok: false, why: `Go to ${q.name} first.` };
     const st = h.sites[q.id];
     if (st.st === 'ok') return { ok: false, why: 'It is in one piece.' };
     if (st.st === 'fire') return { ok: false, why: 'It is on fire. Wait for the fire department.' };
     p.build = { id: q.id, t: s.now };
-    return { ok: true, a: { id: q.id, need: HAVOC.buildFor } };
+    return { ok: true, a: { id: q.id, need: q.tower ? RUIN.towerBuild : HAVOC.buildFor } };
   }
   return { ok: false, why: 'bad command' };
 }

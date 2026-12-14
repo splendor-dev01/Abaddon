@@ -110,6 +110,7 @@ import { updStrip } from './vehicles/strip-ui';
 import { SOLO_DEBUG, updSolo } from './ui/solo-ui';
 import { STORES_DEBUG, updStores } from './ui/stores-ui';
 import { HAVOC_DEBUG, updHavoc } from './ui/havoc-ui';
+import { RUIN_DEBUG, updRuin } from './ui/ruin-ui';
 import { PLAY_DEBUG, updPlay } from './ui/play-ui';
 import { PHONE_DEBUG, updPhone } from './ui/phone-ui';
 import { DANCE_DEBUG, updDanceUI } from './ui/dance-ui';
@@ -385,6 +386,7 @@ function update(dt) {
   updSolo(sdt);
   updStores(sdt);
   updHavoc(sdt);
+  updRuin(sdt);
   updPlay(sdt);
   updPhone(sdt);
   updDanceUI(sdt);
@@ -570,6 +572,7 @@ window.__fl = {
   SOLO: SOLO_DEBUG,
   STORES: STORES_DEBUG,
   HAVOC: HAVOC_DEBUG,
+  RUIN: RUIN_DEBUG,
   PLAY: PLAY_DEBUG,
   PHONE: PHONE_DEBUG,
   DANCE: DANCE_DEBUG,

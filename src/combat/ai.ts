@@ -11,6 +11,8 @@ export const BOT_HOOK = {
   prison: null as null | ((f, dt: number) => void),
   /** City War: a bot with a gun fights at range (true: it handled this frame) */
   gun: null as null | ((f, g, d: number, dt: number) => boolean),
+  /** W6: a bot with nobody to fight (Destroyers fire on passers-by) */
+  idle: null as null | ((f, dt: number) => void),
   /** City War on a server: only real players fight, so no bots are spawned. */
   off: false,
 };
@@ -145,5 +147,6 @@ export function botAI(f, dt) {
     steerTo(f, w[0], w[1], 4.6, dt);
   }
   const sp = Math.hypot(f.vx, f.vz);
-  if (sp > 0.4) turn(f, Math.atan2(f.vx, f.vz), dt, 10);
+  if (sp > 0.4 && !(f.civT > 0)) turn(f, Math.atan2(f.vx, f.vz), dt, 10);
+  if (!f.target && BOT_HOOK.idle) BOT_HOOK.idle(f, dt);
 }

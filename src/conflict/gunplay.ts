@@ -21,7 +21,7 @@ import { gunDry, gunFired, gunFiredSoon, gunReload, gunState, holdWeapon, loadWe
 import { fighterLook } from '../characters/skins';
 import { groundAt } from '../world/district';
 import { buildingAt } from '../world/collision';
-import { alarm, shootPeds, PED_SHOT, pedHuman } from '../crowds/peds';
+import { alarm, shootPeds, PED_SHOT, pedHuman, PEDS } from '../crowds/peds';
 import { killCam } from '../combat/killcam';
 import { SHOULDER } from '../camera/follow';
 import {
@@ -79,6 +79,7 @@ export function initGunplay() {
   built = true;
   loadWeapons();
   BOT_HOOK.gun = botGun;
+  BOT_HOOK.idle = botCivilians;
   // an armed bot takes on enemies further off than its objective's fists would, and answers anyone shooting at it
   const goal = BOT_HOOK.goal;
   if (goal)
@@ -490,6 +491,47 @@ function adsCamera(on: boolean, id: string, dt: number) {
 }
 
 /* ---------------------------------------------------------------- bots (solo play) */
+/** W6: a Destroyer bot with nobody to fight shoots at people in the street now and then. Its rounds go to the authority
+ *  like anyone's (ammunition, heat); the passer-by it hits is hurt the same way a player's round hurts one. */
+function botCivilians(f, dt: number) {
+  if (!local() || !f.cw || f.side !== 'v' || f.inPrison) return;
+  f.civT = Math.max(0, (f.civT || 0) - dt);
+  f.civCk = (f.civCk ?? 2 + Math.random() * 6) - dt;
+  if (f.civCk > 0) return;
+  f.civCk = 4 + Math.random() * 6;
+  const A: any = (G.link as any).A;
+  const p = A && A.s.players[f.cw];
+  if (!p || p.st !== 'ACTIVE' || p.veh || !p.kit || Math.random() < 0.35) return;
+  let ped: any = null,
+    pd = 22;
+  for (const q of PEDS) {
+    if (q.deadT > 0 || q.hid) continue;
+    const d = Math.hypot(q.x - f.x, q.z - f.z);
+    if (d > 4 && d < pd) ((pd = d), (ped = q));
+  }
+  if (!ped) return;
+  const k = p.kit;
+  const id = k.sel >= 0 ? k.w[k.sel] : '';
+  const w = WEAPONS[id];
+  if (!w || !w.mag || w.cls === 'launcher' || !(k.ammo[id] && k.ammo[id].m > 0)) {
+    // draw the sidearm first (the next check fires)
+    const s = k.w[1] && hasAmmo(k, k.w[1]) ? 1 : k.w[2] && hasAmmo(k, k.w[2]) && WEAPONS[k.w[2]].cls !== 'launcher' ? 2 : -1;
+    if (s >= 0 && s !== k.sel) (A.cmd(f.cw, { t: 'equip', s }), (f.civCk = 1.4));
+    return;
+  }
+  const ry = Math.atan2(ped.x - f.x, ped.z - f.z);
+  f.yaw = f.tyaw = ry;
+  f.civT = 1.2;
+  f.gunRaise = true;
+  f.gunRaiseT = 2.5;
+  const r: any = A.cmd(f.cw, { t: 'shoot', ry: +ry.toFixed(3) });
+  if (!r || !r.ok) return;
+  const from = muzzleOf(f);
+  const to = new T.Vector3(ped.x, groundAt(ped.x, ped.z) + 1.1 + (Math.random() - 0.5) * 0.3, ped.z);
+  const hit = shootPeds(f, from, to, (w.dmg || 15) * 1.6);
+  gunFiredSoon(f, hit || to, !!hit);
+  alarm(f.x, f.z, 45, 9);
+}
 /** A bot with a gun stands off and shoots instead of closing to punch. Its shots go to the authority like anyone's. */
 function botGun(f, g, d: number, dt: number): boolean {
   if (!local() || !f.cw || !g.cw) return false;

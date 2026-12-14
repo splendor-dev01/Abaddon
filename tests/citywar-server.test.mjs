@@ -440,6 +440,12 @@ async function main() {
     ok(!rt.ok && /No grenades/.test(rt.why || ''), 'a grenade not bought cannot be thrown on the server');
   }
 
+  // W6: arson goes through the server's rules (a Hero is refused; the devastation is in every update)
+  {
+    const rb = await H2.send({ t: 'havoc', k: 'burn', id: 'tw6_47' });
+    ok(!rb.ok && /Heroes do not burn/.test(rb.why || ''), 'a Hero cannot set the city on fire on the server');
+  }
+
   section('incident 1: bodega robbery, Heroes respond and capture both Destroyers');
   const walked = await Promise.all([V1.walk(SITE.bodega44.x, SITE.bodega44.z), V2.walk(SITE.bodega44.x + 3, SITE.bodega44.z)]);
   if (!walked.every((w) => w.ok)) console.log('        walk:', JSON.stringify(walked));

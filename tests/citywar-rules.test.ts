@@ -10,7 +10,8 @@ import { FRAG, HOMES, LOOKS, SNACKS, STORE, STORES, TIX_TABLE, cleanShop, homePr
 import { WEAPONS, ARMORS } from '../src/conflict/arms.ts';
 import { ECON, ATMS, BANKS, bankView, cleanBank, econ } from '../src/conflict/econ.ts';
 import { CB, LADDER, PLAYS, cleanCb, featuredFor, needOf, playDef, playEvent, sideId, starsFor } from '../src/conflict/comeback.ts';
-import { BLAST, FIREHOUSES, FUSE, HAVOC, HSITES, havocOf } from '../src/conflict/havoc.ts';
+import { BLAST, FIREHOUSES, FUSE, HAVOC, HSITES, PLACES, RUIN, TOWERS, devastation, havocOf } from '../src/conflict/havoc.ts';
+import { SCAR, scarAt } from '../src/conflict/scars.ts';
 import { STRIP, curveDist, curveTime, laneXZ, onStrip } from '../src/conflict/strip.ts';
 import { BREAKIN, classForSlot, slotKey, tierForSlot } from '../src/vehicles/specs.ts';
 import { AVE_T, ST_S, fromGrid, nextWaypoint, roadName, snapRoad, toGrid } from '../src/vehicles/grid.ts';
@@ -2696,6 +2697,108 @@ section('W5: heavy weapons: the RK-9 rocket, the HX-60 machine gun, frag grenade
   const t2: any = A.cmd('b1', { t: 'throw', x: sx + 10, z: sz }); run(A, 1.2);
   const t3: any = A.cmd('b1', { t: 'throw', x: sx + 10, z: sz });
   ok(t1.ok && t2.ok && !t3.ok, 'a solo bot has two grenades');
+}
+
+section('W6: Destroyers can wreck the whole city (storefronts and high-rises), and fights leave scars');
+{
+  const A = mk(616);
+  A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  A.cmd('h', { t: 'join', name: 'Hal', side: 'h' });
+  const v = A.s.players.v, h = A.s.players.h;
+  run(A, 0.3);
+  const tp = (p: any, x: number, z: number) => { p.x = x; p.z = z; p.pt = A.s.now; };
+  const H = havocOf(A.s);
+  ok(TOWERS.length >= 6 && TOWERS.every((q) => H.sites[q.id] && H.sites[q.id].hp === RUIN.towerHp), `${TOWERS.length} high-rises, each at full strength`);
+  ok(devastation(A.s) === 0, 'an untouched city: 0% devastation');
+  // a storefront set on fire by hand
+  const q = HSITES[2];
+  tp(h, q.x + 2, q.z);
+  ok(!(A.cmd('h', { t: 'havoc', k: 'burn', id: q.id }) as any).ok, 'Heroes do not burn the city');
+  tp(v, q.x + 60, q.z);
+  ok(!(A.cmd('v', { t: 'havoc', k: 'burn', id: q.id }) as any).ok, 'not from across the street');
+  tp(v, q.x + 3, q.z);
+  ok(!(A.cmd('v', { t: 'havoc', k: 'burn', id: 'nowhere' }) as any).ok, 'only real places');
+  const heat0 = v.heat || 0;
+  let r: any = A.cmd('v', { t: 'havoc', k: 'burn', id: q.id });
+  ok(r.ok && r.a.need === RUIN.torchFor, `a Destroyer at ${q.name} starts a fire (${RUIN.torchFor} s on site)`);
+  run(A, 1);
+  ok(H.sites[q.id].st !== 'fire', 'not before the time is up');
+  run(A, RUIN.torchFor);
+  ok(H.sites[q.id].st === 'fire', 'then it is burning');
+  ok((v.heat || 0) > heat0 && (v.stats.torched || 0) === 1, 'arson is a crime (heat) and it is counted');
+  ok(Object.values(H.engines).some((e: any) => e.site === q.id), 'the fire department is sent');
+  ok(!(A.cmd('v', { t: 'havoc', k: 'burn', id: q.id }) as any).ok, 'it is already burning');
+  // walking away stops a fire being set
+  const q2 = HSITES[5];
+  tp(v, q2.x + 2, q2.z);
+  ok(!(A.cmd('v', { t: 'havoc', k: 'burn', id: q2.id }) as any).ok, `one fire per ${RUIN.torchCool} s`);
+  run(A, RUIN.torchCool);
+  ok((A.cmd('v', { t: 'havoc', k: 'burn', id: q2.id }) as any).ok, 'then the next one');
+  tp(v, q2.x + 80, q2.z);
+  run(A, RUIN.torchFor + 0.5);
+  ok(H.sites[q2.id].st !== 'fire', 'walking away before it catches: no fire');
+  // a high-rise
+  const tw = TOWERS[0];
+  tp(v, tw.x + 10, tw.z);
+  run(A, RUIN.torchCool);
+  r = A.cmd('v', { t: 'havoc', k: 'burn', id: tw.id });
+  ok(r.ok, `${tw.name} can be set alight from the street outside`);
+  run(A, RUIN.torchFor + 0.5);
+  ok(H.sites[tw.id].st === 'fire', 'the high-rise burns');
+  ok(A.s.events.some((e: any) => e.k === 'site' && /floor after floor/.test(e.m)), 'the city is told the tower is on fire');
+  ok(devastation(A.s) > 0, `devastation rises (${devastation(A.s)}%)`);
+  // a rocket at a high-rise's foot hurts it less than a storefront
+  // the whole city in ruins: it falls
+  const ctl0 = A.s.city.control;
+  for (const p of PLACES) Object.assign(H.sites[p.id], { st: 'ruin', hp: 0 });
+  run(A, 0.5);
+  ok(devastation(A.s) === 100 && A.s.city.wreck === 100, 'everything gutted: 100%');
+  ok(A.s.city.fallen && A.s.city.control === -100, `the city falls to the Destroyers (control ${ctl0} -> -100)`);
+  ok(A.s.events.some((e: any) => e.k === 'wreck' && e.a && e.a.fall), 'everyone is told the city has fallen');
+  ok((A.view('h') as any).city.wreck === 100, 'every client sees the devastation');
+  // Heroes rebuild: a high-rise takes longer
+  tp(h, tw.x + 8, tw.z);
+  r = A.cmd('h', { t: 'havoc', k: 'build', id: tw.id });
+  ok(r.ok && r.a.need === RUIN.towerBuild, `a Hero rebuilds ${tw.name} (${RUIN.towerBuild} s)`);
+  run(A, RUIN.towerBuild + 0.5);
+  ok(H.sites[tw.id].st === 'ok' && H.sites[tw.id].hp === RUIN.towerHp, 'standing again, at full strength');
+  for (const p of PLACES) Object.assign(H.sites[p.id], { st: 'ok', hp: p.tower ? RUIN.towerHp : HAVOC.siteHp });
+  run(A, 0.5);
+  ok(!A.s.city.fallen && A.s.events.some((e: any) => e.k === 'wreck' && e.a && e.a.stand), 'rebuilt below half: the city stands again');
+  // part ruined: the Destroyers gain ground slowly
+  A.s.city.control = 40;
+  let n = 0;
+  for (const p of PLACES) if (devastation(A.s) < 45) (Object.assign(H.sites[p.id], { st: 'ruin', hp: 0 }), n++);
+  run(A, RUIN.driftEvery + 1);
+  ok(A.s.city.control < 40 && !A.s.city.fallen, `at ${devastation(A.s)}% the Destroyers gain ground (control 40 -> ${A.s.city.control})`);
+  for (const p of PLACES) Object.assign(H.sites[p.id], { st: 'ok', hp: p.tower ? RUIN.towerHp : HAVOC.siteHp });
+  run(A, 1);
+  // scars
+  const B = mk(617);
+  B.cmd('v', { t: 'join', name: 'V', side: 'v' });
+  B.cmd('h', { t: 'join', name: 'H', side: 'h' });
+  run(B, 0.3);
+  const bv = B.s.players.v, bh = B.s.players.h;
+  bv.x = 0; bv.z = 0; bh.x = 0; bh.z = 8; bv.ry = 0;
+  run(B, 0.2);
+  for (let i = 0; i < 6; i++) {
+    run(B, 0.4);
+    if (B.kit(bv).ammo.rifle) B.kit(bv).ammo.rifle.m = 30;
+    B.cmd('v', { t: 'shoot', to: 'h', ry: 0, aim: true });
+  }
+  const sv = (B.view('h') as any).scars as any[];
+  const at = (x: number, z: number) => sv.find((q) => Math.floor(q.x / SCAR.cell) === Math.floor(x / SCAR.cell) && Math.floor(q.z / SCAR.cell) === Math.floor(z / SCAR.cell));
+  ok(sv.length > 0 && at(0, 0) && at(0, 0).f >= 6, 'a gunfight leaves brass where the shooter stood');
+  ok(at(0, 8) || at(0, 0).f > 6, 'and marks where the rounds struck');
+  scarAt(B.s, 50, 50, 'blast');
+  scarAt(B.s, 50, 50, 'down');
+  const big = (B.view('v') as any).scars.find((q: any) => q.c === 1 && q.d === 1);
+  ok(big && big.w >= 1.4, 'a blast leaves a crater, someone going down leaves markers');
+  for (let i = 0; i < 200; i++) scarAt(B.s, i * 30, 900, 'shot');
+  ok(Object.keys(B.s.scars).length <= SCAR.max, `never more than ${SCAR.max} scars kept`);
+  ok(Object.values(B.s.scars).some((q: any) => q.c === 1), 'the heaviest scars are the ones kept');
+  run(B, SCAR.fade * 2 + 5);
+  ok(!(B.view('v') as any).scars.some((q: any) => q.c === 1), 'scars fade in time');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

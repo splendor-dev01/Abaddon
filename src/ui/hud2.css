@@ -480,3 +480,23 @@ body.killcam #shBar{opacity:0;pointer-events:none}
 .wh.touch #fragBar .sh-b{width:40px;height:40px;padding:8px}
 .wh.touch #fragBar .sh-b em{display:none}
 body.killcam #fragBar{opacity:0;pointer-events:none}
+
+/* W6: how wrecked the city is, under the score */
+#wreckBar{position:fixed;left:50%;top:calc(var(--st,0px) + 48px);transform:translateX(-50%);z-index:29;display:flex;align-items:center;gap:7px;padding:4px 10px 4px 8px;border-radius:999px;
+  background:rgba(10,8,8,.74);border:1px solid rgba(255,140,60,.38);color:#ffc89a;font:700 11px/1 var(--display,system-ui);letter-spacing:.06em;text-transform:uppercase;pointer-events:none}
+#wreckBar[hidden]{display:none}
+#wreckBar svg{width:13px;height:13px;color:#ff8a3a}
+#wreckBar .wt{position:relative;width:90px;height:5px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden}
+#wreckBar .wt i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:linear-gradient(90deg,#ffb04a,#ff5a1f)}
+#wreckBar b{font-variant-numeric:tabular-nums;color:#fff;min-width:28px;text-align:right}
+#wreckBar.hot{border-color:rgba(255,90,40,.7);box-shadow:0 0 14px rgba(255,80,30,.35)}
+#wreckBar.hot svg{animation:wrFlick .5s infinite alternate}
+#wreckBar.fallen{background:rgba(70,6,10,.86);border-color:#ff3b4a;color:#fff;animation:wrPulse 1.4s ease-in-out infinite}
+#wreckBar.fallen .wt i{background:linear-gradient(90deg,#ff3b4a,#b3001b)}
+@keyframes wrFlick{from{opacity:.65;transform:scale(.92)}to{opacity:1;transform:scale(1.08)}}
+@keyframes wrPulse{50%{box-shadow:0 0 22px rgba(255,40,60,.6)}}
+body.killcam #wreckBar{opacity:0}
+/* the event pill moves down under the damage meter */
+body.hud2.wrecked #pulsePill{top:calc(var(--st,0px) + 76px)}
+#hvCard .go.burn{background:linear-gradient(180deg,#ff8a3a,#d9431a);color:#fff;border-color:#ff9a55}
+#hvCard .bar.burn i{background:linear-gradient(90deg,#ffb04a,#ff3b1f)}

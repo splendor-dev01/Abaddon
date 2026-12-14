@@ -20,6 +20,8 @@ import { highlight } from '../share/clips';
 import { camFlash, setSolo, soloResult } from '../ui/solo-ui';
 import { shopResult } from '../ui/stores-ui';
 import { blastEvent, havocResult, setHavoc } from '../ui/havoc-ui';
+import { setRuin } from '../ui/ruin-ui';
+import { PLACES, placeOf, type Place } from './havoc';
 import { playEvent, setPlay } from '../ui/play-ui';
 import { bankResult } from '../ui/phone-ui';
 import { MINI_HOOK } from '../ui/minimap';
@@ -349,6 +351,7 @@ export function updCityWar(dt: number) {
   setStrip(v, L.me);
   setSolo(v, L.me);
   setHavoc(v, L.me);
+  setRuin(v);
   setPlay(v, L.me);
   updLifeline(v, me, dt);
   updShieldUi(v, me);
@@ -723,6 +726,13 @@ function events(v: View) {
       if (player && Math.hypot(player.x - x, player.z - z) < 120 && (e as any).by !== me) feedLine('An explosion nearby.', 'v');
       continue;
     }
+    // W6: the city burns, falls, stands again (the devastation meter is under the score)
+    if (e.k === 'wreck') {
+      const a = (e as any).a || {};
+      cwBanner(a.fall ? 'The city has fallen' : a.stand ? 'The city stands' : 'The city is burning', e.m, a.stand ? 'h' : 'v');
+      feedLine(e.m, a.stand ? 'h' : 'v');
+      continue;
+    }
     if (e.k === 'site') {
       const x = (e as any).x,
         z = (e as any).z;
@@ -919,7 +929,8 @@ export function botGoal(f): null | { x: number; z: number; engage: number; stand
       }
       return { x: site.x + ((f.id % 5) - 2) * 2, z: site.z + ((f.id % 3) - 1) * 2, engage: 10 };
     }
-    return null;
+    // W6: nothing on: half the Destroyer bots go out and set the city on fire
+    return ruinGoal(f, v, 'burn');
   }
   // heroes: arrest the incapacitated, recover the loot, defend the site once alerted
   let down = null,
@@ -955,7 +966,37 @@ export function botGoal(f): null | { x: number; z: number; engage: number; stand
     if (L.state === 'dropped') return { x: L.x, z: L.z, engage: 6 };
     return { x: site.x, z: site.z, engage: 22 };
   }
-  return null;
+  // W6: nothing on: half the Hero bots go and rebuild what was wrecked
+  return ruinGoal(f, v, 'build');
+}
+/** W6: a bot's errand in the wrecked city: a Destroyer walks to a place still standing and sets it on fire; a Hero walks
+ *  to a damaged one (not burning) and rebuilds it. Each asks the authority like a player would. */
+function ruinGoal(f, v: View, k: 'burn' | 'build'): null | { x: number; z: number; engage: number; stand?: boolean } {
+  if (f.id % 2 !== (k === 'burn' ? 0 : 1)) return null;
+  const sites = ((v as any).havoc && (v as any).havoc.sites) || {};
+  const ok = (q: Place) => {
+    const sv = sites[q.id];
+    return k === 'burn' ? !sv || sv.st === 'hit' : !!sv && sv.st !== 'fire';
+  };
+  // keep the errand (and give up on it after two minutes)
+  let job = f.ruin && placeOf(f.ruin.id);
+  if (!job || !ok(job) || v.now - f.ruin.t > 120) {
+    f.ruin = null;
+    if ((f.ruinNext || 0) > v.now) return null;
+    f.ruinNext = v.now + 20 + Math.random() * 25;
+    const near = PLACES.filter((q) => ok(q) && Math.hypot(q.x - f.x, q.z - f.z) < 320).sort((a, b) => Math.hypot(a.x - f.x, a.z - f.z) - Math.hypot(b.x - f.x, b.z - f.z));
+    if (!near.length) return null;
+    job = near[0];
+    f.ruin = { id: job.id, t: v.now, sent: 0 };
+  }
+  const reach = job.tower ? 12 : 7;
+  const d = Math.hypot(job.x - f.x, job.z - f.z);
+  if (d < reach && v.now - f.ruin.sent > 6) {
+    f.ruin.sent = v.now;
+    CW.link.send({ t: 'havoc', k, id: job.id }, f.cw);
+  }
+  // offset a little so two bots on the same job do not stand inside each other
+  return { x: job.x + ((f.id % 3) - 1) * 1.5, z: job.z + ((f.id % 2) - 0.5) * 2, engage: 12, stand: d < reach };
 }
 /** Destroyer bots plan their own operations now and then (solo play): the city is never quiet for long. */
 function planDestroyers(v: View) {

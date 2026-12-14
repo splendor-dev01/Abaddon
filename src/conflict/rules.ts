@@ -16,6 +16,7 @@ import { atStoreArmory, ownsGun, shopCmd } from './stores.ts';
 import { playCmd, playEvent, tickPlay } from './comeback.ts';
 import { bankAct, bankView } from './econ.ts';
 import { havocCmd, havocView, launch, throwFrag, tickHavoc, type HavocState } from './havoc.ts';
+import { scarAt, scarView, tickScars } from './scars.ts';
 import { soloCmd, soloMove, tickSolo, tagsView, type TagState } from './solo.ts';
 import { tickYard, yardHit, YARD } from './yard.ts';
 import { COPS, chaseClock, chaseSpot, hurtUnit, ramUnit, tickCops } from './cops.ts';
@@ -350,7 +351,7 @@ export type Stats = { captures: number; arrested: number; escapes: number; won: 
   /** Solo (solo.ts): boxes tagged or scrubbed, landmarks found, camera bests set, shops bought, the rank paid for, and
    * the record (landmarks, camera bests, shops) */
   tags?: number; marks?: number; camPb?: number; bizBought?: number; rk?: number; solo?: import('./solo.ts').SoloRec;
-  tix?: number; homes?: number; hvD?: number; hvN?: number; wrecked?: number; rebuilt?: number; shop?: import('./stores.ts').ShopRec;
+  tix?: number; homes?: number; hvD?: number; hvN?: number; wrecked?: number; torched?: number; gutted?: number; rebuilt?: number; shop?: import('./stores.ts').ShopRec;
   meals?: number; kitsUsed?: number; refills?: number; lives?: number; shd?: string; frag?: number; streak?: number; lastDay?: number; days?: number; stars?: number; cb?: import('./comeback.ts').CbRec;
   /** N18: only in the saved account row (server/hub.ts progress), never kept in stats while playing */
   bank?: number; led?: import('./econ.ts').Tx[]; dly?: { day: number; base: Record<string, number>; done: string[] } };
@@ -546,6 +547,11 @@ export type City = {
   lastEnd: number;
   history: { inc: string; type: IncType; site: string; winner: Side; at: number; reason: string }[];
   totals: { heroWins: number; destroyerWins: number; arrests: number; escapes: number };
+  /** W6: how wrecked the city is (0..100, havoc.ts), and since when it has fallen to the Destroyers */
+  wreck?: number;
+  wreckT?: number;
+  wreckLvl?: number;
+  fallen?: number;
 };
 export type WorldState = {
   v: 1;
@@ -584,6 +590,8 @@ export type WorldState = {
   tags?: TagState;
   /** N7: storefront damage, launcher shells in flight, fire engines on the road (havoc.ts). */
   havoc?: HavocState;
+  /** W6: battle scars at fight sites (scars.ts). */
+  scars?: Record<string, import('./scars.ts').Scar>;
 };
 export type PulseKind = 'bag' | 'crate' | 'hotlap' | 'rush';
 /** rare: 0 common, 1 rare, 2 jackpot */
@@ -2355,6 +2363,8 @@ export class Authority {
     for (const id of ab.broke) this.ev('armor', `Your ${ARMORS[id].name.toLowerCase()} is worn through.`, { to: t.id });
     dmg = ab.through;
     if (t.graceTo && s.now < t.graceTo) return 0;
+    // W6: a real hit marks the street (a fire's slow burn does not)
+    if (dmg >= 5) scarAt(s, t.x, t.z, 'hit');
     t.hp = Math.max(0, t.hp - dmg);
     t.lastHurt = s.now;
     if (t.hp > 0) return dmg;
@@ -2367,6 +2377,7 @@ export class Authority {
       return dmg;
     }
     t.st = 'DOWNED';
+    scarAt(s, t.x, t.z, 'down');
     this.leaveCar(t);
     t.downAt = s.now;
     t.downBy = by;
@@ -2646,6 +2657,8 @@ export class Authority {
     k.shB = 0;
     k.shW = id;
     if (Number.isFinite(ry)) p.ry = ry;
+    // W6: the brass stays where the shooter stood
+    scarAt(s, p.x, p.z, 'shot');
     // shooting gives Destroyers away to the police
     if (p.side === 'v') p.wantedUntil = Math.max(p.wantedUntil, s.now + 30);
     // N7: a launcher round is a shell in flight, burst by the authority where it lands (havoc.ts)
@@ -2829,6 +2842,7 @@ export class Authority {
     tickYard(this as any, dt, PRISON.cells);
     tickSolo(this as any);
     tickHavoc(this as any, dt);
+    tickScars(s, dt);
     tickPlay(this as any);
     this.tickPulse();
     this.tickBurn();
@@ -3302,7 +3316,7 @@ export class Authority {
     if (s.taken) for (const k in s.taken) if (s.taken[k] > s.now && taken.length < 200) taken.push(k);
     return {
       now: s.now, seq: s.seq, city: s.city, incidents: s.incidents, officers: s.officers, prison: s.prison, siteCool: s.siteCool, players, events: forId ? s.events.filter((e) => !e.to || e.to === forId || !PRIVATE_EVENTS.has(e.k)) : s.events, items: s.items || {}, taken,
-      units: s.units || {}, blocks: s.blocks || {}, board: s.board || {}, convoy: s.convoy || null, strip: stripView(s.strip), tags: tagsView(s.tags), havoc: havocView(s), pulse: s.pulse && s.pulse.st !== 'done' ? s.pulse : null,
+      units: s.units || {}, blocks: s.blocks || {}, board: s.board || {}, convoy: s.convoy || null, strip: stripView(s.strip), tags: tagsView(s.tags), havoc: havocView(s), scars: scarView(s), pulse: s.pulse && s.pulse.st !== 'done' ? s.pulse : null,
       // players' own cars parked in the street (everyone sees them; only the owner can open them)
       parked: Object.values(s.cars || {})
         .filter((c) => c.owner && !c.driver && !c.impound && s.players[c.owner])

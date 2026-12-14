@@ -11,7 +11,7 @@ import { scene } from '../core/renderer';
 import { S, player } from '../core/state';
 import { isTouch } from '../core/util';
 import { DIST, groundAt } from '../world/district';
-import { BLAST, FIREHOUSES, FUSE, HAVOC, HSITES, type BlastKind } from '../conflict/havoc';
+import { BLAST, FIREHOUSES, FUSE, HAVOC, HSITES, PLACES, RUIN, TOWERS, placeOf, type BlastKind } from '../conflict/havoc';
 import { WEAPONS } from '../conflict/arms';
 import { DRIVE } from '../vehicles/drive';
 import { emit } from '../vehicles/fx';
@@ -610,6 +610,20 @@ function drawMap(ctx: CanvasRenderingContext2D, sc: number, big: boolean) {
       ctx.stroke();
     }
   }
+  // W6: high-rises: a square outline, filled while burning
+  for (const q of TOWERS) {
+    const sv = HV.sites[q.id];
+    if (!sv) continue;
+    const r1 = r0 * 1.6;
+    if (sv.st === 'fire') {
+      ctx.fillStyle = blink ? '#ff5a12' : '#ffcf3f';
+      ctx.fillRect(q.x - r1, q.z - r1, r1 * 2, r1 * 2);
+    } else {
+      ctx.strokeStyle = sv.st === 'ruin' ? '#c9ccd2' : '#e0a040';
+      ctx.lineWidth = 2.4 / sc;
+      ctx.strokeRect(q.x - r1, q.z - r1, r1 * 2, r1 * 2);
+    }
+  }
   ctx.fillStyle = '#ff2a2a';
   for (const e of HV.engines) ctx.fillRect(e.x - r0 * 0.6, e.z - r0 * 0.6, r0 * 1.2, r0 * 1.2);
 }
@@ -620,6 +634,7 @@ let shown = '',
   dismissed = '',
   lastHtml = '';
 let building: { id: string; t0: number } | null = null;
+let torching: { id: string; t0: number } | null = null;
 function ui() {
   if (card) return;
   card = document.createElement('div');
@@ -635,12 +650,18 @@ function ui() {
       dismissed = shown;
       card!.hidden = true;
     } else if (b.dataset.a === 'build') send({ t: 'havoc', k: 'build', id: b.dataset.id });
+    else if (b.dataset.a === 'burn') send({ t: 'havoc', k: 'burn', id: b.dataset.id });
   });
   MINI_EXTRA.push(drawMap);
 }
 function which() {
   if (!player || !SOLOV.me || DRIVE.phase !== 'foot' || SOLOV.me.st !== 'ACTIVE') return '';
-  for (const q of HSITES) if (HV.sites[q.id] && !OFF.has(q.id) && Math.hypot(player.x - q.x, player.z - q.z) < HAVOC.buildR - 1.5) return q.id;
+  // W6: a Destroyer gets the card at an intact place too (to set it on fire); high-rises from further off
+  const vil = SOLOV.me.side === 'v';
+  for (const q of PLACES) {
+    if (OFF.has(q.id) || (!HV.sites[q.id] && !vil)) continue;
+    if (Math.hypot(player.x - q.x, player.z - q.z) < (q.tower ? 16 : HAVOC.buildR - 1.5)) return q.id;
+  }
   return '';
 }
 function render() {
@@ -652,14 +673,26 @@ function render() {
     return;
   }
   card!.hidden = false;
-  const q = HSITES.find((o) => o.id === id)!;
-  const sv = HV.sites[id];
+  const q = placeOf(id)!;
+  const sv = HV.sites[id] || { st: 'ok' as const, hp: 100, t: 0 };
   const side = SOLOV.me.side;
+  const what = q.tower ? 'high-rise' : 'storefront';
+  const buildFor = q.tower ? RUIN.towerBuild : HAVOC.buildFor;
+  // W6: a Destroyer can set it on fire (intact or damaged): a few seconds on site, then the authority lights it
+  const torch = () => {
+    if (torching && torching.id === id) {
+      const f = Math.min(1, (performance.now() / 1000 - torching.t0) / RUIN.torchFor);
+      return `<div class="bar burn"><i style="width:${Math.round(f * 100)}%"></i></div><p class="fine">Pouring the fuel... stay close.</p>`;
+    }
+    return `<button class="go burn" data-a="burn" data-id="${id}">Set it on fire · ${RUIN.torchFor} s</button><p class="fine">Arson is a crime: the police come. Every place in ruins pushes the city towards the Destroyers; at ${RUIN.fallAt}% it falls.</p>`;
+  };
   const head = (t: string) => `<div class="sh"><b>${t}</b><small>${esc(q.name)} · ${esc(q.where)}</small><button data-a="x" aria-label="Close">×</button></div>`;
   let html = '';
-  if (sv.st === 'fire') {
+  if (sv.st === 'ok') {
+    html = head('INTACT') + `<p class="sl">${q.tower ? 'Offices and homes, dozens of floors of them.' : 'Open for business.'}</p>` + torch();
+  } else if (sv.st === 'fire') {
     const e = HV.engines.find((o) => o.site === id);
-    const left = Math.max(0, Math.ceil(HAVOC.burnFor - (vnow() - (sv.fireT || sv.t))));
+    const left = Math.max(0, Math.ceil((q.tower ? RUIN.towerBurn : HAVOC.burnFor) - (vnow() - (sv.fireT || sv.t))));
     html =
       head('ON FIRE') +
       `<p class="sl">${e ? (e.st === 'spray' ? 'The fire department is putting it out.' : 'A fire engine is on its way.') : 'Burning.'} Stand clear: the fire hurts.</p>` +
@@ -669,15 +702,15 @@ function render() {
     if (side === 'h') {
       let act = '';
       if (building && building.id === id) {
-        const f = Math.min(1, (performance.now() / 1000 - building.t0) / HAVOC.buildFor);
-        act = `<div class="bar"><i style="width:${Math.round(f * 100)}%"></i></div><p class="fine">Rebuilding... stay at the storefront.</p>`;
-      } else act = `<button class="go" data-a="build" data-id="${id}">Rebuild · ${HAVOC.buildFor} s · +$${HAVOC.buildPay}</button>`;
+        const f = Math.min(1, (performance.now() / 1000 - building.t0) / buildFor);
+        act = `<div class="bar"><i style="width:${Math.round(f * 100)}%"></i></div><p class="fine">Rebuilding... stay at the ${what}.</p>`;
+      } else act = `<button class="go" data-a="build" data-id="${id}">Rebuild · ${buildFor} s · +$${q.tower ? RUIN.towerPay : HAVOC.buildPay}</button>`;
       html = head(st) + `<p class="sl">${sv.st === 'ruin' ? 'Burned out and boarded up.' : 'Windows out, scorched.'} Heroes put the city back together: the city pays for each rebuild.</p>` + act + `<p class="fine">Paid for ${HAVOC.payDay} rebuilds a day.</p>`;
     } else
       html =
         head(st) +
         `<p class="sl">${sv.st === 'ruin' ? 'Gutted.' : 'Damaged.'} Heroes will try to rebuild it.</p>` +
-        `<p class="fine">A storefront your round sets on fire pays $${HAVOC.wreckPay} when it is gutted (${HAVOC.payDay} a day).</p>`;
+        (sv.st === 'hit' ? torch() : `<p class="fine">A place you set on fire pays $${HAVOC.wreckPay} when it is gutted (${HAVOC.payDay} a day).</p>`);
   }
   if (html !== lastHtml) {
     card!.innerHTML = html;
@@ -690,6 +723,7 @@ function render() {
 export function havocResult(c: any, r: any) {
   if (!r.ok) return r.why || '';
   if (c.k === 'build') building = { id: c.id, t0: performance.now() / 1000 };
+  if (c.k === 'burn') torching = { id: c.id, t0: performance.now() / 1000 };
   return '';
 }
 
@@ -711,7 +745,8 @@ export function updHavoc(dt: number) {
   buildAnchors();
   updProps(dt);
   spray(dt);
-  if (building && (performance.now() / 1000 - building.t0 > HAVOC.buildFor + 2 || HV.sites[building.id] === undefined)) building = null;
+  if (building && (performance.now() / 1000 - building.t0 > RUIN.towerBuild + 2 || HV.sites[building.id] === undefined)) building = null;
+  if (torching && (performance.now() / 1000 - torching.t0 > RUIN.torchFor + 2 || (HV.sites[torching.id] && HV.sites[torching.id].st === 'fire'))) torching = null;
   if ((tm -= dt) > 0) return;
   tm = 0.2;
   render();
@@ -726,18 +761,26 @@ export function havocRows(
 ) {
   const me = SOLOV.me;
   if (!me) return;
-  const bad = HSITES.filter((q) => HV.sites[q.id] && !OFF.has(q.id));
+  const bad = PLACES.filter((q) => HV.sites[q.id] && !OFF.has(q.id));
   const fires = bad.filter((q) => HV.sites[q.id].st === 'fire');
   const near = <Q extends { x: number; z: number }>(l: Q[]) => l.reduce<Q | null>((a, q) => (!a || dist(q.x, q.z) < dist(a.x, a.z) ? q : a), null);
   if (me.side === 'h') {
     const todo = near(bad.filter((q) => HV.sites[q.id].st !== 'fire'));
     row(
-      `Rebuild the city: ${bad.length} storefront${bad.length === 1 ? '' : 's'} damaged`,
-      todo ? `Nearest: ${todo.name}, ${todo.where} · ${fmtD(dist(todo.x, todo.z))} · +$${HAVOC.buildPay}` : fires.length ? `${fires.length} on fire: the fire department is on it` : 'Every storefront is in one piece',
+      `Rebuild the city: ${bad.length} place${bad.length === 1 ? '' : 's'} damaged`,
+      todo ? `Nearest: ${todo.name}, ${todo.where} · ${fmtD(dist(todo.x, todo.z))} · +$${todo.tower ? RUIN.towerPay : HAVOC.buildPay}` : fires.length ? `${fires.length} on fire: the fire department is on it` : 'Every storefront and high-rise is in one piece',
       todo ? () => pin(todo.x, todo.z, todo.name, 'build') : null,
       todo ? 'act-go' : 'act-done',
     );
   } else {
+    // W6: the torch: any intact place, high-rises included
+    const tt = near(PLACES.filter((q) => (!HV.sites[q.id] || HV.sites[q.id].st === 'hit') && !OFF.has(q.id)));
+    row(
+      'Burn the city down',
+      tt ? `Nearest: ${tt.name}${tt.tower ? ' (high-rise)' : ''}, ${tt.where} · ${fmtD(dist(tt.x, tt.z))} · set it on fire on site` : 'Nothing left standing',
+      tt ? () => pin(tt.x, tt.z, tt.name, 'wreck') : null,
+      tt ? 'act-go' : 'act-done',
+    );
     const owns = !!(me.stats && me.stats.shop && Array.isArray(me.stats.shop.guns) && me.stats.shop.guns.includes('gl'));
     const t = near(HSITES.filter((q) => !HV.sites[q.id] && !OFF.has(q.id)));
     row(
