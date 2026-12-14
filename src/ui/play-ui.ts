@@ -53,7 +53,8 @@ const nextRung = (sn: ReturnType<typeof seen>) => LADDER.find((g) => !(sn?.u || 
 /** The hub's numbers before and after the city loads (display only). */
 export function homeStats() {
   const sn = seen();
-  return { stars: sn ? sn.stars : 0, cash: SOLOV.me ? Number(SOLOV.me.cash) || 0 : null, garage: SOLOV.me && SOLOV.me.garage ? SOLOV.me.garage.length : null };
+  const tday = sn && sn.d === today() ? featuredFor(today()).reduce((a, id) => a + (sn.s[sideId(id, sideOf())] || 0), 0) : 0;
+  return { stars: sn ? sn.stars : 0, today: tday, cash: SOLOV.me ? Number(SOLOV.me.cash) || 0 : null, garage: SOLOV.me && SOLOV.me.garage ? SOLOV.me.garage.length : null };
 }
 /** The hub's Missions drawer: every play this side can do, today's stars, the featured ones marked. */
 export function renderMissions(box: HTMLElement, go: () => void) {

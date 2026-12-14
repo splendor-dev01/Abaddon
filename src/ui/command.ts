@@ -9,6 +9,7 @@ import { openWardrobe, saveProfile } from './menu';
 import { WARV, ago, fetchWar, fmtN, heroShare } from '../conflict/warfront';
 import { cwServerUrl, signedIn } from '../net/account';
 import { CW } from '../conflict/citywar';
+import { LADDER } from '../conflict/comeback';
 import { homeStats, renderHome, renderMissions, wireHome } from './play-ui';
 import { PLAY, setPlayMode } from '../conflict/citywar';
 import { AFTER_ENTER } from './menu';
@@ -88,41 +89,68 @@ export function renderCommand() {
   const go = document.querySelector('#cQuickGo span');
   if (go) go.textContent = (PLAY.eff() === 'live' ? 'Live · ' : 'Solo · ') + go.textContent;
 }
-/** The hub around Play: the two ways to play, money and stars, and the tiles' one-line status. */
+/** The hub (DLS-style tiles): the two ways to play as the two big cards, money and stars, today's plays, and the
+ *  one-line status of everything else. Every number shown comes from the game's own state. */
+const starRow = (n: number) => '<i class="on">★</i>'.repeat(n) + '<i>★</i>'.repeat(5 - n);
+function untilReset() {
+  const s = 86400 - (Math.floor(Date.now() / 1000) % 86400);
+  const h = Math.floor(s / 3600),
+    m = Math.floor((s % 3600) / 60);
+  return h ? `${h}h ${m}m` : `${m}m`;
+}
 function renderHub() {
   const st = homeStats();
+  const rank = Math.min(5, Math.round((LADDER.filter((g) => g.at <= st.stars).length / LADDER.length) * 5));
   $('hStarN').textContent = String(st.stars);
   $('hCash').hidden = st.cash === null;
   if (st.cash !== null) $('hCashN').textContent = Math.round(st.cash).toLocaleString('en-US');
+  $('hRank').innerHTML = starRow(rank);
+  $('sStars').innerHTML = starRow(rank);
+  $('sName').textContent = S.name || 'Rookie';
+  $('sCash').textContent = st.cash === null ? '–' : '$' + Math.round(st.cash).toLocaleString('en-US');
+  $('sCars').textContent = st.garage === null ? '–' : String(st.garage);
+  $('sToday').textContent = String(st.today);
+  $('hReset').textContent = untilReset();
+  $('hReset2').textContent = 'New plays in ' + untilReset();
   const live = PLAY.canLive();
+  const eff = PLAY.eff();
   for (const b of Array.from(document.querySelectorAll<HTMLElement>('.hmode'))) {
-    const on = b.dataset.m === PLAY.eff();
+    const on = b.dataset.m === eff;
     b.classList.toggle('on', on);
-    b.setAttribute('aria-checked', String(on));
+    b.setAttribute('aria-pressed', String(on));
   }
   ($('mLive') as HTMLButtonElement).disabled = !live;
   const v = CW.link && CW.link.kind === 'server' ? CW.link.v : null;
   const ps = v ? Object.values<any>(v.players || {}).filter((p) => p.online) : [];
+  const resume = (m: string) => (S.entered && eff === m ? 'Resume · ' : '');
   $('mLiveM').textContent = !live
-    ? 'Not available in this build.'
+    ? 'Not available in this build'
     : CW.link && CW.link.kind === 'local' && PLAY.mode === 'live'
-      ? 'Server unreachable · playing solo for now.'
-      : v
-      ? `${ps.filter((p) => p.side === 'h').length} Heroes · ${ps.filter((p) => p.side !== 'h').length} Destroyers online`
-      : 'One city, players worldwide.';
-  $('mSoloM').textContent = 'Your life, your money. Saved on this device.';
-  const n = renderMissions($('hMis'), () => toCity());
-  $('tMis').textContent = n + ' plays';
-  $('tGar').textContent = st.garage !== null ? st.garage + (st.garage === 1 ? ' car' : ' cars') : 'Cars & showroom';
-  $('tArm').textContent = 'Guns & loadout';
-  $('tChr').textContent = 'Look & callsign';
+      ? 'Server unreachable · playing solo for now'
+      : resume('live') +
+        (v ? `${ps.filter((p) => p.side === 'h').length} Heroes · ${ps.filter((p) => p.side !== 'h').length} Destroyers online` : 'Your side against the whole world');
+  $('mSoloM').textContent = resume('solo') + 'Your life, your money · saved on this device';
   const w = WARV.war;
-  $('tWar').textContent = w ? `${fmtN(w.h)} – ${fmtN(w.v)}` : 'Heroes vs Destroyers';
+  $('lH').textContent = w ? fmtN(w.h) : '–';
+  $('lV').textContent = w ? fmtN(w.v) : '–';
+  $('lBar').style.width = Math.round(heroShare(w) * 100) + '%';
+  const c = v ? v.city.control : null;
+  $('lMid').textContent = c === null ? (w ? 'Global score' : 'Score loads when online') : 'Midtown ' + (c >= 30 ? 'held by Heroes' : c <= -30 ? 'held by Destroyers' : 'contested');
+  const n = renderMissions($('hMis'), () => toCity());
+  $('tMis').textContent = st.today + ' / 9 ★';
+  $('tMisAll').textContent = n + ' plays';
+  $('tGarN').textContent = st.garage === null ? '–' : String(st.garage);
+  $('tGar').textContent = st.garage === null ? 'Cars & showroom' : st.garage === 1 ? 'car in your garage' : 'cars in your garage';
+  $('tChrN').textContent = S.name || 'Rookie';
+  ($('hPor') as HTMLImageElement).src = 'assets/abaddon/splash/' + (S.side === 'v' ? 'shadow' : 'vanguard') + '.webp';
+  const live1 = CITIES.filter((C) => C[3] === 'battle').length;
+  $('tCityN').textContent = String(live1);
+  $('tWar').textContent = `${CITIES.length - live1} more coming`;
   $('tHis').textContent = WARV.history.length ? WARV.history.length + ' events' : 'The world so far';
   $('hProfile').innerHTML = [
     ['Callsign', S.name || 'Not set'],
     ['Side', S.side === 'h' ? 'Save the World' : 'Destroy the World'],
-    ['Playing', PLAY.eff() === 'live' ? 'Live' : 'Solo'],
+    ['Playing', eff === 'live' ? 'Live' : 'Solo'],
     ['Cash', st.cash === null ? '–' : '$' + Math.round(st.cash).toLocaleString('en-US')],
     ['Stars', String(st.stars)],
   ]
@@ -137,10 +165,12 @@ function toCity(after?: () => void) {
   }
   $('cPlay').click();
 }
+// The two big cards are the two ways in: tap one to play that way (DLS: Career / Dream League Live)
 for (const b of Array.from(document.querySelectorAll<HTMLElement>('.hmode')))
   b.addEventListener('click', () => {
     setPlayMode(b.dataset.m as 'solo' | 'live');
     renderCommand();
+    $('cPlay').click();
   });
 document.querySelector('[data-go="garage"]')?.addEventListener('click', () => toCity(() => openShowroom('garage')));
 document.querySelector('[data-go="armory"]')?.addEventListener('click', () => toCity(() => openLoadout()));
