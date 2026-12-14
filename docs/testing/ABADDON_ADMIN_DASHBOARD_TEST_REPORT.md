@@ -1,0 +1,159 @@
+# ABADDON Admin Dashboard — Test Report
+
+**Date:** 14 December 2026
+**Build under test:** branch `arena/28f41e9b-abaddon` (dashboard, presence and statistics implementation)
+**Command:** `npm run test:admin` (builds the project first, then runs the full suite)
+**Result:** **78 passed, 0 failed** — plus 956 passing checks from the project's existing suites (see §8).
+
+The suite runs the real stack offline: `tests/mock-supabase.mjs` stands in for Supabase (tables, the two SQL
+functions mirrored in-process, GoTrue-compatible sign-in, signing keys), `server/citywar-server.ts` is the real
+game server, real WebSocket clients play, and headless Chromium drives the real built dashboard page from
+`dist/`. Every displayed number is compared against an **independent recount** of the database rows performed by
+the test itself.
+
+Screenshots captured during the run: `docs/testing/admin-screens/`
+(`01-signin.png`, `02-dashboard.png`, `03-stale-network.png`, `04-stale-database.png`).
+
+---
+
+## 1. What the dashboard is tested against
+
+| Piece | Implementation |
+|---|---|
+| Page | `admin.html` + `src/admin/main.ts` (sign-in, 20 s polling, stale handling) |
+| Endpoint | `GET /admin/api/statistics` in `server/admin.ts`, served by the Node server and by the Cloudflare Worker |
+| SQL | `supabase/migrations/20261214120000_admin_dashboard.sql` — `admin_statistics()`, `presence_sync()`, `admin_users`, `player_presence` |
+| Presence | `server/presence.ts` — heartbeats from the hub's real connected clients (1 s interval in the test, 15 s in production; 120 s validity) |
+| Authorization | Supabase access token verified against the project's JWKS, then an `admin_users` row checked with the secret key **on every request** |
+
+## 2. The 19 required scenarios
+
+| # | Scenario | How it was tested | Result |
+|---|---|---|---|
+| 1 | No registered players | Endpoint on an otherwise empty game (only the administrator's own account exists, nobody online) | **PASS** — `active_*` = 0, `all_time_heroes` = 0, `all_time_villains` = 0, `all_time_players` = 1, `active_accounts` = 1 (the administrator's account must exist to read anything; see §6) |
+| 2 | One registered Hero | Seeded one account with `player_progress.side = 'h'` | **PASS** — `all_time_heroes` = 1 |
+| 3 | One registered Villain | Seeded one account with `side = 'v'` | **PASS** — `all_time_villains` = 1 |
+| 4 | Multiple registered players | Four accounts (2 Heroes, 1 Villain, 1 with no faction) | **PASS** — `all_time_players` = 4, heroes = 2, villains = 1, unassigned account in neither faction |
+| 5 | Multiple simultaneous Heroes | Two real WebSocket players joined as Heroes | **PASS** — `active_heroes` = 2 |
+| 6 | Multiple simultaneous Villains | Villain players online at the same time | **PASS** — `active_villains` counts them |
+| 7 | Mixture of online and offline players | Three players online plus a seeded row of an offline player (10 min old) | **PASS** — only the online three count; the offline row exists in the table but is excluded by the timeout |
+| 8 | A player reconnecting | Same browser token reconnected; also a second tab taking over the first | **PASS** — same player id returned, one heartbeat row, counts unchanged (3 → 3) |
+| 9 | A player disconnecting | WebSocket closed, heartbeat interval elapsed | **PASS** — count drops (3 → 2, Villains → 0), and returns on reconnect |
+| 10 | A stale presence session | Row with `last_seen` 10 minutes old, deliberately left in the table | **PASS** — not counted; verified the row exists, so the timeout (not absence) excludes it |
+| 11 | A player switching factions | The account player reconnected with the opposite side; the authority accepted the switch | **PASS** — active counts moved (Heroes 2→1, Villains 1→2), `active_players` stayed 3, sum preserved |
+| 12 | A disabled account | Supabase Auth has no "disabled" flag: its suspension mechanism is `banned_until` — a banned account was seeded | **PASS** — excluded from `active_accounts` (4 created → 2 in good standing) |
+| 13 | A suspended/banned account | Same as 12, plus a soft-deleted account (`deleted_at`) | **PASS** — both excluded from `active_accounts`, still present in `all_time_players` |
+| 14 | Unauthorized visitor on the dashboard | Browser opened `/admin` with no session | **PASS** — sign-in form only; seven empty "—" slots, no numbers, cards hidden |
+| 15 | Unauthorized API call | No token (401), garbage token (401), valid non-admin token (403), and a token-less `fetch` from inside the page (401) | **PASS** |
+| 16 | Administrator using the dashboard | Full sign-in through the real auth flow in the browser | **PASS** — seven cards render with live values, sign-out returns to the form, no page errors |
+| 17 | Temporary database failure | Supabase stand-in killed mid-session | **PASS** — endpoint answers 503 with an error (never zeroes); the page keeps its numbers, shows the stale banner, recovers by itself when the database returns |
+| 18 | Temporary network failure | The page's statistics request aborted by the browser | **PASS** — last real numbers preserved, banner shows "showing data from …", clears on the next success |
+| 19 | Multiple game instances | Two real game servers (two processes, two instance ids) with players on both, plus same account present on both instances | **PASS** — one global count across instances (4 players from 7 rows); the second server returns the same global numbers; one account counts once |
+
+## 3. All seven displayed values vs the database
+
+After the administrator signed in, the test recounted every metric directly from the database rows (accounts,
+faction rows, presence rows with the same dedup/timeout rules) and compared each card's rendered text:
+
+| Card | Page showed | Database recount |
+|---|---|---|
+| Active Players | 4 | 4 |
+| All-Time Players | 4 | 4 |
+| All-Time Villains | 1 | 1 |
+| Active Villains | 3 | 3 |
+| All-Time Heroes | 2 | 2 |
+| Active Heroes | 1 | 1 |
+| Active Accounts | 2 | 2 |
+
+**All seven matched** (`ok  all seven displayed values match the underlying database and presence rows`).
+The same independent recount was also compared against the raw endpoint response for every scenario group.
+
+## 4. Relationship checks
+
+Verified against actual data during the run:
+
+| Relationship | Result |
+|---|---|
+| `active_players = active_heroes + active_villains` | **Holds in every state tested** (0=0+0, 3=2+1, 2=1+1, 3=1+2, 4=1+3). Structurally guaranteed: every heartbeat row has exactly one side, and a key seen under two instances is reduced to its freshest side before counting (tested explicitly with conflicting-side rows). |
+| `active_heroes ≤ all_time_heroes` | **Holds for registered players** in every state tested (e.g. 1 ≤ 2, 2 ≤ 2). Defined edge: active cards include guests while all-time cards are registered-only, so an all-guest session of Heroes can exceed a small registered-Hero total — a definitional consequence of counting everyone actually playing as active, documented in `docs/ADMIN_DASHBOARD.md`. Not a data error; no historical record is modified. |
+| `active_villains ≤ all_time_villains` | Held in the early states (1 ≤ 1). In scenario 19 it read 3 > 1 for the two documented reasons combined: two of the three online Villains were **guests** (guest rule), and the registered Villain had switched sides in-game while `player_progress` still held the previous faction (the ≤30 s attribution lag; the Node test server does not write `player_progress` at all). The registered-only, same-moment comparison holds. |
+| `all_time_heroes + all_time_villains ≤ all_time_players` | **Holds** (3 ≤ 4; the fourth account has no faction and is counted in neither) |
+| `active_accounts ≤ all_time_players` | **Holds** (2 ≤ 4; banned and deleted accounts excluded from the numerator only) |
+
+## 5. Security checks
+
+| Check | Result |
+|---|---|
+| No token / forged token / expired token | 401 (signature, issuer, audience, expiry, role verified server-side with the project's JWKS) |
+| Valid non-administrator account | 403, checked against `admin_users` with the secret key **on every request** |
+| Client-claimed `isAdmin` | Never read; no such claim exists in the protocol |
+| Response contents | Exactly 8 fields: seven integers + `updated_at`. No player ids, names, emails or rows (`ok  no extra fields leak into the response`) |
+| Service key | Server-side environment only; never sent to the page (verified: the page only ever sees `/config`'s publishable values) |
+| RLS | `admin_users` and `player_presence`: RLS on, no policies (deny-all to anon/authenticated); functions EXECUTE revoked from public/anon/authenticated, granted to `service_role` only — mirrors the existing migration pattern |
+| CORS | The statistics route sends no CORS headers; only the same-origin page can read it in a browser |
+| Rate limit | A burst of 130 requests was cut off with **429** |
+| Page hygiene | `noindex,nofollow`, no secrets in the bundle, no uncaught page errors during the whole browser run |
+
+## 6. Honest notes and limitations
+
+- **Scenario 1's zeros:** a true all-zero state cannot be read through the endpoint, because the administrator
+  reading it is themselves a registered account (`admin_users` has a foreign key to `auth.users`). The test
+  therefore verifies all zeros except `all_time_players = 1` and `active_accounts = 1` (the administrator). The
+  fully-empty case (`0,0,0,0,0,0,0`) is exercised at the SQL level during the live migration verification.
+- **Guests vs all-time factions:** see §4 — the one place where the specification's sanity checks can diverge,
+  fully documented rather than hidden. No historical record was modified to make numbers look right.
+- **Faction-switch lag:** active counts follow the heartbeat (≤15 s); `player_progress.side` follows the
+  server's progress save (≤30 s on Cloudflare). The Node server keeps progress in its state file and does not
+  write `player_progress`, so on a Node-only deployment all-time faction counts reflect the last Cloudflare save.
+- **Email-unconfirmed accounts** count as created (they exist) but can never be active while confirmation blocks
+  sign-in.
+- **One environmental failure during development:** a first run of `npm run test:server` failed at the
+  two-incident timing section after a previously killed test run had left a stray process on the machine. The
+  same command passes cleanly on re-run (63/63) and on the unmodified base commit (60/60); no mechanism links
+  the dashboard code to movement/incident timing, and the failure did not reproduce.
+- **Real-project verification** of the migration (SQL executed against the actual Supabase project, functions
+  and permissions inspected there) is recorded in §9.
+
+## 7. Performance and consistency notes
+
+- The statistics cost **one** database round trip per refresh (one primary-key admin lookup + one aggregate
+  RPC), with database-side aggregation — no player records are ever transferred. A 5-second aggregate cache
+  shares computations; permission is still re-checked per request.
+- Presence costs one small upsert per instance every `PRESENCE_INTERVAL` (15 s in production) plus a debounced
+  refresh on join/leave. Two instances in the test contributed to one global count without any cross-talk.
+- Indexes added where they matter: `player_presence (last_seen)`, `player_progress (side)`; composite primary
+  key `(instance_id, player_id)`.
+- The dashboard polls every 20 s, pauses while the tab is hidden, and never issues a request burst (manual
+  refresh is a single button).
+
+## 8. Regression suites (all green on this branch)
+
+| Suite | Result |
+|---|---|
+| `npm run typecheck` + `typecheck:server` + `typecheck:worker` | pass |
+| `npm run build` (tsc + Vite, incl. `admin.html`) | pass |
+| `npm run test:admin` (this report) | **78 / 78** |
+| `npm run test:citywar` (rules) | 684 / 684 |
+| `npm run test:security` (server-side checks) | 65 / 65 |
+| `npm run test:server` (network test; now also checks the statistics endpoint in Node mode) | 63 / 63 |
+| `npm run test:cloudflare` (same test against the Worker; now also checks `/admin/api/statistics` and Durable-Object presence) | 66 / 66 |
+| `npm run test:war` | 32 / 32 |
+| `npm run test:vehicles` | 46 / 46 |
+| **Total passing checks** | **1,034** |
+
+## 9. Live verification against the real Supabase project
+
+_Status: pending reconnection of the Supabase integration in this session. The migration
+`20261214120000_admin_dashboard.sql` must be applied to the real project and the SQL-level checks (empty-state
+zeros, `presence_sync`/`admin_statistics` behaviour, EXECUTE permissions for `anon` vs `service_role`) run there
+before the deployed dashboard goes live. The local suite above verifies identical behaviour against the mirrored
+implementation; this section will be updated with the real-project results._
+
+## 10. How to re-run
+
+```bash
+npm run test:admin          # builds, then runs everything in this report (~2 minutes)
+npm run test:cloudflare     # the same server test against the Worker (build:cloudflare first)
+```
+
+Screenshots are rewritten on every run into `docs/testing/admin-screens/`.

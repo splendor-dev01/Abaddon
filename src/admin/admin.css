@@ -1,0 +1,213 @@
+/* ABADDON Admin — a restrained, professional administration interface.
+   Deliberately nothing like the game: no game colours, no glow, no gradients beyond the faintest neutrals. */
+:root {
+  --bg: #f5f6f8;
+  --card: #ffffff;
+  --border: #e2e5ea;
+  --border-strong: #cfd4db;
+  --ink: #1c1f26;
+  --muted: #5f6672;
+  --faint: #8b929d;
+  --accent: #2b3a55;
+  --warn-bg: #fdf7ed;
+  --warn-border: #ecd9b8;
+  --warn-ink: #7a5a24;
+}
+* { box-sizing: border-box; }
+/* author display rules (grid/flex below) must not beat the hidden attribute */
+[hidden] { display: none !important; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---------------------------------------------------------------- header */
+.top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  flex-wrap: wrap;
+  max-width: 1180px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 30px 32px 20px;
+}
+.brand h1 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.brand .sub {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.top-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.updated {
+  font-size: 12px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------- controls */
+.btn {
+  font: inherit;
+  font-size: 12.5px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--card);
+  color: var(--ink);
+  cursor: pointer;
+}
+.btn:hover { background: #f0f1f4; }
+.btn:active { background: #e8eaee; }
+.btn:focus-visible { outline: 2px solid #9db1d4; outline-offset: 1px; }
+.btn-quiet { color: var(--muted); }
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  width: 100%;
+  padding: 9px 12px;
+  font-size: 13.5px;
+}
+.btn-primary:hover { background: #35486a; }
+.btn-primary:active { background: #24324a; }
+.btn[disabled] { opacity: 0.55; cursor: default; }
+
+/* ---------------------------------------------------------------- stale banner */
+.stale {
+  max-width: 1180px;
+  width: calc(100% - 64px);
+  margin: 0 auto 16px;
+  padding: 8px 14px;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  border-radius: 8px;
+  color: var(--warn-ink);
+  font-size: 12.5px;
+}
+
+/* ---------------------------------------------------------------- the seven cards */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  max-width: 1180px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 0 32px 44px;
+}
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px 18px 15px;
+  min-height: 118px;
+}
+.card h2 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.card .value {
+  margin: 12px 0 6px;
+  font-size: 38px;
+  line-height: 1.1;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.card .note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--faint);
+}
+
+/* ---------------------------------------------------------------- sign in */
+.signin {
+  flex: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 24px 16px 48px;
+}
+.signin-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 26px 28px 24px;
+  width: 100%;
+  max-width: 380px;
+}
+.signin-card h2 {
+  margin: 0 0 4px;
+  font-size: 15px;
+  font-weight: 650;
+}
+.signin-note {
+  margin: 0 0 18px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.signin form { display: flex; flex-direction: column; }
+.signin label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 10px 0 5px;
+}
+.signin input {
+  font: inherit;
+  font-size: 13.5px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--ink);
+}
+.signin input:focus { outline: 2px solid #9db1d4; outline-offset: 0; border-color: #9db1d4; }
+.signin .btn-primary { margin-top: 16px; }
+.signin-msg {
+  min-height: 18px;
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.signin-msg.bad { color: #a13b3b; }
+
+footer {
+  margin-top: auto;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--faint);
+  padding: 14px 16px 18px;
+}
+
+/* ---------------------------------------------------------------- responsive: 4 -> 2 -> 1 */
+@media (max-width: 1100px) {
+  .cards { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 560px) {
+  .top { padding: 22px 18px 16px; align-items: flex-start; }
+  .cards { grid-template-columns: 1fr; padding: 0 18px 36px; }
+  .stale { width: calc(100% - 36px); }
+  .card .value { font-size: 34px; }
+}

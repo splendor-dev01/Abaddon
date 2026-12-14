@@ -91,6 +91,8 @@ player accounts and saved progress.
   - `/ws`: the online game (WebSocket).
   - `/status`: players online, city state and `saving` (`supabase`, or why saving is off).
   - `/config`: the Supabase URL and **publishable** key, which the game needs for sign-in. Both are public by design.
+  - `/admin` and `/admin/api/statistics`: the private admin dashboard and its seven player statistics (a
+    signed-in administrator account with a row in `admin_users`; see `docs/ADMIN_DASHBOARD.md`).
   - `/health` and `/supabase-check`: kept from the first `abaddon-api` Worker, same responses.
   - Deployed without the game files, any other path answers like the first Worker did (a welcome JSON on `/`).
 - The server is one Durable Object running the same code as the Node server (`server/hub.ts` on top of
