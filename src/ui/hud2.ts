@@ -23,6 +23,7 @@ let shownCash = 0,
   fromCash = 0,
   toCash = 0,
   cashT = 1,
+  cashDur = 0.7,
   lagHp = 1,
   lagHold = 0,
   objKey = '',
@@ -194,6 +195,11 @@ export function updHud2(dt: number) {
       fromCash = shownCash;
       toCash = HX.cash;
       cashT = reduce ? 1 : 0;
+      // R3: a counting machine. Every dollar ticks past ($500, $501 … $600): about 80 a second for small sums, a
+      // little longer (never over 2.4 s) for big ones, so a $25,000 payout still reads as counted, not jumped.
+      const n = Math.abs(toCash - fromCash);
+      cashDur = n <= 100 ? Math.max(0.35, n * 0.012) : Math.min(2.4, 1.2 + 0.5 * Math.log10(n / 100));
+      c.classList.toggle('counting', !reduce);
       const dl = $('hxDelta');
       dl.textContent = (d > 0 ? '+' : '−') + fmt(Math.abs(d));
       dl.className = d > 0 ? 'up' : 'down';
@@ -204,10 +210,12 @@ export function updHud2(dt: number) {
       c.classList.add('bump');
     }
     if (cashT < 1) {
-      cashT = Math.min(1, cashT + dt / 0.7);
-      const e = 1 - Math.pow(1 - cashT, 3);
-      shownCash = fromCash + (toCash - fromCash) * e;
+      cashT = Math.min(1, cashT + dt / cashDur);
+      // linear, whole dollars: the digits roll at an even pace like bills through a counter, then land exactly
+      const span = toCash - fromCash;
+      shownCash = cashT >= 1 ? toCash : fromCash + Math.sign(span) * Math.floor(Math.abs(span) * cashT);
       $('hxCashN').textContent = fmt(shownCash);
+      if (cashT >= 1) c.classList.remove('counting');
     }
   }
   // health, with a trail that catches up a moment after a hit

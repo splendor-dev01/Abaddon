@@ -38,6 +38,10 @@ body.hud2 #hint{font-size:12px;padding:5px 12px;border-radius:999px;background:r
   background:linear-gradient(180deg,var(--gold-1) 0%,var(--gold-2) 48%,var(--gold-3) 100%);-webkit-background-clip:text;background-clip:text;color:transparent;
   filter:drop-shadow(0 1px 0 rgba(0,0,0,.55))}
 .hx-cash.bump{animation:hxBump .46s var(--hx-ease)}
+/* R3: while the balance counts, the digits flutter like a note counter and the pill glows gold */
+.hx-cash.counting{border-color:rgba(255,214,102,.85);box-shadow:0 6px 20px rgba(0,0,0,.35),0 0 18px rgba(255,190,60,.45),inset 0 1px 0 rgba(255,236,170,.24)}
+.hx-cash.counting b{animation:hxRoll .07s steps(2) infinite}
+@keyframes hxRoll{0%{transform:translateY(-1.5px)}100%{transform:translateY(.5px)}}
 .hx-cash #hxDelta{position:absolute;left:calc(100% + 8px);top:50%;font:800 15px/1 var(--display);font-style:normal;opacity:0;white-space:nowrap;text-shadow:0 1px 4px #000}
 #hxDelta.up{color:#8dffad} #hxDelta.down{color:#ff8a8a}
 #hxDelta.go{animation:hxRise 1.5s var(--hx-ease) forwards}
@@ -130,7 +134,7 @@ body.hud2 .ctl{animation-name:hxDropC}
 @keyframes hxRise{0%{opacity:0;transform:translateY(-30%)}15%{opacity:1;transform:translateY(-50%)}70%{opacity:1}100%{opacity:0;transform:translateY(-160%)}}
 @keyframes hxLow{50%{opacity:.55}}
 @media (prefers-reduced-motion:reduce){
-  .hx-tl,.hx-feed li,.hx-cash.bump,#hxDelta.go,.hx-hp.low,.hx-want,body.hud2 .ctl,body.hud2 .mm,body.hud2 .cw-op{animation:none!important}
+  .hx-tl,.hx-feed li,.hx-cash.bump,.hx-cash.counting b,#hxDelta.go,.hx-hp.low,.hx-want,body.hud2 .ctl,body.hud2 .mm,body.hud2 .cw-op{animation:none!important}
   #hxDelta.go{opacity:1}
   .hx-obj,body.hud2 .mm .btns.hx-sheet{transition:none!important}
 }
