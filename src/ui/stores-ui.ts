@@ -5,7 +5,7 @@ import * as T from 'three';
 import { scene } from '../core/renderer';
 import { S, player } from '../core/state';
 import { DIST, groundAt } from '../world/district';
-import { HOMES, LOOKS, SNACKS, STORE, STORES, TIX_TABLE, W_PRICED, type StoreKind } from '../conflict/stores';
+import { HOMES, LOOKS, SNACKS, STORE, STORES, TIX_TABLE, W_PRICED, homePrice, type StoreKind } from '../conflict/stores';
 import { WEAPONS, ARMORS } from '../conflict/arms';
 import { DRIVE } from '../vehicles/drive';
 import { MINI_EXTRA } from './minimap';
@@ -269,6 +269,8 @@ function render() {
         `<div class="rows">` +
         LOOKS.map((l) => {
           const own = rec.looks.includes(l.id);
+          // N16: star rewards are shown, never sold
+          if (l.star) return `<div class="it"><span><i class="sw" style="background:${l.su}"></i><i class="sw" style="background:${l.ac}"></i><i class="sw" style="background:${l.gl}"></i>${esc(l.name)}<small>${own ? 'In your wardrobe' : `Star reward: unlocks at ${l.star} \u2605`}</small></span><em>${own ? 'Owned' : 'Not for sale'}</em></div>`;
           return `<div class="it"><span><i class="sw" style="background:${l.su}"></i><i class="sw" style="background:${l.ac}"></i><i class="sw" style="background:${l.gl}"></i>${esc(l.name)}<small>${own ? 'In your wardrobe' : 'Suit, accent and glow'}</small></span>${own ? '<em>Owned</em>' : btn('look', `$${fmt(l.price)}`, cash < l.price, id, l.id)}</div>`;
         }).join('') +
         `</div><p class="fine">Bought looks are one tap in the Wardrobe (Esc menu) for the armour sets. The colour pickers there stay free.</p>`;
@@ -277,7 +279,8 @@ function render() {
         `<div class="rows">` +
         HOMES.map((h) => {
           const own = rec.homes.includes(h.id);
-          return `<div class="it"><span>${esc(h.name)}<small>${esc(h.where)}</small></span>${own ? '<em>Yours</em>' : btn('home', `$${fmt(h.price)}`, cash < h.price, id, h.id)}</div>`;
+          const pr = homePrice(SOLOV.me, h);
+          return `<div class="it"><span>${esc(h.name)}<small>${esc(h.where)}${pr < h.price ? ` · star discount, was $${fmt(h.price)}` : ''}</small></span>${own ? '<em>Yours</em>' : btn('home', `$${fmt(pr)}`, cash < pr, id, h.id)}</div>`;
         }).join('') +
         `</div><p class="fine">A home: rest there (full health, ammunition and armour), change your loadout and lie low when the police are after you. You live in the best place you own.</p>`;
     }
@@ -327,7 +330,7 @@ export function storeRows(
   const lines: [StoreKind, string, string][] = [
     ['gun', 'Gun store', `ammunition $${STORE.ammo} · armour repair $${STORE.armor} · GL-40 $${fmt(WEAPONS.gl.price)} · loadouts`],
     ['bodega', 'Bodega', `snacks from $${Math.min(...SNACKS.map((q) => q.price))} · scratch tickets $${STORE.tixCost}`],
-    ['clothes', 'Clothing store', `${LOOKS.length - rec.looks.length} new looks from $${fmt(Math.min(...LOOKS.map((l) => l.price)))}`],
+    ['clothes', 'Clothing store', `${LOOKS.filter((l) => !l.star && !rec.looks.includes(l.id)).length} new looks from $${fmt(Math.min(...LOOKS.filter((l) => !l.star).map((l) => l.price)))}`],
     ['realty', 'Realty office', `apartments from $${fmt(HOMES[0].price)}${rec.homes.length ? ` · you own ${rec.homes.length}` : ''}`],
   ];
   for (const [kind, label, sub] of lines) {

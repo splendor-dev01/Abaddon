@@ -5,8 +5,9 @@ import { badName, cleanText } from '../src/conflict/filter.ts';
 import { COPS } from '../src/conflict/cops.ts';
 import { CYCLE, INMATE_N, YARD, YARD_CFG, inmateAt, inmatePos } from '../src/conflict/yard.ts';
 import { CAMERAS, LANDMARKS, RANKS, SHOPS, SOLO, TAG_SPOTS, cleanSolo, rankOf, safeOf, xpFor, xpOf } from '../src/conflict/solo.ts';
-import { HOMES, LOOKS, SNACKS, STORE, STORES, TIX_TABLE, cleanShop } from '../src/conflict/stores.ts';
+import { HOMES, LOOKS, SNACKS, STORE, STORES, TIX_TABLE, cleanShop, homePrice } from '../src/conflict/stores.ts';
 import { WEAPONS, ARMORS } from '../src/conflict/arms.ts';
+import { CB, LADDER, PLAYS, cleanCb, featuredFor, needOf, playDef, playEvent, sideId, starsFor } from '../src/conflict/comeback.ts';
 import { FIREHOUSES, HAVOC, HSITES, havocOf } from '../src/conflict/havoc.ts';
 import { STRIP, curveDist, curveTime, laneXZ, onStrip } from '../src/conflict/strip.ts';
 import { BREAKIN, classForSlot, slotKey, tierForSlot } from '../src/vehicles/specs.ts';
@@ -1485,7 +1486,7 @@ section('Launch: daily contracts and the day streak, paid only by the authority'
   const p = A.s.players.h;
   const day0 = dayOf(A.s.now);
   run(A, 1);
-  ok(p.stats.dly?.day === day0 && p.stats.streak === 1, 'the first day starts a streak of 1');
+  ok(p.stats.dly?.day === day0 && p.stats.days === 1, 'the first day played is counted');
   const today = dailyFor(day0);
   ok(today.length === 3 && new Set(today.map((c) => c.stat)).size === 3, 'three different contracts a day');
   ok(dailyFor(day0).map((c) => c.k).join() === today.map((c) => c.k).join(), 'the same for everyone on a day');
@@ -1499,17 +1500,20 @@ section('Launch: daily contracts and the day streak, paid only by the authority'
   ok(p.cash === cash + c.pay && p.stats.dly!.done.includes(c.k), `done: +${c.pay}`);
   run(A, 2);
   ok(p.cash === cash + c.pay, 'and paid once');
-  // next day while playing: streak 2 and its bonus; a fresh set of contracts
+  // N16: no streak to lose. The next day pays a little; a gap pays a welcome back, never a penalty
   const c2 = p.cash;
   A.tick(A.s.now + 86400);
   run(A, 1);
-  ok(p.stats.streak === 2 && p.cash === c2 + CFG.streakPay * 2, `day two in a row: +${CFG.streakPay * 2}`);
+  ok(p.stats.days === 2 && p.cash === c2 + CFG.dayPay, `a new day played: +${CFG.dayPay} (days ${p.stats.days}, got ${p.cash - c2})`);
   ok(p.stats.dly!.day === day0 + 1 && p.stats.dly!.done.length === 0, 'new contracts for the new day');
-  // a missed day: the streak starts again, no bonus
   const c3 = p.cash;
   A.tick(A.s.now + 2 * 86400);
   run(A, 1);
-  ok(p.stats.streak === 1 && p.cash === c3, 'a missed day resets the streak without a bonus');
+  ok(p.stats.days === 3 && p.cash === c3 + CFG.dayPay, 'one missed day costs nothing: the same day bonus');
+  const c4 = p.cash;
+  A.tick(A.s.now + 5 * 86400);
+  run(A, 1);
+  ok(p.stats.days === 4 && p.cash === c4 + CFG.welcomeBack, `back after days away: welcome back +${CFG.welcomeBack}`);
   // offline: the day does not advance
   p.online = false;
   const d = p.stats.dly!.day;
@@ -2268,6 +2272,116 @@ section('Havoc: the launcher, storefronts that burn, the fire department, Heroes
   const vw = A.view('h') as any;
   ok(vw.havoc && typeof vw.havoc.sites === 'object' && Array.isArray(vw.havoc.engines), 'the view carries storefronts and engines');
   ok(HSITES.every((a, i) => HSITES.every((b, j) => i === j || Math.hypot(a.x - b.x, a.z - b.z) > 60)), 'storefronts are on different corners');
+}
+
+section('N16: the come-back loop (plays, stars, the ladder, featured days)');
+{
+  // the day's featured plays: three different ones, the same all day, not the same every day
+  const d0 = 20000;
+  const f0 = featuredFor(d0);
+  ok(f0.length === 3 && new Set(f0).size === 3, 'three different featured plays a day');
+  ok(featuredFor(d0).join() === f0.join(), 'the same for everyone all day');
+  let differs = 0;
+  for (let k = 1; k <= 7; k++) if (featuredFor(d0 + k).join() !== f0.join()) differs++;
+  ok(differs >= 6, `the featured plays change from day to day (${differs}/7 days differ)`);
+  ok(f0.every((id) => playDef(sideId(id, 'h')) && playDef(sideId(id, 'v'))), 'every featured slot is a real play for both sides');
+  // star thresholds
+  const tt = playDef('ev:tt11')!;
+  const e = EVENTS.find((q) => q.id === 'tt11')!;
+  ok(starsFor(tt, e.gold) === 3 && starsFor(tt, e.par) === 2 && starsFor(tt, e.par + 1) === 1 && starsFor(tt, e.par * 2 + 1) === 0 && starsFor(tt, 0) === 0, 'timed events: gold 3, par 2, finished 1');
+  const cam = playDef('cam')!;
+  ok(starsFor(cam, 79) === 0 && starsFor(cam, 80) === 1 && starsFor(cam, 110) === 2 && starsFor(cam, 200) === 3, 'speed trap: 80, 110, 140 km/h');
+  ok(needOf(playDef('ev:drift')!).lower === false && needOf(tt).lower === true, 'drift scores count up, times count down');
+  ok(PLAYS.every((q) => q.secs >= 180 && q.secs <= 360), 'every play lasts 3 to 6 minutes');
+
+  const A = mk(16);
+  const tp = (q: any, x: number, z: number) => { q.x = x; q.z = z; q.pt = A.s.now; };
+  A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  const p = A.s.players.v;
+  run(A, 1);
+  p.cash = 1000;
+  // nothing a client sends is a result: unknown kinds refused, extra fields ignored
+  ok(!A.cmd('v', { t: 'play', k: 'done' as any, id: 'tags' }).ok, 'a client cannot report a result');
+  ok(!A.cmd('v', { t: 'play', k: 'go', id: 'scrub' }).ok, 'a Hero play is refused to a Destroyer');
+  const r1 = A.cmd('v', { t: 'play', k: 'go', id: 'tags', m: 99, stars: 3 } as any);
+  ok(r1.ok && p.play && p.play.id === 'tags' && p.play.m === 0, 'started; forged measure and stars ignored');
+  ok(!A.cmd('v', { t: 'play', k: 'go', id: 'marks' }).ok, 'one play at a time');
+  const feat = featuredFor(Math.floor(A.s.now / 86400)).map((id) => sideId(id, 'v')).includes('tags');
+  const per = CB.starPay * (feat ? CB.featMult : 1);
+  // the authority's own stat counts: two boxes is not yet three stars
+  const c0 = p.cash;
+  p.stats.tags = (p.stats.tags || 0) + 2;
+  run(A, 1);
+  ok(p.play && p.play.m === 2, 'two boxes counted, still running');
+  p.stats.tags += 1;
+  run(A, 1);
+  ok(!p.play && p.stats.cb!.s.tags === 3 && p.stats.stars === 3, 'three boxes: three stars, the play ends');
+  ok(p.cash === c0 + 3 * per, `paid for three new stars: +$${3 * per}${feat ? ' (featured, doubled)' : ''}`);
+  // the first rung (3 stars) is granted once, into the bank
+  ok(p.stats.cb!.u.includes('c3'), 'the 3-star rung is granted');
+  const bank0 = (p as any).econ ? (p as any).econ.bank : 0;
+  void bank0;
+  // no double claim: the same play again today adds no stars and no pay
+  const c1 = p.cash;
+  A.cmd('v', { t: 'play', k: 'go', id: 'tags' });
+  p.stats.tags += 3;
+  run(A, 1);
+  ok(p.stats.stars === 3 && p.cash === c1 && p.stats.cb!.n === 2, 'three stars again today: nothing more to claim');
+  // time up with nothing done: no stars, no penalty
+  const c2 = p.cash;
+  A.cmd('v', { t: 'play', k: 'go', id: 'marks' });
+  run(A, playDef('marks')!.secs + 1);
+  ok(!p.play && p.cash === c2 && !p.stats.cb!.s.marks, 'time up empty-handed: no stars, nothing taken');
+  // quit any time, nothing lost
+  A.cmd('v', { t: 'play', k: 'go', id: 'jobs' });
+  ok(A.cmd('v', { t: 'play', k: 'quit' }).ok && !p.play, 'quit: the play is dropped');
+  // a driving event finished by the authority's own clock: stars from its time
+  A.cmd('v', { t: 'play', k: 'go', id: 'ev:tt11' });
+  playEvent(A, p, 'loop', 10, 0);
+  ok(p.play && p.play.id === 'ev:tt11', 'a different event does not count');
+  playEvent(A, p, 'tt11', e.gold - 1, 0);
+  ok(!p.play && p.stats.cb!.s['ev:tt11'] === 3 && p.stats.cb!.pb['ev:tt11'] === e.gold - 1 && p.stats.stars === 6, 'sprint under gold: three stars and a best time');
+  // 6 stars: the Graphite colourway is in the wardrobe, not for sale in a shop
+  ok(p.stats.shop!.looks.includes('graphite'), 'the 6-star rung puts Graphite in the wardrobe');
+  const g = LOOKS.find((l) => l.id === 'graphite')!;
+  ok(g.star === 6 && LADDER.some((r) => r.id === 'graphite' && r.at === 6), 'the look and the rung agree');
+  const clo = STORES.find((q) => q.kind === 'clothes')!;
+  tp(p, clo.x + 2, clo.z);
+  const gold = LOOKS.find((l) => l.id === 'goldleaf')!;
+  p.cash = 99999;
+  ok(!A.cmd('v', { t: 'shop', id: clo.id, k: 'look', item: gold.id }).ok && !p.stats.shop!.looks.includes('goldleaf'), 'a star look cannot be bought');
+  // a new day: the stars of the day start again, lifetime stars stay
+  A.tick(A.s.now + 86400);
+  A.cmd('v', { t: 'play', k: 'go', id: 'tags' });
+  p.stats.tags += 1;
+  run(A, playDef('tags')!.secs + 1);
+  ok(p.stats.stars === 7 && p.stats.cb!.s.tags === 1, 'a new day: the play counts again');
+  // one tap: the authority picks, never the play just done when another is open
+  const r2 = A.cmd('v', { t: 'play', k: 'go', not: 'tags' });
+  ok(r2.ok && p.play && p.play.id !== 'tags', `one tap picked ${p.play?.id}`);
+  A.cmd('v', { t: 'play', k: 'quit' });
+  // the ladder: the home discount, the gun rung, titles; each granted once
+  p.stats.stars = 45;
+  run(A, 0.2);
+  A.cmd('v', { t: 'play', k: 'go', id: 'jobs' });
+  A.cmd('v', { t: 'play', k: 'quit' });
+  const climbAll = () => { A.cmd('v', { t: 'play', k: 'go', id: 'marks' }); run(A, playDef('marks')!.secs + 1); };
+  climbAll();
+  ok(['regular', 'c15', 'goldleaf', 'home10', 'gl'].every((id) => p.stats.cb!.u.includes(id)), 'the rungs up to 42 stars are granted');
+  ok(p.stats.cb!.t === 'regular' && p.stats.shop!.guns.includes('gl'), 'title set and the GL-40 is owned');
+  const u = p.stats.cb!.u.length;
+  climbAll();
+  ok(p.stats.cb!.u.length === u, 'rungs are granted once');
+  ok(homePrice(p, HOMES[0]) === Math.round(HOMES[0].price * 0.9), 'the home discount applies');
+  // saved records are cleaned on load
+  const cl = cleanCb({ d: 5, s: { tags: 9, bogus: 3, marks: 2 }, pb: { cam: -4, 'ev:tt11': 50 }, u: ['c3', 'nope'], t: 'headliner', n: 'x' });
+  ok(cl.s.tags === undefined && cl.s.marks === 2 && !('bogus' in cl.s) && cl.pb.cam === undefined && cl.pb['ev:tt11'] === 50 && cl.u.join() === 'c3' && cl.t === '' && cl.n === 0, 'a saved record keeps only known ids and sane numbers');
+  // the view carries the play in progress to its owner only
+  A.cmd('v', { t: 'play', k: 'go', id: 'jobs' });
+  const vw = A.view('v') as any;
+  ok(vw.players.v.play && vw.players.v.play.id === 'jobs', 'the owner sees the play and its clock');
+  A.cmd('h', { t: 'join', name: 'Ace', side: 'h' });
+  ok(!(A.view('h') as any).players.v.play, 'other players do not');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

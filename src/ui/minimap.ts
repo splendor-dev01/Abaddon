@@ -23,13 +23,15 @@ export const MISSION = {
   op: null as null | { x: number; z: number; label: string },
   /** the City Pulse, when there is one */
   pulse: null as null | { x: number; z: number; label: string },
+  /** N16: the objective of the play in progress (ui/play-ui.ts) */
+  play: null as null | { x: number; z: number; label: string },
   /** a place picked in Activities (ui/activities.ts) */
   place: null as null | { x: number; z: number; label: string },
 };
 const BLUE = '#2f8fff';
 let lastMission = '';
 function drawMission(px: number, pz: number, rot: number, sc: number, cx: number, big: boolean) {
-  const m = MISSION.job || MISSION.op || MISSION.place || MISSION.pulse;
+  const m = MISSION.job || MISSION.play || MISSION.op || MISSION.place || MISSION.pulse;
   // a new mission: the map's rim glows blue for a moment so the eye goes to it
   const key = m ? m.label + Math.round(m.x / 20) + ',' + Math.round(m.z / 20) : '';
   if (key !== lastMission) {

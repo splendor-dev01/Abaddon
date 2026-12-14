@@ -17,6 +17,7 @@ import { STRIP } from '../conflict/strip';
 import { soloRows } from './solo-ui';
 import { storeRows } from './stores-ui';
 import { havocRows } from './havoc-ui';
+import { playRows } from './play-ui';
 
 let sheet: HTMLElement | null = null;
 let btn: HTMLButtonElement | null = null;
@@ -71,8 +72,12 @@ function render() {
   const m = me();
   const side = m ? m.side : (S as any).side === 'h' ? 'h' : 'v';
   const st = m && m.stats;
+  if (m) {
+    head(`Quick play · \u2605 ${Number(st && st.stars) || 0}`);
+    playRows(row);
+  }
   if (st && st.dly) {
-    head(`Today${st.streak > 1 ? ` · day ${st.streak} in a row` : ''}`);
+    head('Today\u2019s contracts');
     for (const c of dailyFor(st.dly.day)) {
       const got = Math.min(c.need, ((st as any)[c.stat] || 0) - (st.dly.base[c.stat] || 0));
       const done = st.dly.done.includes(c.k);

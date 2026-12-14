@@ -9,6 +9,7 @@ import { openWardrobe, saveProfile } from './menu';
 import { WARV, ago, fetchWar, fmtN, heroShare } from '../conflict/warfront';
 import { cwServerUrl, signedIn } from '../net/account';
 import { CW } from '../conflict/citywar';
+import { renderHome, wireHome } from './play-ui';
 export function showChoose() {
   S.mode = 'choose';
   $('intro').hidden = true;
@@ -36,6 +37,8 @@ $('joinV').addEventListener('click', () => pickFaction('v'));
 export function openCommand() {
   S.mode = 'command';
   S.view = 'globe';
+  // the home screen covers the city: nothing from the street (touch controls, the gun HUD, play strip) shows over it
+  document.body.classList.add('incmd');
   $('command').hidden = false;
   $('hud').hidden = true;
   $('abaddon-hud').hidden = true;
@@ -71,9 +74,12 @@ export function renderCommand() {
     box.appendChild(row);
   }
   $('cPlay').textContent = S.entered ? 'Resume the fight' : 'Enter New York';
+  renderHome();
 }
+wireHome(() => $('cPlay').click());
 $('cPlay').addEventListener('click', () => {
   $('command').hidden = true;
+  document.body.classList.remove('incmd');
   if (S.entered) {
     S.mode = 'play';
     S.view = 'city';
@@ -84,6 +90,7 @@ $('cPlay').addEventListener('click', () => {
 });
 $('cChar').addEventListener('click', () => {
   $('command').hidden = true;
+  document.body.classList.remove('incmd');
   if (S.entered) {
     S.view = 'city';
     S.mode = 'play';

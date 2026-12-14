@@ -12,6 +12,7 @@ import {
   type Loadout, type Zone,
 } from './arms.ts';
 import { atStoreArmory, ownsGun, shopCmd } from './stores.ts';
+import { playCmd, playEvent, tickPlay } from './comeback.ts';
 import { havocCmd, havocView, launch, tickHavoc, type HavocState } from './havoc.ts';
 import { soloCmd, soloMove, tickSolo, tagsView, type TagState } from './solo.ts';
 import { tickYard, yardHit, YARD } from './yard.ts';
@@ -47,7 +48,8 @@ export const CFG = {
   restDelay: 10, // seconds without being hurt before resting heals
   restRate: 1.5, // hp per second
   restCap: 0.6, // resting heals up to this share of full health; food and kits go to full
-  streakPay: 25, // credits per day of the streak (from the second day), capped at a week
+  dayPay: 50, // N16: the first session of a new day pays this (from the second day played). Missing days costs nothing.
+  welcomeBack: 300, // N16: coming back after two or more days away
   arrestRange: 2.6,
   arrestHold: 1.6,
   transport: 4, // arrested -> in prison
@@ -335,7 +337,7 @@ export type Stats = { captures: number; arrested: number; escapes: number; won: 
    * the record (landmarks, camera bests, shops) */
   tags?: number; marks?: number; camPb?: number; bizBought?: number; rk?: number; solo?: import('./solo.ts').SoloRec;
   tix?: number; homes?: number; hvD?: number; hvN?: number; wrecked?: number; rebuilt?: number; shop?: import('./stores.ts').ShopRec;
-  meals?: number; kitsUsed?: number; streak?: number; lastDay?: number; dly?: { day: number; base: Record<string, number>; done: string[] } };
+  meals?: number; kitsUsed?: number; streak?: number; lastDay?: number; days?: number; stars?: number; cb?: import('./comeback.ts').CbRec; dly?: { day: number; base: Record<string, number>; done: string[] } };
 /** Launch: three contracts a day, the same for everyone, drawn from this pool by the day's number. Progress is counted
  * from the authority's own stats, so only things the authority decided count. */
 export const DAILY = [
@@ -443,6 +445,8 @@ export type Player = {
   job?: Job;
   jobAt?: number;
   run?: Run;
+  /** N16: a play in progress (comeback.ts) */
+  play?: import('./comeback.ts').PlayRun;
   paidAt?: Record<string, number>;
   best?: Record<string, number>;
   /** The Strip: when they last raced, and today's winnings from the house (capped). */
@@ -645,6 +649,7 @@ export type Cmd =
   | { t: 'reload'; n?: number }
   | { t: 'shoot'; to?: string; ry: number; aim?: boolean; n?: number; x?: number; z?: number }
   | { t: 'havoc'; k: string; id?: string; n?: number }
+  | { t: 'play'; k: 'go' | 'quit'; id?: string; not?: string; n?: number }
   | { t: 'drop'; n?: number }
   | { t: 'pickup'; id: string; n?: number };
 export type Result = { ok: boolean; why?: string; a?: any };
@@ -659,7 +664,7 @@ export type WarEvent =
   | { k: 'escape'; who: string; how: 'bribe' | 'tunnel' }
   | { k: 'district'; from: CityStatus; to: CityStatus; control: number };
 
-const newStats = (): Stats => ({ captures: 0, arrested: 0, escapes: 0, won: 0, lost: 0, bribes: 0, incidents: 0, rep: 0, jobs: 0, races: 0, tags: 0, marks: 0, camPb: 0, bizBought: 0, rk: 1 });
+const newStats = (): Stats => ({ captures: 0, arrested: 0, escapes: 0, won: 0, lost: 0, bribes: 0, incidents: 0, rep: 0, jobs: 0, races: 0, tags: 0, marks: 0, camPb: 0, bizBought: 0, rk: 1, days: 0, stars: 0, lastDay: 0 });
 const dist = (ax: number, az: number, bx: number, bz: number) => Math.hypot(ax - bx, az - bz);
 
 /** How many dance emotes there are (characters/dances.ts DANCES.length; a test checks they agree). */
@@ -777,6 +782,8 @@ export class Authority {
         return soloCmd(this as any, p, c);
       case 'havoc':
         return havocCmd(this as any, p, c);
+      case 'play':
+        return playCmd(this as any, p, c);
       case 'shop':
         return shopCmd(this as any, p, c, WEAPONS, ARMORS);
       case 'quit':
@@ -1686,6 +1693,7 @@ export class Authority {
     pay = Math.round(pay * this.pulseMult('hotlap', e.id));
     p.cash += pay;
     const extra = e.k === 'drift' ? ` · drift ${Math.round(r.score)}` : '';
+    playEvent(this, p, e.id, time, r.score);
     this.ev('event', `${e.name}: ${time.toFixed(2)} s${extra}${pb ? ' (personal best)' : ''}${pay ? ` · $${pay}` : time > e.par ? ` · par is ${e.par} s` : ''}.`, { to: p.id });
   }
   /* ---------------------------------------------------------------- V6: faction vehicle warfare */
@@ -2110,15 +2118,20 @@ export class Authority {
     const st = p.stats;
     const day = dayOf(this.s.now);
     if (!st.dly || st.dly.day !== day) {
-      st.streak = st.lastDay === day - 1 ? (st.streak || 0) + 1 : 1;
+      // N16: no streak to lose. Every new day played pays a little; coming back after a while pays more.
+      const gap = st.days && Number.isFinite(st.lastDay) ? day - (st.lastDay as number) : 0;
+      st.days = (st.days || 0) + 1;
+      st.streak = st.lastDay === day - 1 ? (st.streak || 0) + 1 : 1; // kept for old saves; nothing depends on it
       st.lastDay = day;
       const base: Record<string, number> = {};
       for (const c of dailyFor(day)) base[c.stat] = (st as any)[c.stat] || 0;
       st.dly = { day, base, done: [] };
-      if (st.streak >= 2) {
-        const bonus = CFG.streakPay * Math.min(7, st.streak);
-        p.cash += bonus;
-        this.ev('daily', `Day ${st.streak} in a row: +$${bonus}.`, { to: p.id });
+      if (gap >= 3) {
+        p.cash += CFG.welcomeBack;
+        this.ev('daily', `Welcome back! The city missed you: +$${CFG.welcomeBack}. Today's featured plays pay double stars.`, { to: p.id, a: { welcome: true } });
+      } else if (gap >= 1) {
+        p.cash += CFG.dayPay;
+        this.ev('daily', `Good to see you again: +$${CFG.dayPay}.`, { to: p.id });
       }
     }
     for (const c of dailyFor(day)) {
@@ -2728,6 +2741,7 @@ export class Authority {
     tickYard(this as any, dt, PRISON.cells);
     tickSolo(this as any);
     tickHavoc(this as any, dt);
+    tickPlay(this as any);
     this.tickPulse();
     this.tickBurn();
     if (s.heats) for (const k of Object.keys(s.heats)) if (now - s.heats[k].t > 600) delete s.heats[k];
@@ -3184,6 +3198,7 @@ export class Authority {
               jobCar: p.job?.car && s.cars?.[p.job.car] ? (({ id, cls, color, x, z }) => ({ id, cls, color, x, z }))(s.cars[p.job.car]) : undefined,
               run: p.run,
               best: p.best || {},
+              play: p.play ? { id: p.play.id, t0: p.play.t0, until: p.play.until, m: p.play.m, feat: p.play.feat } : undefined,
             }
           : {}),
       };

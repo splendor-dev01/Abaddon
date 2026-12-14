@@ -12,6 +12,7 @@ import { cleanText } from '../src/conflict/filter.ts';
 import { Authority, RULES_VERSION, cleanGarage } from '../src/conflict/rules.ts';
 import { cleanSolo } from '../src/conflict/solo.ts';
 import { cleanShop } from '../src/conflict/stores.ts';
+import { cleanCb } from '../src/conflict/comeback.ts';
 import type { Cmd, Side, Stats } from '../src/conflict/rules.ts';
 import type { Walls } from '../src/conflict/walls.ts';
 import { War } from './war.ts';
@@ -57,7 +58,7 @@ export type HubOpts = {
 };
 type Client = { sock: Sock; id: string; sub: string; chatAt: number; known: Set<string>; last: number; sent?: Map<string, string> };
 
-const COMMANDS = new Set(['pos', 'start', 'hit', 'arrest', 'bribe', 'dig', 'distract', 'join', 'leave', 'hurt', 'loadout', 'equip', 'reload', 'shoot', 'drop', 'pickup', 'veh', 'vdmg', 'ram', 'repair', 'breakin', 'offence', 'respray', 'buy', 'sell', 'chop', 'insure', 'mod', 'fetch', 'release', 'job', 'race', 'quit', 'use', 'paint', 'eat', 'medkit', 'strip', 'solo', 'shop', 'havoc']);
+const COMMANDS = new Set(['pos', 'start', 'hit', 'arrest', 'bribe', 'dig', 'distract', 'join', 'leave', 'hurt', 'loadout', 'equip', 'reload', 'shoot', 'drop', 'pickup', 'veh', 'vdmg', 'ram', 'repair', 'breakin', 'offence', 'respray', 'buy', 'sell', 'chop', 'insure', 'mod', 'fetch', 'release', 'job', 'race', 'quit', 'use', 'paint', 'eat', 'medkit', 'strip', 'solo', 'shop', 'havoc', 'play']);
 // a player's slow-changing details: sent once a second and to a client that has not had them yet
 const STATIC_KEYS = ['name', 'side', 'bot', 'max', 'stats', 'ar'];
 /** Largest client message the hub reads; hosts should refuse larger frames before they get here. */
@@ -321,6 +322,8 @@ export class Hub {
       // solo activities (landmarks found, camera bests, shops owned) travel with the account too
       if (prog.stats && (prog.stats as any).solo) p.stats.solo = cleanSolo((prog.stats as any).solo);
       if (prog.stats && (prog.stats as any).shop) p.stats.shop = cleanShop((prog.stats as any).shop);
+      // N16: today's stars, bests and the unlock ladder
+      if (prog.stats && (prog.stats as any).cb) p.stats.cb = cleanCb((prog.stats as any).cb);
       // the car in use: only if it is still one of theirs
       const ac = (prog.stats as any)?.activeCar;
       if (typeof ac === 'string' && (p.garage || []).some((o) => o.id === ac)) p.stats.activeCar = ac;

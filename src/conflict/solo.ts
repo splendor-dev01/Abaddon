@@ -314,6 +314,8 @@ export function soloMove(A: SoloHost, p: any, ox: number, oz: number, x: number,
     p.camT[c.id] = s.now;
     const kmh = Math.round(spd * 3.6);
     if (kmh < SOLO.camMin) continue;
+    // N16: a Speed trap play keeps the fastest camera reading of the run (comeback.ts scores it)
+    if (p.play && p.play.id === 'cam') p.play.m = Math.max(p.play.m || 0, kmh);
     const rec = soloOf(p);
     const pb = rec.cam[c.id] || 0;
     const key = 'cam:' + c.id;

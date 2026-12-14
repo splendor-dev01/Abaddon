@@ -20,6 +20,7 @@ import { highlight } from '../share/clips';
 import { camFlash, setSolo, soloResult } from '../ui/solo-ui';
 import { shopResult } from '../ui/stores-ui';
 import { blastEvent, havocResult, setHavoc } from '../ui/havoc-ui';
+import { playEvent, setPlay } from '../ui/play-ui';
 import { MINI_HOOK } from '../ui/minimap';
 import { feedLine } from '../ui/hud';
 import { astar, nearestNode } from '../navigation/nav';
@@ -256,6 +257,7 @@ function onResult(c, r) {
     const why = shopResult(c, r);
     return void (why && cwToast(why));
   }
+  if (c.t === 'play') return void (!r.ok && r.why && cwToast(r.why));
   if (c.t === 'havoc') {
     const why = havocResult(c, r);
     return void (why && cwToast(why));
@@ -339,6 +341,7 @@ export function updCityWar(dt: number) {
   setStrip(v, L.me);
   setSolo(v, L.me);
   setHavoc(v, L.me);
+  setPlay(v, L.me);
   setPulse(v, L.me);
   tradeClock(v.now);
   // the authority took the car away (pulled over and impounded, or arrested): out of it
@@ -718,6 +721,9 @@ function events(v: View) {
     // City Pulse: the surprises the authority puts in the city (pulse-ui.ts)
     if (e.k === 'pulse') pulseEvent(e, mine ? mine.side : 'h');
     if (e.k === 'daily' && e.to === me) cwToast(e.m);
+    // N16: plays (start, result) and unlocks
+    if (e.k === 'play' && e.to === me && !playEvent(e)) cwToast(e.m);
+    if (e.k === 'unlock' && e.to === me) cwBanner('Unlocked', e.m.replace(/^Unlocked with /, 'With '), mine ? mine.side : 'h');
     if (e.k === 'strip' && e.to === me) cwToast(e.m);
     // solo activities (solo-ui.ts): camera readings, landmarks, ranks, takings
     if (e.to === me && (e.k === 'cam' || e.k === 'solo' || e.k === 'mark')) cwToast(e.m);
