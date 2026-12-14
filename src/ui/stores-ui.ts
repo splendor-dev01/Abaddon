@@ -5,6 +5,7 @@ import * as T from 'three';
 import { scene } from '../core/renderer';
 import { S, player } from '../core/state';
 import { DIST, groundAt } from '../world/district';
+import { RELIC } from '../conflict/relic';
 import { FRAG, HOMES, LOOKS, SNACKS, STORE, STORES, TIX_TABLE, W_PRICED, homePrice, type StoreKind } from '../conflict/stores';
 import { WEAPONS, ARMORS } from '../conflict/arms';
 import { DRIVE } from '../vehicles/drive';
@@ -36,6 +37,7 @@ const KIND: Record<StoreKind | 'home', { word: string; bg: string; fg: string; e
   bodega: { word: 'DELI · GROCERY', bg: '#7a1d1d', fg: '#fff5dc', edge: '#ffd34d' },
   clothes: { word: 'APPAREL', bg: '#f0ede6', fg: '#1d1d22', edge: '#1d1d22' },
   realty: { word: 'REALTY', bg: '#13284a', fg: '#ffffff', edge: '#d9b36a' },
+  relic: { word: 'ANTIQUITIES', bg: '#241a10', fg: '#f6e7c4', edge: '#e8c46a' },
   home: { word: 'APARTMENT', bg: '#1d1a14', fg: '#ffe7a8', edge: '#d9b36a' },
 };
 function signTex(kind: StoreKind | 'home', title: string, line: string) {
@@ -113,7 +115,7 @@ function updSigns() {
     } else {
       const st = STORES.find((q) => q.id === sg.id)!;
       title = st.name;
-      line = st.kind === 'gun' ? 'Ammo · Repairs · Loadouts' : st.kind === 'bodega' ? 'Coffee · Hot dogs · Tickets' : st.kind === 'clothes' ? 'New colourways' : 'Apartments for sale';
+      line = st.kind === 'gun' ? 'Ammo · Repairs · Loadouts' : st.kind === 'bodega' ? 'Coffee · Hot dogs · Tickets' : st.kind === 'clothes' ? 'New colourways' : st.kind === 'relic' ? 'Rare & ancient objects' : 'Apartments for sale';
     }
     const key = title + line;
     if (key === sg.key) continue;
@@ -126,7 +128,7 @@ function updSigns() {
 }
 
 /* ---------------------------------------------------------------- the map */
-const PIN: Record<StoreKind | 'home', string> = { gun: '#e0b44a', bodega: '#ff6a5a', clothes: '#f2f2f2', realty: '#6aa8ff', home: '#ffd36a' };
+const PIN: Record<StoreKind | 'home', string> = { gun: '#e0b44a', bodega: '#ff6a5a', clothes: '#f2f2f2', realty: '#6aa8ff', relic: '#ffe39a', home: '#ffd36a' };
 function drawMap(ctx: CanvasRenderingContext2D, sc: number, big: boolean) {
   const r0 = (big ? 4.2 : 4.6) / sc;
   const rec = shopRec();
@@ -236,7 +238,7 @@ function render() {
     }
   } else {
     const st = STORES.find((q) => q.id === id)!;
-    const head = `<div class="sh"><b>${st.kind === 'gun' ? 'ARMS' : st.kind === 'bodega' ? 'BODEGA' : st.kind === 'clothes' ? 'APPAREL' : 'REALTY'}</b><small>${esc(st.name)}</small><button data-a="x" aria-label="Close">×</button></div>`;
+    const head = `<div class="sh"><b>${st.kind === 'gun' ? 'ARMS' : st.kind === 'bodega' ? 'BODEGA' : st.kind === 'clothes' ? 'APPAREL' : st.kind === 'relic' ? 'ANTIQUITIES' : 'REALTY'}</b><small>${esc(st.name)}</small><button data-a="x" aria-label="Close">×</button></div>`;
     let body = '';
     if (st.kind === 'gun') {
       const sh = short(me),
@@ -268,6 +270,14 @@ function render() {
         `</div>` +
         (lastTix && performance.now() / 1000 - lastTix.t < 6 ? `<div class="pot">${lastTix.won ? `You win <b>$${fmt(lastTix.won)}</b>` : 'No luck this time'}</div>` : '') +
         `<p class="fine">${full ? 'Your health is full. ' : cool ? `Next snack in ${cool} s. ` : ''}Tickets pay back less than they cost on average. In-game money only.</p>`;
+    } else if (st.kind === 'relic') {
+      const n = Math.max(0, Math.floor(Number(me.relic) || 0));
+      const hero = me.side === 'h';
+      body =
+        `<div class="rows"><div class="it"><span>The Dawnstone<small>An ancient carved stone that glows when it is raised. Hold it up for ${RELIC.chant} s without moving or being knocked down and everything within ${RELIC.r} m is restored: storefronts and high-rises mended, fires out, the scars of the fighting gone, and the Heroes gain ground. Used up when raised.</small></span>` +
+        (n >= RELIC.max ? '<em>Carried</em>' : btn('relic', `$${fmt(RELIC.price)}`, !hero || cash < RELIC.price, id)) +
+        `</div></div>` +
+        `<p class="fine">${hero ? (n ? 'Raise it with U or the stone button by the weapon slots.' : `You carry up to ${RELIC.max}.`) : 'The dealer only sells it to Heroes.'}</p>`;
     } else if (st.kind === 'clothes') {
       body =
         `<div class="rows">` +
@@ -335,6 +345,7 @@ export function storeRows(
     ['gun', 'Gun store', `ammunition $${STORE.ammo} · armour repair $${STORE.armor} · GL-40 $${fmt(WEAPONS.gl.price)} · RK-9 rocket $${fmt(WEAPONS.rpg.price)} · HX-60 machine gun $${fmt(WEAPONS.lmg.price)} · grenades $${FRAG.price} · loadouts`],
     ['bodega', 'Bodega', `snacks from $${Math.min(...SNACKS.map((q) => q.price))} · scratch tickets $${STORE.tixCost}`],
     ['clothes', 'Clothing store', `${LOOKS.filter((l) => !l.star && !rec.looks.includes(l.id)).length} new looks from $${fmt(Math.min(...LOOKS.filter((l) => !l.star).map((l) => l.price)))}`],
+    ['relic', 'Antiquities dealer', `the Dawnstone $${fmt(RELIC.price)}: restores the city round you${SOLOV.me.relic ? ' · you carry one' : ''}`],
     ['realty', 'Realty office', `apartments from $${fmt(HOMES[0].price)}${rec.homes.length ? ` · you own ${rec.homes.length}` : ''}`],
   ];
   for (const [kind, label, sub] of lines) {

@@ -514,3 +514,22 @@ body.hud2.wrecked #pulsePill{top:calc(var(--st,0px) + 76px)}
 @keyframes fanBeat{from{transform:translate(-50%,-100%) scale(1)}to{transform:translate(-50%,-100%) scale(1.08)}}
 body.touch #fanBubble{font-size:12px;padding:4px 9px}
 body.killcam #fanBubble{display:none}
+
+/* W8: the Dawnstone button (beside the grenade button), with the ring that fills while it is held up */
+#relicBar{display:flex;justify-content:flex-end;margin-bottom:6px;pointer-events:auto}
+#relicBar[hidden]{display:none}
+#relicBar .sh-b{position:relative;display:flex;align-items:center;gap:6px;padding:6px 10px 6px 8px;border-radius:999px;background:rgba(36,26,12,.8);
+  border:1px solid rgba(232,196,106,.7);color:#ffe3a0;font:800 12px/1 var(--display,system-ui);cursor:pointer}
+#relicBar .sh-b svg{width:20px;height:20px}
+#relicBar .sh-b em{font-style:normal;font-size:10px;opacity:.6}
+#relicBar .sh-b .rg{position:absolute;inset:-3px;border-radius:999px;pointer-events:none;opacity:0;
+  background:conic-gradient(#ffd56a var(--k,0deg),transparent 0);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+  -webkit-mask-composite:xor;mask-composite:exclude;padding:3px}
+#relicBar .sh-b.on{box-shadow:0 0 18px rgba(255,200,90,.7);color:#fff}
+#relicBar .sh-b.on .rg{opacity:1}
+#relicBar .sh-b.on svg{animation:relicPulse .6s ease-in-out infinite alternate}
+@keyframes relicPulse{from{filter:drop-shadow(0 0 2px #ffcf6a)}to{filter:drop-shadow(0 0 9px #ffe9a8)}}
+#relicFlash{position:fixed;inset:0;z-index:40;pointer-events:none;opacity:0;background:radial-gradient(circle at 50% 55%,rgba(255,246,214,.95),rgba(255,206,110,.55) 45%,rgba(255,180,80,0) 80%)}
+#relicFlash.go{animation:relicFlash 1.6s ease-out}
+@keyframes relicFlash{0%{opacity:0}8%{opacity:1}100%{opacity:0}}
+body.touch #relicBar .sh-b em{display:none}

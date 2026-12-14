@@ -575,6 +575,19 @@ async function main() {
     `the getaway is history at ${contested2 ? 'full points (Heroes were there)' : 'half points (nobody contested it)'}: ${hrow && hrow.points}`,
   );
 
+  section('W8: the Dawnstone is sold and raised only as the server allows');
+  {
+    const cash0 = V1.p.cash;
+    let q = await V1.send({ t: 'shop', k: 'relic', id: 'rel8_40' });
+    ok(!q.ok, 'a Destroyer cannot buy the Dawnstone on the server' + (q.ok ? '' : ' (' + q.why + ')'));
+    q = await V1.send({ t: 'relic', k: 'raise' });
+    ok(!q.ok, 'a Destroyer cannot raise it (' + q.why + ')');
+    q = await H1.send({ t: 'relic', k: 'raise' });
+    ok(!q.ok && /no Dawnstone/.test(q.why), 'a Hero with no stone cannot raise one (' + q.why + ')');
+    await sleep(300);
+    ok(V1.p.cash === cash0 && !(H1.p.stats || {}).relic, 'nothing was charged and no stone appeared');
+  }
+
   section('accounts (Supabase sign-in) and saved progress');
   const U1 = '0b6a1c2e-1111-4a5b-9c8d-0123456789ab';
   const vexId = V1.me,

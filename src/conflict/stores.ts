@@ -6,6 +6,7 @@
 //   bodega        coffee, a hot dog, an energy drink (health, short cooldown) and a scratch ticket: the authority's own
 //                 random number, paying back less than it costs on average, a few a day. In-game money only.
 //   clothing      designer colourways: one-tap looks added to the wardrobe. The colour pickers stay free.
+//   antiquities   W8: the Dawnstone (relic.ts), for Heroes: raised, it restores that part of the city.
 //   realty        apartments. Owning one gives a home: walk in to rest (full health, ammunition and armour, once every
 //                 few minutes), change the loadout, and lie low there until the police lose interest.
 //
@@ -14,6 +15,7 @@
 // them with cleanShop on load).
 import { AVE_T, ST_S, fromGrid } from '../vehicles/grid.ts';
 import { charge, pay } from './econ.ts';
+import { RELIC, relicCanBuy } from './relic.ts';
 
 const AV: Record<number, number> = { 12: 0, 11: 1, 10: 2, 9: 3, 8: 4, 7: 5, 6: 6 };
 const X = (st: number, ave: number) => {
@@ -34,7 +36,7 @@ export const STORE = {
   lowSeen: 15,
 };
 
-export type StoreKind = 'gun' | 'bodega' | 'clothes' | 'realty';
+export type StoreKind = 'gun' | 'bodega' | 'clothes' | 'realty' | 'relic';
 const S = (id: string, kind: StoreKind, name: string, st: number, ave: number) => ({
   id,
   kind,
@@ -54,6 +56,7 @@ export const STORES = [
   S('clo6_49', 'clothes', 'Concrete & Thread', 49, 6),
   S('clo8_46', 'clothes', 'Kitchen Supply Co. Apparel', 46, 8),
   S('rea7_45', 'realty', 'Garment Row Realty', 45, 7),
+  S('rel8_40', 'relic', 'Wexley & Thorne Antiquities', 40, 8),
 ];
 
 export const SNACKS = [
@@ -225,6 +228,16 @@ export function shopCmd(A: StoreHost, p: any, c: { k?: string; id?: string; item
     rec.guns.push(id);
     A.ev('solo', `${w.name} bought. Choose it in your loadout (primary slot).`, { to: p.id });
     return { ok: true, a: { id } };
+  }
+  if (st.kind === 'relic' && k === 'relic') {
+    const why = relicCanBuy(p);
+    if (why) return { ok: false, why };
+    const no = need(RELIC.price);
+    if (no) return no;
+    charge(A, p, RELIC.price, 'shop', `The Dawnstone at ${st.name}`);
+    p.stats.relic = Math.max(0, Math.floor(Number(p.stats.relic) || 0)) + 1;
+    A.ev('solo', 'The Dawnstone is yours. Raise it (key 5, or the stone button) where the city needs it, and hold still while it glows.', { to: p.id });
+    return { ok: true, a: { relic: p.stats.relic } };
   }
   if (st.kind === 'gun' && k === 'frag') {
     const have = Math.max(0, Math.floor(Number(p.stats.frag) || 0));

@@ -12,6 +12,7 @@ import { ECON, ATMS, BANKS, bankView, cleanBank, econ } from '../src/conflict/ec
 import { CB, LADDER, PLAYS, cleanCb, featuredFor, needOf, playDef, playEvent, sideId, starsFor } from '../src/conflict/comeback.ts';
 import { BLAST, FIREHOUSES, FUSE, HAVOC, HSITES, PLACES, RUIN, TOWERS, devastation, havocOf } from '../src/conflict/havoc.ts';
 import { SCAR, scarAt } from '../src/conflict/scars.ts';
+import { RELIC } from '../src/conflict/relic.ts';
 import { STRIP, curveDist, curveTime, laneXZ, onStrip } from '../src/conflict/strip.ts';
 import { BREAKIN, classForSlot, slotKey, tierForSlot } from '../src/vehicles/specs.ts';
 import { AVE_T, ST_S, fromGrid, nextWaypoint, roadName, snapRoad, toGrid } from '../src/vehicles/grid.ts';
@@ -2799,6 +2800,72 @@ section('W6: Destroyers can wreck the whole city (storefronts and high-rises), a
   ok(Object.values(B.s.scars).some((q: any) => q.c === 1), 'the heaviest scars are the ones kept');
   run(B, SCAR.fade * 2 + 5);
   ok(!(B.view('v') as any).scars.some((q: any) => q.c === 1), 'scars fade in time');
+}
+
+section('W8: the Dawnstone, an ancient relic a Hero raises to restore the city around them');
+{
+  const A = mk(808);
+  A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  A.cmd('h', { t: 'join', name: 'Hal', side: 'h' });
+  const v = A.s.players.v, h = A.s.players.h;
+  run(A, 0.3);
+  const tp = (p: any, x: number, z: number) => { p.x = x; p.z = z; p.pt = A.s.now; };
+  const rel = STORES.find((s) => s.kind === 'relic')!;
+  ok(!!rel, `an antiquities dealer sells it (${rel && rel.name})`);
+  v.cash = 50000; h.cash = 50000;
+  tp(v, rel.x, rel.z); tp(h, rel.x, rel.z);
+  ok(!(A.cmd('v', { t: 'shop', k: 'relic', id: rel.id }) as any).ok && v.cash === 50000, 'a Destroyer cannot buy it');
+  ok(!(A.cmd('h', { t: 'relic', k: 'raise' }) as any).ok, 'no stone, nothing to raise');
+  h.cash = RELIC.price - 1;
+  ok(!(A.cmd('h', { t: 'shop', k: 'relic', id: rel.id }) as any).ok && !h.stats.relic, 'not without the money');
+  h.cash = 50000;
+  ok((A.cmd('h', { t: 'shop', k: 'relic', id: rel.id }) as any).ok && h.stats.relic === 1 && h.cash === 50000 - RELIC.price, `a Hero buys it for $${RELIC.price}`);
+  ok(!(A.cmd('h', { t: 'shop', k: 'relic', id: rel.id }) as any).ok && h.stats.relic === 1, `carry no more than ${RELIC.max}`);
+  ok(!(A.cmd('v', { t: 'relic', k: 'raise' }) as any).ok, 'a Destroyer cannot raise one');
+  // wreck the street round a storefront, then raise it there
+  const H = havocOf(A.s);
+  const q = HSITES[3];
+  const near = PLACES.filter((o) => Math.hypot(o.x - q.x, o.z - q.z) < RELIC.r - 5);
+  const far = PLACES.find((o) => Math.hypot(o.x - q.x, o.z - q.z) > RELIC.r + 20)!;
+  for (const o of near) H.sites[o.id] = { hp: 0, st: 'ruin', t: A.s.now } as any;
+  H.sites[q.id] = { hp: 10, st: 'fire', t: A.s.now } as any;
+  H.sites[far.id] = { hp: 0, st: 'ruin', t: A.s.now } as any;
+  scarAt(A.s, q.x + 4, q.z + 4, 'blast');
+  scarAt(A.s, far.x, far.z, 'blast');
+  tp(h, q.x + 3, q.z);
+  run(A, 0.2);
+  // moving breaks it off and keeps the stone
+  ok((A.cmd('h', { t: 'relic', k: 'raise' }) as any).ok && h.relic, 'the Hero raises the stone');
+  ok(!(A.cmd('h', { t: 'relic', k: 'raise' }) as any).ok, 'not twice at once');
+  ok((A.view('v') as any).players.h?.rk != null, 'everyone sees the Hero raising it');
+  run(A, 1);
+  tp(h, q.x + 3 + RELIC.moveR + 2, q.z);
+  run(A, 0.3);
+  ok(!h.relic && h.stats.relic === 1 && H.sites[q.id].st === 'fire', 'stepping off the spot breaks it off; the stone is kept');
+  ok((A.cmd('h', { t: 'relic', k: 'raise' }) as any).ok, 'raised again');
+  run(A, 1);
+  ok((A.cmd('h', { t: 'relic', k: 'lower' }) as any).ok && !h.relic && h.stats.relic === 1, 'lowered by choice: kept');
+  const c0 = A.s.city.control;
+  ok((A.cmd('h', { t: 'relic', k: 'raise' }) as any).ok, 'raised a third time');
+  run(A, RELIC.chant - 1);
+  ok(h.relic && H.sites[q.id].st === 'fire', 'nothing before the chant is done');
+  run(A, 1.2);
+  ok(!h.relic && h.stats.relic === 0 && h.stats.relics === 1, 'then the stone is spent');
+  ok(near.every((o) => H.sites[o.id].st === 'ok') && H.sites[q.id].st === 'ok', `${near.length} places within ${RELIC.r} m restored, the fire is out`);
+  ok(H.sites[far.id].st === 'ruin', 'a place far away is not');
+  const sc = Object.values(A.s.scars || {}) as any[];
+  ok(!sc.some((o) => Math.hypot(o.x - q.x, o.z - q.z) < RELIC.r - 10) && sc.some((o) => Math.hypot(o.x - far.x, o.z - far.z) < 20), 'scars near it fade, far ones stay');
+  ok(A.s.city.control >= Math.min(100, c0 + RELIC.ctrl) - 1, `the Heroes gain ${RELIC.ctrl} city control`);
+  // cooldown, and getting knocked down
+  h.cash = 50000;
+  tp(h, rel.x, rel.z);
+  A.cmd('h', { t: 'shop', k: 'relic', id: rel.id });
+  ok(h.stats.relic === 1 && !(A.cmd('h', { t: 'relic', k: 'raise' }) as any).ok, `one raising every ${RELIC.cool} s`);
+  run(A, RELIC.cool);
+  ok((A.cmd('h', { t: 'relic', k: 'raise' }) as any).ok, 'then the next');
+  h.st = 'DOWNED';
+  run(A, 0.3);
+  ok(!h.relic && h.stats.relic === 1, 'a Hero knocked down drops it before it is done');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

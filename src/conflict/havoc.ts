@@ -109,7 +109,7 @@ export const RUIN = {
   fallAt: 90, // %: the city falls to the Destroyers
   standAt: 50, // %: below this a fallen city stands again
 };
-const maxHp = (q: Place) => (q.tower ? RUIN.towerHp : HAVOC.siteHp);
+export const maxHp = (q: Place) => (q.tower ? RUIN.towerHp : HAVOC.siteHp);
 /** How wrecked the city is, 0..100 (storefronts and high-rises, by state). */
 export function devastation(s: any) {
   const h: HavocState | undefined = s.havoc;

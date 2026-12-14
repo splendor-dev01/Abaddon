@@ -13,6 +13,7 @@ import { Authority, CFG, RULES_VERSION, cleanGarage } from '../src/conflict/rule
 import { cleanShd } from '../src/conflict/shields.ts';
 import { cleanSolo } from '../src/conflict/solo.ts';
 import { FRAG, cleanShop } from '../src/conflict/stores.ts';
+import { RELIC } from '../src/conflict/relic.ts';
 import { cleanCb } from '../src/conflict/comeback.ts';
 import { cleanBank, econ } from '../src/conflict/econ.ts';
 import type { Cmd, Side, Stats } from '../src/conflict/rules.ts';
@@ -65,7 +66,7 @@ export type HubOpts = {
 };
 type Client = { sock: Sock; id: string; sub: string; chatAt: number; known: Set<string>; last: number; sent?: Map<string, string> };
 
-const COMMANDS = new Set(['pos', 'start', 'hit', 'arrest', 'bribe', 'dig', 'distract', 'join', 'leave', 'hurt', 'loadout', 'equip', 'reload', 'shoot', 'drop', 'pickup', 'veh', 'vdmg', 'ram', 'repair', 'breakin', 'offence', 'respray', 'buy', 'sell', 'chop', 'insure', 'mod', 'fetch', 'release', 'job', 'race', 'quit', 'use', 'paint', 'eat', 'medkit', 'life', 'shield', 'throw', 'strip', 'solo', 'shop', 'havoc', 'play', 'bank']);
+const COMMANDS = new Set(['pos', 'start', 'hit', 'arrest', 'bribe', 'dig', 'distract', 'join', 'leave', 'hurt', 'loadout', 'equip', 'reload', 'shoot', 'drop', 'pickup', 'veh', 'vdmg', 'ram', 'repair', 'breakin', 'offence', 'respray', 'buy', 'sell', 'chop', 'insure', 'mod', 'fetch', 'release', 'job', 'race', 'quit', 'use', 'paint', 'eat', 'medkit', 'life', 'shield', 'throw', 'strip', 'solo', 'shop', 'havoc', 'play', 'bank', 'relic']);
 // a player's slow-changing details: sent once a second and to a client that has not had them yet
 const STATIC_KEYS = ['name', 'side', 'bot', 'max', 'stats', 'ar'];
 /** Largest client message the hub reads; hosts should refuse larger frames before they get here. */
@@ -342,6 +343,9 @@ export class Hub {
       if ((prog.stats as any)?.shd) (p.stats as any).shd = cleanShd((prog.stats as any).shd);
       // W5: frag grenades carried (whole number, at most FRAG.max)
       { const fr = Number((prog.stats as any)?.frag); if (Number.isInteger(fr) && fr > 0) (p.stats as any).frag = Math.min(FRAG.max, fr); }
+      // W8: Dawnstones carried, and how many raised
+      { const rl = Number((prog.stats as any)?.relic); if (Number.isInteger(rl) && rl > 0) (p.stats as any).relic = Math.min(RELIC.max, rl); }
+      { const rs = Number((prog.stats as any)?.relics); if (Number.isInteger(rs) && rs > 0) (p.stats as any).relics = Math.min(1e6, rs); }
       // W3: spare lives bought (whole number, at most lifeMax)
       { const lv = Number((prog.stats as any)?.lives); if (Number.isInteger(lv) && lv > 0) p.stats.lives = Math.min(CFG.lifeMax, lv); }
       if (prog.stats && (prog.stats as any).bank !== undefined) {

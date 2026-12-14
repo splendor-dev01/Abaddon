@@ -112,6 +112,7 @@ import { SOLO_DEBUG, updSolo } from './ui/solo-ui';
 import { STORES_DEBUG, updStores } from './ui/stores-ui';
 import { HAVOC_DEBUG, updHavoc } from './ui/havoc-ui';
 import { RUIN_DEBUG, updRuin } from './ui/ruin-ui';
+import { RELIC_DEBUG, updRelic } from './ui/relic-ui';
 import { PLAY_DEBUG, updPlay } from './ui/play-ui';
 import { PHONE_DEBUG, updPhone } from './ui/phone-ui';
 import { DANCE_DEBUG, updDanceUI } from './ui/dance-ui';
@@ -388,6 +389,7 @@ function update(dt) {
   updStores(sdt);
   updHavoc(sdt);
   updRuin(sdt);
+  updRelic(sdt);
   updPlay(sdt);
   updPhone(sdt);
   updDanceUI(sdt);
@@ -575,6 +577,7 @@ window.__fl = {
   STORES: STORES_DEBUG,
   HAVOC: HAVOC_DEBUG,
   RUIN: RUIN_DEBUG,
+  RELIC: RELIC_DEBUG,
   FANS: FANS_DEBUG,
   PLAY: PLAY_DEBUG,
   PHONE: PHONE_DEBUG,

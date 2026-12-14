@@ -13,6 +13,7 @@ import {
   type Loadout, type Zone,
 } from './arms.ts';
 import { atStoreArmory, ownsGun, shopCmd } from './stores.ts';
+import { relicCmd, tickRelic } from './relic.ts';
 import { playCmd, playEvent, tickPlay } from './comeback.ts';
 import { bankAct, bankView } from './econ.ts';
 import { havocCmd, havocView, launch, throwFrag, tickHavoc, type HavocState } from './havoc.ts';
@@ -351,7 +352,7 @@ export type Stats = { captures: number; arrested: number; escapes: number; won: 
   /** Solo (solo.ts): boxes tagged or scrubbed, landmarks found, camera bests set, shops bought, the rank paid for, and
    * the record (landmarks, camera bests, shops) */
   tags?: number; marks?: number; camPb?: number; bizBought?: number; rk?: number; solo?: import('./solo.ts').SoloRec;
-  tix?: number; homes?: number; hvD?: number; hvN?: number; wrecked?: number; torched?: number; gutted?: number; rebuilt?: number; shop?: import('./stores.ts').ShopRec;
+  tix?: number; homes?: number; hvD?: number; hvN?: number; wrecked?: number; torched?: number; gutted?: number; relic?: number; relics?: number; rebuilt?: number; shop?: import('./stores.ts').ShopRec;
   meals?: number; kitsUsed?: number; refills?: number; lives?: number; shd?: string; frag?: number; streak?: number; lastDay?: number; days?: number; stars?: number; cb?: import('./comeback.ts').CbRec;
   /** N18: only in the saved account row (server/hub.ts progress), never kept in stats while playing */
   bank?: number; led?: import('./econ.ts').Tx[]; dly?: { day: number; base: Record<string, number>; done: string[] } };
@@ -415,6 +416,9 @@ export type Player = {
   kits?: number;
   /** W3: when the last instant refill was; until when a spare life's moment of grace lasts (no damage). */
   refAt?: number;
+  /** W8: raising the Dawnstone (relic.ts), and when one was last raised */
+  relic?: { t0: number; x: number; z: number };
+  relicAt?: number;
   graceTo?: number;
   ateAt?: number;
   kitAt?: number;
@@ -682,6 +686,7 @@ export type Cmd =
   | { t: 'reload'; n?: number }
   | { t: 'shoot'; to?: string; ry: number; aim?: boolean; n?: number; x?: number; z?: number }
   | { t: 'havoc'; k: string; id?: string; n?: number }
+  | { t: 'relic'; k: string; n?: number }
   | { t: 'play'; k: 'go' | 'quit'; id?: string; not?: string; n?: number }
   | { t: 'bank'; k: 'deposit' | 'withdraw' | 'send'; amt?: number; to?: string; rid?: string; n?: number }
   | { t: 'drop'; n?: number }
@@ -822,6 +827,8 @@ export class Authority {
         return soloCmd(this as any, p, c);
       case 'havoc':
         return havocCmd(this as any, p, c);
+      case 'relic':
+        return relicCmd(this as any, p, c);
       case 'play':
         return playCmd(this as any, p, c);
       case 'bank':
@@ -2843,6 +2850,7 @@ export class Authority {
     tickSolo(this as any);
     tickHavoc(this as any, dt);
     tickScars(s, dt);
+    tickRelic(this as any);
     tickPlay(this as any);
     this.tickPulse();
     this.tickBurn();
@@ -3249,6 +3257,8 @@ export class Authority {
         tele: p.tele,
         atk: p.atk || 0,
         em: p.em || 0,
+        // W8: raising the Dawnstone (since when), so everyone sees the stone held up
+        ...(p.relic ? { rk: p.relic.t0 } : {}),
         ry: p.ry,
         stats: p.stats,
         // what others see: the weapon in hand, its shots (count, target, hits), reloading, the armour worn
@@ -3266,6 +3276,8 @@ export class Authority {
               kits: p.kits || 0,
               lives: p.stats.lives || 0,
               frag: p.stats.frag || 0,
+              relic: p.stats.relic || 0,
+              relicAt: p.relicAt ?? -1e9,
               refAt: p.refAt ?? -1e9,
               kit: {
                 w: k.w,

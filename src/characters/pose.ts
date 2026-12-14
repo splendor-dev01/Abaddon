@@ -8,6 +8,7 @@ import { groundAt } from '../world/district';
 import { poseGun, restoreGunPose } from '../combat/guns';
 import { shieldPose } from '../combat/shields-fx';
 import { throwPose } from '../combat/throw-fx';
+import { relicPose } from '../combat/relic-pose';
 import { danceOverlay, restoreDance } from './dances';
 export const ease = (t) => t * t * (3 - 2 * t);
 const ATTACK_CLIP = {
@@ -377,6 +378,8 @@ export function pose(f, dt) {
   if (f.dead <= 0 && !dancing && (f.shRaise > 0.01 || f.ouchT > 0)) shieldPose(h, f, _x);
   // W5: throwing a grenade
   if (f.throwT > 0) f.dead <= 0 && !dancing ? throwPose(h, f, _x, dt) : (f.throwT = 0);
+  // W8: the Dawnstone held up
+  if (f.relicUp > 0 && f.dead <= 0 && !dancing) relicPose(h, f, _x);
   if (r.cape) {
     const a = 0.12 + Math.min(f.speed / 9, 1) * 0.85 + Math.sin(T0 * 3 + f.id) * 0.04 + (air ? 0.4 : 0);
     h.addWorldRot('Cape', _x, a);
