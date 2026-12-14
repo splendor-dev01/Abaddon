@@ -197,7 +197,7 @@ body.hud2 #pulsePill .hx-x{pointer-events:auto}
 .act-i.act-go{border-color:rgba(61,220,132,.55);background:rgba(61,220,132,.12)}
 .act-i.info,.act-i:disabled{cursor:default;opacity:.75;background:transparent}
 @media (pointer:coarse),(max-height:500px){
-  .act-sheet{top:max(8px,env(safe-area-inset-top));right:auto;left:50%;transform:translateX(-50%);max-height:calc(100vh - 16px);width:min(440px,94vw)}
+  .act-sheet{top:max(8px,env(safe-area-inset-top));right:auto;left:50%;transform:translateX(-50%);max-height:calc(100vh - 128px);width:min(440px,94vw)}
   .act-i{min-height:52px}
 }
 /* the chat panel opened from Menu has its own close button */

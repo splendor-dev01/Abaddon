@@ -13,10 +13,12 @@ import {
 } from './arms.ts';
 import { atStoreArmory, ownsGun, shopCmd } from './stores.ts';
 import { havocCmd, havocView, launch, tickHavoc, type HavocState } from './havoc.ts';
-import { soloCmd, soloMove, tickSolo, tagsView, type TagState } from './solo.ts';
+import { soloCmd, soloMove, tickSolo, tagsView, LANDMARKS, SOLO, type TagState } from './solo.ts';
+import { econ, pay } from './econ.ts';
 import { tickYard, yardHit, YARD } from './yard.ts';
 import { COPS, chaseClock, chaseSpot, hurtUnit, ramUnit, tickCops } from './cops.ts';
 import { stripGo, stripJoin, stripLeave, stripOpen, stripView, tickStrip, type StripRace } from './strip.ts';
+import { cleanComeback, activityStars, dailyFeatured, dailySeed, grantUnlocks, nextUnlock, type ComebackRecord } from './comeback.ts';
 
 export type Side = 'h' | 'v';
 export type PState = 'ACTIVE' | 'DOWNED' | 'ARRESTED' | 'IMPRISONED';
@@ -335,7 +337,7 @@ export type Stats = { captures: number; arrested: number; escapes: number; won: 
    * the record (landmarks, camera bests, shops) */
   tags?: number; marks?: number; camPb?: number; bizBought?: number; rk?: number; solo?: import('./solo.ts').SoloRec;
   tix?: number; homes?: number; hvD?: number; hvN?: number; wrecked?: number; rebuilt?: number; shop?: import('./stores.ts').ShopRec;
-  meals?: number; kitsUsed?: number; streak?: number; lastDay?: number; dly?: { day: number; base: Record<string, number>; done: string[] } };
+  meals?: number; kitsUsed?: number; streak?: number; lastDay?: number; dly?: { day: number; base: Record<string, number>; done: string[] }; comeback?: ComebackRecord };
 /** Launch: three contracts a day, the same for everyone, drawn from this pool by the day's number. Progress is counted
  * from the authority's own stats, so only things the authority decided count. */
 export const DAILY = [
@@ -646,7 +648,8 @@ export type Cmd =
   | { t: 'shoot'; to?: string; ry: number; aim?: boolean; n?: number; x?: number; z?: number }
   | { t: 'havoc'; k: string; id?: string; n?: number }
   | { t: 'drop'; n?: number }
-  | { t: 'pickup'; id: string; n?: number };
+  | { t: 'pickup'; id: string; n?: number }
+  | { t: 'comeback'; k: 'daily' | 'play'; id?: string; n?: number };
 export type Result = { ok: boolean; why?: string; a?: any };
 /**
  * A decided outcome the authority reports to whoever hosts it (server/war.ts scores the global war from these). Only
@@ -796,6 +799,7 @@ export class Authority {
       case 'distract':
         return this.distract(p);
       case 'leave':
+        this.endComeback(p);
         p.online = false;
         return { ok: true };
       case 'loadout':
@@ -810,6 +814,8 @@ export class Authority {
         return this.drop(p);
       case 'pickup':
         return this.pickup(p, c.id);
+      case 'comeback':
+        return c.k === 'daily' ? this.comebackDaily(p) : c.k === 'play' ? this.comebackPlay(p, c.id) : { ok: false, why: 'unknown comeback action' };
     }
     return { ok: false, why: 'unknown command' };
   }
@@ -1527,6 +1533,68 @@ export class Authority {
       if (d >= lo && d <= hi) return q;
     }
     return fromGrid(ST_S[12], AVE_T[3]);
+  }
+  comebackRecord(p: Player): ComebackRecord {
+    return (p.stats.comeback = cleanComeback(p.stats.comeback));
+  }
+  comebackDaily(p: Player): Result {
+    const day = dayOf(this.s.now);
+    return { ok: true, a: { ...dailyFeatured(day), seed: dailySeed(day), next: nextUnlock(this.comebackRecord(p)), totalStars: this.comebackRecord(p).totalStars } };
+  }
+  /** One-tap entry into one of today's three seeded existing landmark activities. */
+  comebackPlay(p: Player, requestedId?: string): Result {
+    const record = this.comebackRecord(p);
+    if (record.session || p.job) return { ok: false, why: 'Finish your current activity first.' };
+    const day = dayOf(this.s.now);
+    const daily = dailyFeatured(day);
+    const offer = requestedId ? daily.events.find((e) => e.id === requestedId) : daily.events.find((e) => !record.claimed.includes(`${day}:${e.id}`));
+    if (!offer) return { ok: false, why: 'That is not one of today’s featured events.' };
+    const claimKey = `${day}:${offer.id}`;
+    if (record.claimed.includes(claimKey)) return { ok: false, why: 'You have completed this featured event today. Try another route.' };
+    const target = LANDMARKS.find((l) => l.id === offer.id);
+    if (!target) return { ok: false, why: 'That landmark is unavailable.' };
+    const found = p.stats.solo?.mk || [];
+    record.session = { activity: 'landmark', started: this.s.now, baselineHp: p.hp, minHp: p.hp, baselineEarned: econ(this, p).earned, target: target.id, targetKnown: found.includes(target.id), eventId: offer.id, day, bonus: offer.bonus };
+    return { ok: true, a: { activity: 'landmark', id: offer.id, bonus: offer.bonus, objective: `Visit ${target.name}.`, target: { x: target.x, z: target.z, label: target.name } } };
+  }
+  settleComeback(p: Player, damage: number) {
+    const record = this.comebackRecord(p), session = record.session;
+    if (!session) return;
+    record.session = undefined;
+    const seconds = Math.max(1, Math.floor(this.s.now - session.started));
+    const stars = activityStars(seconds, damage);
+    if (!stars) return;
+    const activity = session.activity;
+    const measuredEarned = SOLO.markPay;
+    if (activity === 'landmark' && session.targetKnown) pay(this as any, p, measuredEarned, 'b', 'comeback', 'Featured landmark');
+    const bonusEarned = activity === 'landmark' ? Math.round(measuredEarned * (session.bonus - 1)) : 0;
+    if (bonusEarned > 0) pay(this as any, p, bonusEarned, 'b', 'comeback', 'Featured event bonus');
+    const totalEarned = measuredEarned + bonusEarned;
+    if (session.eventId) record.claimed.push(`${session.day}:${session.eventId}`);
+    const old = record.best[activity];
+    if (!old || stars > old.stars || (stars === old.stars && seconds < old.seconds)) record.best[activity] = { stars, seconds, damage: Math.max(0, Math.floor(damage)) };
+    record.totalStars += stars;
+    const unlocked = grantUnlocks(record);
+    record.lastSummary = { activity, stars, seconds, earned: totalEarned, totalStars: record.totalStars, ...(session.eventId ? { eventId: session.eventId } : {}) };
+    this.ev('comeback', `${activity === 'landmark' ? 'Landmark tour' : 'Courier'} complete · ${stars} star${stars === 1 ? '' : 's'} · $${totalEarned} earned · ${record.totalStars} total stars.`, { to: p.id, a: { ...record.lastSummary, unlocked, next: nextUnlock(record) || null } });
+  }
+  endComeback(p: Player) {
+    const record = this.comebackRecord(p), session = record.session;
+    if (!session) return;
+    const seconds = Math.max(0, Math.floor(this.s.now - session.started));
+    const earned = Math.max(0, econ(this, p).earned - session.baselineEarned);
+    record.session = undefined;
+    record.lastSummary = { activity: session.activity, stars: 0, seconds, earned, totalStars: record.totalStars, ...(session.eventId ? { eventId: session.eventId } : {}), partial: true };
+    const next = nextUnlock(record);
+    this.ev('comeback', `Session summary · $${earned} earned · ${record.totalStars} stars total${next ? ` · ${next.at - record.totalStars} to ${next.title}` : ''}.`, { to: p.id, a: { ...record.lastSummary, next: next || null } });
+  }
+  tickComeback(p: Player) {
+    const session = p.stats.comeback?.session;
+    if (!session) return;
+    session.minHp = Math.min(session.minHp, p.hp);
+    if (session.activity !== 'landmark' || !session.target) return;
+    const target = LANDMARKS.find((l) => l.id === session.target);
+    if (target && dist(p.x, p.z, target.x, target.z) <= 35) this.settleComeback(p, Math.max(0, session.baselineHp - session.minHp));
   }
   /** A driving job: a taxi fare (in a taxi), a parcel delivery (any car), or recovering an abandoned stolen car. */
   startJob(p: Player, k?: string): Result {
@@ -2727,6 +2795,7 @@ export class Authority {
     tickStrip(this as any, dt);
     tickYard(this as any, dt, PRISON.cells);
     tickSolo(this as any);
+    for (const p of Object.values(s.players)) this.tickComeback(p);
     tickHavoc(this as any, dt);
     this.tickPulse();
     this.tickBurn();
@@ -3191,7 +3260,7 @@ export class Authority {
     const taken: string[] = [];
     if (s.taken) for (const k in s.taken) if (s.taken[k] > s.now && taken.length < 200) taken.push(k);
     return {
-      now: s.now, seq: s.seq, city: s.city, incidents: s.incidents, officers: s.officers, prison: s.prison, siteCool: s.siteCool, players, events: s.events, items: s.items || {}, taken,
+      now: s.now, seq: s.seq, comebackDaily: dailyFeatured(dayOf(s.now)), city: s.city, incidents: s.incidents, officers: s.officers, prison: s.prison, siteCool: s.siteCool, players, events: s.events, items: s.items || {}, taken,
       units: s.units || {}, blocks: s.blocks || {}, board: s.board || {}, convoy: s.convoy || null, strip: stripView(s.strip), tags: tagsView(s.tags), havoc: havocView(s), pulse: s.pulse && s.pulse.st !== 'done' ? s.pulse : null,
       // players' own cars parked in the street (everyone sees them; only the owner can open them)
       parked: Object.values(s.cars || {})

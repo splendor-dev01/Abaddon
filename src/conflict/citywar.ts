@@ -20,7 +20,7 @@ import { highlight } from '../share/clips';
 import { camFlash, setSolo, soloResult } from '../ui/solo-ui';
 import { shopResult } from '../ui/stores-ui';
 import { blastEvent, havocResult, setHavoc } from '../ui/havoc-ui';
-import { MINI_HOOK } from '../ui/minimap';
+import { MINI_HOOK, MISSION } from '../ui/minimap';
 import { feedLine } from '../ui/hud';
 import { astar, nearestNode } from '../navigation/nav';
 import { NODES } from '../world/streets';
@@ -251,6 +251,14 @@ function onResult(c, r) {
     if (c.t === 'shoot' || (c.t === 'reload' && r.why === 'Magazine full.')) return;
   }
   if (c.t === 'eat' || c.t === 'medkit') return healResult(c, r);
+  if (c.t === 'comeback') {
+    if (!r.ok) { if (r.why) cwToast(r.why); return; }
+    if (c.k === 'play' && r.a?.target) {
+      MISSION.place = r.a.target;
+      cwToast(`Featured landmark started · ${r.a.bonus}× bonus. ${r.a.objective}`);
+    } else cwToast('Today’s shared featured events are ready in Activities.');
+    return;
+  }
   if (c.t === 'strip') return void (!r.ok && r.why && cwToast(r.why));
   if (c.t === 'shop') {
     const why = shopResult(c, r);
@@ -718,6 +726,7 @@ function events(v: View) {
     // City Pulse: the surprises the authority puts in the city (pulse-ui.ts)
     if (e.k === 'pulse') pulseEvent(e, mine ? mine.side : 'h');
     if (e.k === 'daily' && e.to === me) cwToast(e.m);
+    if (e.k === 'comeback' && e.to === me) { cwBanner(e.a?.partial ? 'Session summary' : 'Run complete', e.m, mine ? mine.side : 'h'); if (e.a?.next) cwToast(`${e.a.next.at - e.a.totalStars} stars to ${e.a.next.title}.`); }
     if (e.k === 'strip' && e.to === me) cwToast(e.m);
     // solo activities (solo-ui.ts): camera readings, landmarks, ranks, takings
     if (e.to === me && (e.k === 'cam' || e.k === 'solo' || e.k === 'mark')) cwToast(e.m);
