@@ -645,6 +645,10 @@ function savedLoadout(side: 'h' | 'v') {
     return null;
   }
 }
+/** Open the loadout panel (the gun store and home cards: stores-ui.ts). */
+export function openLoadout() {
+  if (lpanel && lpanel.hidden) toggleLoadout();
+}
 function toggleLoadout() {
   if (!lpanel.hidden) {
     lpanel.hidden = true;

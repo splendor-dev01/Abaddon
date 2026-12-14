@@ -18,6 +18,7 @@ import { BOT_HOOK, resetBots } from '../combat/ai';
 import { pulseEvent, setPulse } from './pulse-ui';
 import { highlight } from '../share/clips';
 import { camFlash, setSolo, soloResult } from '../ui/solo-ui';
+import { shopResult } from '../ui/stores-ui';
 import { MINI_HOOK } from '../ui/minimap';
 import { feedLine } from '../ui/hud';
 import { astar, nearestNode } from '../navigation/nav';
@@ -250,6 +251,10 @@ function onResult(c, r) {
   }
   if (c.t === 'eat' || c.t === 'medkit') return healResult(c, r);
   if (c.t === 'strip') return void (!r.ok && r.why && cwToast(r.why));
+  if (c.t === 'shop') {
+    const why = shopResult(c, r);
+    return void (why && cwToast(why));
+  }
   if (c.t === 'solo') {
     const why = soloResult(c, r);
     return void (why && cwToast(why));

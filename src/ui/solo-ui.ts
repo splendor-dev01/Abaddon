@@ -36,7 +36,7 @@ const side = () => (SOLOV.me ? SOLOV.me.side : (S as any).side === 'v' ? 'v' : '
 
 /* ---------------------------------------------------------------- where things stand on the street */
 /** The sidewalk corner of an intersection nearest its centre (within r), a little in from the kerb. */
-function sidewalkCorner(x: number, z: number, maxR: number) {
+export function sidewalkCorner(x: number, z: number, maxR: number) {
   const gi = DIST.gi;
   if (!gi) return null;
   const g = toGrid(x, z);
@@ -564,6 +564,7 @@ export function updSolo(dt: number) {
 }
 
 /* ---------------------------------------------------------------- the Activities sheet */
+/** Store pins and their Activities rows live in stores-ui.ts. */
 export function soloRows(
   row: (label: string, sub: string, on: (() => void) | null, cls?: string) => void,
   pin: (x: number, z: number, label: string, k: string) => void,

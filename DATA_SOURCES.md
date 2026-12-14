@@ -256,6 +256,7 @@ taken from map data). They follow the designs in the owner's key art and contain
   (11th Ave & W 46th St, 10th Ave & W 38th St, 8th Ave & W 55th St), positioned from the street grid in
   `public/data/nyc-midtown.json`. Their signs are drawn at runtime on a canvas.
 - Food spots and pharmacies (`FOOD` in `src/conflict/rules.ts`: a halal cart, a deli, a slice joint, a taco truck, a diner, three pharmacies) are fictional businesses placed at real Midtown intersections from the same street grid; their prices and the health they restore are game rules, not real data.
+- Stores (`STORES` and `HOMES` in `src/conflict/stores.ts`: three gun stores, four bodegas, two clothing stores, a realty office and three apartments) are fictional businesses and homes placed at real Midtown intersections from the same street grid. Their names, prices, the health a snack restores, the scratch-ticket odds and the designer colourways are game rules and original designs, not real data. Store signs are drawn at runtime on a canvas (no image assets). Money is in-game only.
 - Tyre and engine smoke, skid marks, indicator ticks and the siren are generated at runtime (shaders and Web Audio).
 
 ## Vehicles V3–V6: places, routes and names

@@ -5,6 +5,8 @@ import { badName, cleanText } from '../src/conflict/filter.ts';
 import { COPS } from '../src/conflict/cops.ts';
 import { CYCLE, INMATE_N, YARD, YARD_CFG, inmateAt, inmatePos } from '../src/conflict/yard.ts';
 import { CAMERAS, LANDMARKS, RANKS, SHOPS, SOLO, TAG_SPOTS, cleanSolo, rankOf, safeOf, xpFor, xpOf } from '../src/conflict/solo.ts';
+import { HOMES, LOOKS, SNACKS, STORE, STORES, TIX_TABLE, cleanShop } from '../src/conflict/stores.ts';
+import { WEAPONS, ARMORS } from '../src/conflict/arms.ts';
 import { STRIP, curveDist, curveTime, laneXZ, onStrip } from '../src/conflict/strip.ts';
 import { BREAKIN, classForSlot, slotKey, tierForSlot } from '../src/vehicles/specs.ts';
 import { AVE_T, ST_S, fromGrid, nextWaypoint, roadName, snapRoad, toGrid } from '../src/vehicles/grid.ts';
@@ -2038,6 +2040,101 @@ section('Police are people in cars: they can be beaten, they give up, they never
   C.s.now += COPS.calmFor + 1;
   C.addHeat(z, 2);
   ok((z.heat || 0) === 2, 'after that a new crime starts a new chase');
+}
+
+section('Stores: things to buy, every sale the authority\'s (N6)');
+{
+  const A = mk(211);
+  A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  const p = A.s.players.v;
+  run(A, 0.3);
+  const tp = (x: number, z: number) => { p.x = x; p.z = z; p.pt = A.s.now; };
+  const gun = STORES.find((s) => s.kind === 'gun')!;
+  const bod = STORES.find((s) => s.kind === 'bodega')!;
+  const clo = STORES.find((s) => s.kind === 'clothes')!;
+  const rea = STORES.find((s) => s.kind === 'realty')!;
+  // every store and home stands on a real Midtown intersection, and none share a corner with another
+  const all = [...STORES, ...HOMES];
+  ok(all.every((q) => Number.isFinite(q.x) && Number.isFinite(q.z)), 'every store is on the map');
+  ok(all.every((a, i) => all.every((b, j) => i === j || Math.hypot(a.x - b.x, a.z - b.z) > 30)), 'no two on the same corner');
+  ok(TIX_TABLE.reduce((a, [c, v]) => a + c * v, 0) < STORE.tixCost, 'a scratch ticket pays back less than it costs on average');
+  // far away: nothing sold
+  tp(gun.x + 200, gun.z);
+  p.cash = 10000;
+  ok(!A.cmd('v', { t: 'shop', k: 'ammo', id: gun.id }).ok, 'not at the store: refused');
+  ok(!A.cmd('v', { t: 'shop', k: 'ammo', id: 'nope' }).ok, 'no such store: refused');
+  tp(gun.x, gun.z);
+  // ammunition: only when short, and to exactly a full load
+  const k = A.kit(p);
+  ok(!A.cmd('v', { t: 'shop', k: 'ammo', id: gun.id }).ok && p.cash === 10000, 'a full load: nothing to buy, nothing charged');
+  const gid = k.w.find((id: string) => id && WEAPONS[id].mag)!;
+  k.ammo[gid].r = 0;
+  let r = A.cmd('v', { t: 'shop', k: 'ammo', id: gun.id });
+  ok(r.ok && p.cash === 10000 - STORE.ammo && k.ammo[gid].r + k.ammo[gid].m === WEAPONS[gid].mag + WEAPONS[gid].reserve, `ammunition: -$${STORE.ammo}, a full load again`);
+  ok(A.atArmory(p), 'a gun store counts as an armory (loadout changes)');
+  // armour
+  k.lo.a = ['vest_l']; k.worn = { vest_l: 3 };
+  r = A.cmd('v', { t: 'shop', k: 'armor', id: gun.id });
+  ok(r.ok && k.worn.vest_l === ARMORS.vest_l.dur, 'armour repaired to new');
+  ok(!A.cmd('v', { t: 'shop', k: 'armor', id: gun.id }).ok, 'like new: nothing to repair');
+  // in a car: no
+  // the wrong store sells nothing of the others
+  ok(!A.cmd('v', { t: 'shop', k: 'snack', id: gun.id, item: 'coffee' }).ok, 'a gun store sells no coffee');
+  // bodega: snacks heal, with a cooldown; not at full health
+  tp(bod.x, bod.z);
+  p.hp = p.max;
+  ok(!A.cmd('v', { t: 'shop', k: 'snack', id: bod.id, item: 'hotdog' }).ok, 'full health: no snack');
+  p.hp = p.max - 100; p.lastHurt = -1e9;
+  let c0 = p.cash;
+  r = A.cmd('v', { t: 'shop', k: 'snack', id: bod.id, item: 'hotdog' });
+  const hd = SNACKS.find((q) => q.id === 'hotdog')!;
+  ok(r.ok && p.cash === c0 - hd.price && p.hp === p.max - 100 + hd.hp, `hot dog: -$${hd.price}, +${hd.hp} health`);
+  ok(!A.cmd('v', { t: 'shop', k: 'snack', id: bod.id, item: 'coffee' }).ok, 'snack cooldown');
+  ok(!A.cmd('v', { t: 'shop', k: 'snack', id: bod.id, item: 'caviar' }).ok, 'unknown item: refused');
+  // scratch tickets: the authority's random number, a daily cap, wins paid in full
+  let spent = 0, won = 0, n = 0;
+  for (let i = 0; i < 20; i++) {
+    c0 = p.cash;
+    r = A.cmd('v', { t: 'shop', k: 'tix', id: bod.id, item: '', won: 500 } as any);
+    if (!r.ok) break;
+    n++; spent += STORE.tixCost; won += r.a.won;
+    ok(p.cash === c0 - STORE.tixCost + r.a.won, 'ticket ' + n + ': paid what the authority drew');
+  }
+  ok(n === STORE.tixDay, `${n} tickets a day, then refused`);
+  A.s.now += 86400;
+  ok(A.cmd('v', { t: 'shop', k: 'tix', id: bod.id }).ok, 'a new day: tickets again');
+  // clothing: a look once, never twice
+  tp(clo.x, clo.z);
+  const lk = LOOKS[0];
+  c0 = p.cash;
+  ok(A.cmd('v', { t: 'shop', k: 'look', id: clo.id, item: lk.id }).ok && p.cash === c0 - lk.price, `${lk.name}: -$${lk.price}`);
+  ok(!A.cmd('v', { t: 'shop', k: 'look', id: clo.id, item: lk.id }).ok && p.cash === c0 - lk.price, 'bought already: no second charge');
+  p.cash = 1;
+  ok(!A.cmd('v', { t: 'shop', k: 'look', id: clo.id, item: LOOKS[1].id }).ok && p.cash === 1, 'not enough money: refused');
+  // realty: a home; rest there and lie low
+  tp(rea.x, rea.z);
+  p.cash = HOMES[0].price;
+  ok(A.cmd('v', { t: 'shop', k: 'home', id: rea.id, item: HOMES[0].id }).ok && p.cash === 0, `bought ${HOMES[0].name}`);
+  ok(!A.cmd('v', { t: 'shop', k: 'home', id: rea.id, item: HOMES[0].id }).ok, 'no buying it twice');
+  ok(!A.cmd('v', { t: 'shop', k: 'rest' }).ok, 'rest only at home');
+  const h = HOMES[0];
+  tp(h.x, h.z);
+  ok(A.atArmory(p), 'home counts as an armory');
+  p.hp = 10; k.ammo[gid].r = 0; p.lastHurt = -1e9;
+  r = A.cmd('v', { t: 'shop', k: 'rest' });
+  ok(r.ok && p.hp === p.max && k.ammo[gid].r + k.ammo[gid].m === WEAPONS[gid].mag + WEAPONS[gid].reserve, 'rest: full health and ammunition, free');
+  ok(!A.cmd('v', { t: 'shop', k: 'rest' }).ok, 'rest cooldown');
+  ok(!A.cmd('v', { t: 'shop', k: 'low' }).ok, 'lie low: nobody is looking');
+  A.addHeat(p, 2);
+  p.seenAt = A.s.now;
+  ok(!A.cmd('v', { t: 'shop', k: 'low' }).ok && (p.heat || 0) === 2, 'just seen: cannot lie low');
+  p.seenAt = A.s.now - STORE.lowSeen - 1;
+  A.s.units = {};
+  ok(A.cmd('v', { t: 'shop', k: 'low' }).ok && (p.heat || 0) === 0, 'out of sight at home: the heat is gone');
+  // the record travels with the account, cleaned
+  const cs = cleanShop({ looks: [lk.id, 'gold', lk.id], homes: [h.id, 'mansion'], tix: { d: 3, n: 999 }, rest: 5 });
+  ok(cs.looks.length === 1 && cs.homes.length === 1 && cs.tix.n === STORE.tixDay && cs.rest < 0, 'saved records: only known ids, sane numbers, no clocks');
+  ok(JSON.stringify(cleanShop(JSON.parse(JSON.stringify(p.stats.shop)))) !== '' && cleanShop(p.stats.shop).homes[0] === h.id, 'a saved home survives a reload');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

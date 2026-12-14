@@ -62,10 +62,11 @@ export function refreshMenu(rebuild) {
   const P = side === 'h' ? HERO_P : VILL_P,
     pr = $('presets');
   pr.textContent = '';
-  P.forEach((p) => {
+  // colourways bought at a clothing store (stores-ui.ts) come after the faction presets
+  [...P, ...(((S as any).ownLooks || []) as any[]).map((l) => ({ n: l.name, su: l.su, ac: l.ac, gl: l.gl, own: 1 }))].forEach((p: any) => {
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'preset';
+    b.className = 'preset' + (p.own ? ' bought' : '');
     b.innerHTML = swatch(p) + '<span></span>';
     b.lastChild.textContent = p.n;
     b.setAttribute('aria-pressed', S.skin.su === p.su && S.skin.ac === p.ac && S.skin.gl === p.gl ? 'true' : 'false');

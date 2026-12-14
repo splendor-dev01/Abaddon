@@ -11,6 +11,7 @@ import {
   WEAPONS, ARMORS, ARMORY_R, DEPOTS, LOADOUT_WINDOW, cleanLoadout, falloff, hitChance, pickZone, absorb, ZONE_MUL,
   type Loadout, type Zone,
 } from './arms.ts';
+import { atStoreArmory, shopCmd } from './stores.ts';
 import { soloCmd, soloMove, tickSolo, tagsView, type TagState } from './solo.ts';
 import { tickYard, yardHit, YARD } from './yard.ts';
 import { COPS, chaseClock, chaseSpot, hurtUnit, ramUnit, tickCops } from './cops.ts';
@@ -332,6 +333,7 @@ export type Stats = { captures: number; arrested: number; escapes: number; won: 
   /** Solo (solo.ts): boxes tagged or scrubbed, landmarks found, camera bests set, shops bought, the rank paid for, and
    * the record (landmarks, camera bests, shops) */
   tags?: number; marks?: number; camPb?: number; bizBought?: number; rk?: number; solo?: import('./solo.ts').SoloRec;
+  tix?: number; homes?: number; shop?: import('./stores.ts').ShopRec;
   meals?: number; kitsUsed?: number; streak?: number; lastDay?: number; dly?: { day: number; base: Record<string, number>; done: string[] } };
 /** Launch: three contracts a day, the same for everyone, drawn from this pool by the day's number. Progress is counted
  * from the authority's own stats, so only things the authority decided count. */
@@ -617,6 +619,7 @@ export type Cmd =
   | { t: 'eat' | 'medkit'; k?: 'buy' | 'use'; n?: number }
   | { t: 'strip'; k: 'open' | 'join' | 'leave' | 'go'; stake?: number; bots?: number; n?: number }
   | { t: 'solo'; k: 'tag' | 'buy' | 'collect'; id: string; n?: number }
+  | { t: 'shop'; k: string; id?: string; item?: string; n?: number }
   | { t: 'join'; name: string; side: Side; bot?: boolean; gd?: number; n?: number }
   | { t: 'pos'; x: number; z: number; ry?: number; a?: number; em?: number; n?: number }
   | { t: 'veh'; on: boolean; kind?: string; vid?: string; slot?: { x: number; z: number; k: string }; jack?: { x: number; z: number; k: string; c?: number }; color?: number; n?: number }
@@ -768,6 +771,8 @@ export class Authority {
         return c.k === 'open' ? stripOpen(this as any, p, c.stake, c.bots) : c.k === 'join' ? stripJoin(this as any, p) : c.k === 'leave' ? stripLeave(this as any, p) : c.k === 'go' ? stripGo(this as any, p) : { ok: false, why: 'unknown' };
       case 'solo':
         return soloCmd(this as any, p, c);
+      case 'shop':
+        return shopCmd(this as any, p, c, WEAPONS, ARMORS);
       case 'quit':
         return this.quit(p);
       case 'hurt':
@@ -2055,7 +2060,7 @@ export class Authority {
     if (p.hp >= p.max) return { ok: false, why: 'You are not hungry: your health is full.' };
     if (s.now - (p.ateAt ?? -1e9) < CFG.mealCool) return { ok: false, why: `You just ate. Try again in ${Math.ceil(CFG.mealCool - (s.now - p.ateAt!))} s.` };
     if (s.now - p.lastHurt < 3) return { ok: false, why: 'Not while you are under fire.' };
-    if (p.cash < CFG.mealCost) return { ok: false, why: `A meal is $${CFG.mealCost}. You have ${p.cash}.` };
+    if (p.cash < CFG.mealCost) return { ok: false, why: `A meal is $${CFG.mealCost}. You have $${p.cash}.` };
     p.cash -= CFG.mealCost;
     p.ateAt = s.now;
     p.stats.meals = (p.stats.meals || 0) + 1;
@@ -2070,7 +2075,7 @@ export class Authority {
     if (p.veh) return { ok: false, why: 'Get out of the car first.' };
     if (!FOOD.some((q) => q.kind === 'rx' && dist(q.x, q.z, p.x, p.z) < CFG.foodR)) return { ok: false, why: 'First-aid kits are sold at pharmacies. They are on your map.' };
     if ((p.kits || 0) >= CFG.kitMax) return { ok: false, why: `You can carry ${CFG.kitMax} kits.` };
-    if (p.cash < CFG.kitCost) return { ok: false, why: `A first-aid kit is $${CFG.kitCost}. You have ${p.cash}.` };
+    if (p.cash < CFG.kitCost) return { ok: false, why: `A first-aid kit is $${CFG.kitCost}. You have $${p.cash}.` };
     p.cash -= CFG.kitCost;
     p.kits = (p.kits || 0) + 1;
     this.ev('heal', `First-aid kit bought (${p.kits}/${CFG.kitMax}).`, { to: p.id });
@@ -2434,7 +2439,8 @@ export class Authority {
   atArmory(p: Player) {
     const b = this.bases[p.side];
     if (dist(p.x, p.z, b.x, b.z) <= ARMORY_R * 2) return true;
-    return DEPOTS.some((d) => dist(p.x, p.z, d.x, d.z) <= ARMORY_R);
+    if (DEPOTS.some((d) => dist(p.x, p.z, d.x, d.z) <= ARMORY_R)) return true;
+    return atStoreArmory(p); // a gun store, or the player's own home (stores.ts)
   }
   loadout(p: Player, c: { w: string[]; a: string[] }): Result {
     if (p.st !== 'ACTIVE') return { ok: false, why: 'not active' };
