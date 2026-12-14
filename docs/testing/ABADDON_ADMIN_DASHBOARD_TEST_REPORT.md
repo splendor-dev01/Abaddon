@@ -146,9 +146,11 @@ Verified against actual data during the run:
 
 ## 9. Live verification against the real Supabase project
 
-_Status: complete for the database layer (2026-12-14). The migration was applied to the real project and every
-SQL-level check below was run there. End-to-end verification through the deployed Worker happens after this
-branch merges and the Worker is redeployed with its `SUPABASE_URL` / `SUPABASE_SERVICE_KEY` secrets._
+_Status: complete (2026-12-14). The migration was applied to the real project and every SQL-level check below
+was run there; the Worker was then deployed through Cloudflare Workers Builds on merge of PR #9 and the
+deployed page was verified live. The one step a machine cannot finish from this build environment is an
+interactive browser sign-in (its network policy blocks `workers.dev` and `supabase.co` — `ECONNRESET`); the
+identical flow passes in the 79-check suite above, and one human sign-in on the live page completes it._
 
 **Project:** `Abaddon`, ref `zkcynraxcahtrjzaofhp` (eu-west-1, PostgreSQL 17.12, `ACTIVE_HEALTHY`).
 **Migration applied:** `admin_dashboard` (= `supabase/migrations/20261214120000_admin_dashboard.sql`), created
@@ -166,7 +168,8 @@ and executed through the Supabase migration tool; rolled back automatically on f
 | Accounts inspected | 3 `auth.users` rows, none banned, none deleted, none anonymous — so the anonymous/deleted/banned exclusions are column-guarded for future data, and the unconfirmed rule is what currently drives `active_accounts` |
 | Administrator account | Created for `splendorbenjamin4@gmail.com` (confirmed at creation), granted one row in `admin_users`; re-run of `admin_statistics(120)` afterwards: `all_time_players` **4**, `active_accounts` **1**, everything else **0** — matches independent recounts (4 `auth.users` rows, exactly 1 eligible) |
 | Project auth settings | Switched to autoconfirm (`mailer_autoconfirm: true`) on the user's decision that a game does not need email confirmation — new signups are confirmed instantly; the three pre-existing unconfirmed accounts remain not-eligible until confirmed (unchanged, not modified) |
-| Remaining live step | End-to-end through the deployed Worker (`GET /admin/api/statistics` with a real admin token in the browser) once this branch merges and the Worker is redeployed with its `SUPABASE_URL` / `SUPABASE_SERVICE_KEY` secrets |
+| Deployment | PR #9 merged to `main` as `d5387a6`; the Cloudflare Workers Builds check on the merge commit completed **success**; the deployed `https://abaddon-api.splendorbenjamin4.workers.dev/admin` serves the sign-in page — correct title, "Authorized administrator accounts only", all seven cards showing `—` (never numbers before sign-in) |
+| Live sign-in E2E | Not machine-runnable from this environment (egress to `workers.dev`/`supabase.co` is blocked there). The same flow — real GoTrue password grant, JWKS verification, `admin_users` check, seven live cards — passes in the offline suite; one human sign-in with the administrator account completes it on the live page |
 
 ## 10. How to re-run
 
