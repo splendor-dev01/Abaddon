@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style></head>
+<body>
+<script type="importmap">{"imports":{"three":"./three.module.js"}}</script>
+<script type="module">
+import * as T from 'three';
+// Earth from low orbit at dawn over the US East Coast (New York on the night side, the Sun rising over the limb),
+// the Moon and three planets in the sky. Textures: NASA Blue Marble / Black Marble / SVS Deep Star Maps,
+// Solar System Scope (CC BY 4.0) clouds, Moon, planets.
+const P = Object.assign({ w: 1920, h: 1080, layer: 'all', cam: [0, 0.2, 1.95], look: [0, 1.02, 0], fov: 38,
+  sun: [1.0, 0.18, -0.62], nyc: [-0.12, 0.78, 0.62], up: [0.2, 1, -0.5], expo: 1.0, stars: 0.55 },
+  JSON.parse(decodeURIComponent(location.hash.slice(1) || '{}')));
+const R = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+R.setSize(P.w, P.h); R.setPixelRatio(1);
+R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = P.expo;
+R.outputColorSpace = T.SRGBColorSpace;
+document.body.appendChild(R.domElement);
+const scene = new T.Scene();
+const cam = new T.PerspectiveCamera(P.fov, P.w / P.h, 0.01, 2000);
+cam.position.set(...P.cam); cam.lookAt(new T.Vector3(...P.look));
+const L = new T.Vector3(...P.sun).normalize();
+const ld = new T.TextureLoader();
+const tex = (u, srgb = true) => new Promise((ok) => ld.load(u, (t) => { if (srgb) t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; ok(t); }));
+const [day, night, clouds, stars, moon, jup, sat, mars, ring] = await Promise.all(
+  ['t_day.jpg', 't_night.jpg', 't_clouds.jpg', 't_stars.jpg', 't_moon.jpg', 't_jup.jpg', 't_sat.jpg', 't_mars.jpg', 't_ring.png'].map((u, i) => tex(u, i !== 2)));
+
+// orientation: New York's surface normal to P.nyc, north towards P.up
+function llDir(lat, lon) { // matches SphereGeometry's UV layout
+  const phi = ((lon + 180) / 360) * Math.PI * 2, th = ((90 - lat) / 180) * Math.PI;
+  return new T.Vector3(-Math.cos(phi) * Math.sin(th), Math.cos(th), Math.sin(phi) * Math.sin(th));
+}
+function basis(f, upHint) {
+  const z = f.clone().normalize(), x = new T.Vector3().crossVectors(upHint, z).normalize(), y = new T.Vector3().crossVectors(z, x);
+  return new T.Matrix4().makeBasis(x, y, z);
+}
+const A = basis(llDir(40.71, -74.0), new T.Vector3(0, 1, 0)), B = basis(new T.Vector3(...P.nyc), new T.Vector3(...P.up).normalize());
+const rot = new T.Matrix4().multiplyMatrices(B, A.clone().transpose());
+const earth = new T.Group(); earth.quaternion.setFromRotationMatrix(rot); scene.add(earth);
+
+const VS = `varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+void main(){ vUv=uv; vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`;
+const earthMat = new T.ShaderMaterial({
+  uniforms: { day: { value: day }, night: { value: night }, clouds: { value: clouds }, L: { value: L }, camPos: { value: cam.position } },
+  vertexShader: VS,
+  fragmentShader: `uniform sampler2D day, night, clouds; uniform vec3 L, camPos; varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+  void main(){
+    vec3 N=normalize(vN), V=normalize(camPos-vW); float nl=dot(N,L);
+    vec3 d=texture2D(day,vUv).rgb; vec3 n=texture2D(night,vUv).rgb;
+    float cl=texture2D(clouds,vUv).r;
+    // daylight, with a warm band along the terminator
+    float lit=smoothstep(-0.06,0.35,nl);
+    vec3 warm=mix(vec3(1.0,0.42,0.18),vec3(1.0),smoothstep(0.02,0.32,nl));
+    vec3 col=d*lit*warm*1.25;
+    // ocean glint
+    float ocean=smoothstep(0.02,0.0,d.r-d.b*0.75)*smoothstep(0.35,0.05,dot(d,vec3(.33)));
+    vec3 H=normalize(L+V); col+=vec3(1.0,0.85,0.6)*pow(max(dot(N,H),0.),90.)*ocean*1.6*smoothstep(0.,.2,nl);
+    // city lights on the night side (dimmed under cloud)
+    float dark=1.-smoothstep(-0.18,0.06,nl);
+    col+=n*dark*6.0*(1.-cl*0.55);
+    // air seen edge-on: blue haze on the lit side
+    float fr=pow(1.-max(dot(N,V),0.),3.);
+    col=mix(col,vec3(0.32,0.58,1.0)*(0.25+lit),fr*0.55*smoothstep(-0.25,0.2,nl));
+    gl_FragColor=vec4(col,1.);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }` });
+earth.add(new T.Mesh(new T.SphereGeometry(1, 256, 192), earthMat));
+const cloudMat = new T.ShaderMaterial({
+  uniforms: { clouds: { value: clouds }, L: { value: L } }, vertexShader: VS, transparent: true, depthWrite: false,
+  fragmentShader: `uniform sampler2D clouds; uniform vec3 L; varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+  void main(){ vec3 N=normalize(vN); float nl=dot(N,L); float a=texture2D(clouds,vUv).r;
+    float lit=smoothstep(-0.08,0.3,nl); vec3 warm=mix(vec3(1.0,0.5,0.25),vec3(1.),smoothstep(0.02,0.3,nl));
+    gl_FragColor=vec4(vec3(1.)*warm*(0.015+lit*1.05),a*0.92);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }` });
+earth.add(new T.Mesh(new T.SphereGeometry(1.006, 256, 192), cloudMat));
+// atmosphere shell
+const atmo = new T.Mesh(new T.SphereGeometry(1.028, 192, 128), new T.ShaderMaterial({
+  uniforms: { L: { value: L }, camPos: { value: cam.position } }, vertexShader: VS, side: T.BackSide, transparent: true, blending: T.AdditiveBlending, depthWrite: false,
+  fragmentShader: `uniform vec3 L, camPos; varying vec3 vN; varying vec3 vW;
+  void main(){ vec3 N=normalize(vN), V=normalize(camPos-vW);
+    float x=clamp(-dot(N,V)/0.235,0.,1.); // 0 at the shell's outer edge, 1 at the planet's limb
+    float rim=pow(x,2.6)*1.2+pow(x,12.)*1.5;
+    float nl=dot(N,L);
+    vec3 c=mix(vec3(1.0,0.42,0.12),vec3(0.28,0.55,1.0),smoothstep(-0.05,0.35,nl));
+    float k=smoothstep(-0.32,0.12,nl);
+    gl_FragColor=vec4(c*rim*k*1.4,1.);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }` }));
+scene.add(atmo);
+
+// sky: NASA SVS star map on a far sphere
+const sky = new T.Mesh(new T.SphereGeometry(900, 64, 32), new T.MeshBasicMaterial({ map: stars, side: T.BackSide, color: new T.Color(P.stars, P.stars, P.stars) }));
+{ // turn the sky so the galactic centre (P.gc, map u/v) sits in direction P.gcTo, the band rolled by P.gcUp
+  const g = P.gc || [0.78, 0.65], gcLL = [90 - g[1] * 180, g[0] * 360 - 180];
+  const src = llDir(gcLL[0], gcLL[1]), srcUp = llDir(gcLL[0] + 10 * (P.bandDir || 1), gcLL[1] - 8);
+  const A2 = basis(src, srcUp.clone().sub(src).normalize()), B2 = basis(new T.Vector3(...(P.gcTo || [0.45, 0.6, -0.65])), new T.Vector3(...(P.gcUp || [-0.6, 0.7, 0.1])).normalize());
+  sky.quaternion.setFromRotationMatrix(new T.Matrix4().multiplyMatrices(B2, A2.clone().transpose()));
+}
+scene.add(sky);
+
+// the Sun: just behind the limb
+const sunPos = L.clone().multiplyScalar(600);
+const glow = (inner, outer, size, depth, op) => {
+  const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(256, 256, 0, 256, 256, 256);
+  gr.addColorStop(0, inner); gr.addColorStop(0.08, inner); gr.addColorStop(0.25, outer); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 512, 512);
+  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace;
+  const s = new T.Sprite(new T.SpriteMaterial({ map: t, blending: T.AdditiveBlending, depthTest: depth, depthWrite: false, transparent: true, opacity: op }));
+  s.position.copy(sunPos); s.scale.setScalar(size); scene.add(s); return s;
+};
+glow('rgba(255,250,235,1)', 'rgba(255,170,80,0.35)', 160, true, 1);
+glow('rgba(255,220,170,0.9)', 'rgba(255,120,50,0.18)', 520, false, 0.55);
+
+// the Moon and planets, lit by the same Sun
+scene.add(new T.AmbientLight(0xffffff, 0.02));
+const sunL = new T.DirectionalLight(0xfff4e6, 3.2); sunL.position.copy(L); scene.add(sunL);
+const body = (map, r, pos, spin = 0) => { const m = new T.Mesh(new T.SphereGeometry(r, 96, 64), new T.MeshStandardMaterial({ map, roughness: 1, metalness: 0 })); m.position.set(...pos); m.rotation.y = spin; scene.add(m); return m; };
+for (const [k, v] of Object.entries(P.bodies || {})) {
+  const map = { moon, jup, sat, mars }[k];
+  const m = body(map, v.r, v.p, v.spin || 0);
+  if (k === 'sat') {
+    const g = new T.RingGeometry(v.r * 1.24, v.r * 2.27, 256, 1);
+    const pos = g.attributes.position, uv = g.attributes.uv, v3 = new T.Vector3();
+    for (let i = 0; i < pos.count; i++) { v3.fromBufferAttribute(pos, i); uv.setXY(i, (v3.length() - v.r * 1.24) / (v.r * 1.03), 0.5); }
+    const rm = new T.Mesh(g, new T.MeshStandardMaterial({ map: ring, transparent: true, side: T.DoubleSide, roughness: 1, alphaTest: 0.02 }));
+    rm.rotation.x = -Math.PI / 2 + (v.tilt || 0.45); rm.rotation.y = v.tilt2 || 0.2; m.add(rm);
+  }
+}
+if (P.layer === 'earth') { sky.visible = false; scene.background = null; }
+R.render(scene, cam);
+window.__done = true;
+</script>
+</body></html>

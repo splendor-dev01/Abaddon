@@ -76,10 +76,14 @@ html,body{margin:0;height:100%;background:#05070d;color:#e9eef8;overflow:hidden;
 /* splash: the two sides of the war either side of the name, the city behind in grey (inspired by the composition of
    big mobile sports titles: centred mark, hero figures left and right, quiet legal line; ABADDON's own colours) */
 #loading{position:fixed;inset:0;display:grid;place-items:center;background:#05060a;z-index:50;text-align:center;padding:16px;overflow:hidden;isolation:isolate}
-#loading .sp-city{position:absolute;inset:-4%;z-index:-3;background:url(/assets/abaddon/splash/city.webp) center 40%/cover;opacity:.26;filter:contrast(1.15) brightness(.7);animation:spDrift 24s ease-out both}
-#loading::before{content:"";position:absolute;inset:0;z-index:-2;background:radial-gradient(60% 55% at 50% 46%,rgba(124,77,255,.20),transparent 70%),linear-gradient(180deg,rgba(5,6,10,.55),rgba(5,6,10,.15) 40%,rgba(5,6,10,.92) 88%)}
-#loading::after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(90deg,rgba(5,6,10,.85),transparent 22%,transparent 78%,rgba(5,6,10,.85))}
-#loading .sp-fig{position:absolute;bottom:0;height:min(96vh,128vw);width:auto;z-index:-1;-webkit-mask-image:radial-gradient(62% 72% at 50% 46%,#000 52%,transparent 80%);mask-image:radial-gradient(62% 72% at 50% 46%,#000 52%,transparent 80%);filter:saturate(.9) contrast(1.08);opacity:0}
+#loading .sp-space{position:absolute;inset:-15% -3% -3%;z-index:-4;background:#000 url(/assets/abaddon/splash/space-2560.webp) 58% 100%/cover no-repeat;filter:saturate(1.15) brightness(1.12);animation:spDrift 40s ease-out both}
+@media (max-width:1100px){#loading .sp-space{background-image:url(/assets/abaddon/splash/space-1600.webp)}}
+#loading .sp-city{position:absolute;left:0;right:0;bottom:0;height:min(46vh,40vw);z-index:-3;background:url(/assets/abaddon/splash/midtown-chaos-1920.webp) center 62%/cover no-repeat;-webkit-mask-image:linear-gradient(180deg,transparent,#000 46%);mask-image:linear-gradient(180deg,transparent,#000 46%);filter:contrast(1.06) saturate(1.05);animation:spRise 1.6s .1s cubic-bezier(.2,.8,.2,1) both}
+@media (max-width:1100px){#loading .sp-city{background-image:url(/assets/abaddon/splash/midtown-chaos-1120.webp)}}
+@media (orientation:portrait){#loading .sp-city{height:34vh;background-position:46% 60%}#loading .sp-space{inset:-3%;background-position:64% 60%}}
+#loading::before{content:"";position:absolute;inset:0;z-index:-2;background:radial-gradient(40% 22% at 50% 44%,rgba(0,0,0,.3),transparent 75%),linear-gradient(180deg,rgba(0,0,0,.25),transparent 30%,transparent 72%,rgba(3,3,6,.72) 100%)}
+#loading::after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(90deg,rgba(0,0,0,.55),transparent 18%,transparent 82%,rgba(0,0,0,.55))}
+#loading .sp-fig{position:absolute;bottom:0;height:min(96vh,128vw);width:auto;z-index:-1;-webkit-mask-image:linear-gradient(180deg,transparent,#000 22%),radial-gradient(54% 74% at 50% 46%,#000 50%,transparent 76%);-webkit-mask-composite:source-in;mask-image:linear-gradient(180deg,transparent,#000 22%),radial-gradient(54% 74% at 50% 46%,#000 50%,transparent 76%);mask-composite:intersect;filter:saturate(.9) contrast(1.08);opacity:0}
 #loading .sp-l{left:max(-4vw,calc(50% - 64vh - 34vw));animation:spInL 1.1s .15s cubic-bezier(.2,.8,.2,1) forwards}
 #loading .sp-r{right:max(-4vw,calc(50% - 64vh - 34vw));animation:spInR 1.1s .3s cubic-bezier(.2,.8,.2,1) forwards}
 #loading .lbox{position:relative;width:min(760px,92vw);margin-top:-6vh}
@@ -98,15 +102,12 @@ html,body{margin:0;height:100%;background:#05070d;color:#e9eef8;overflow:hidden;
 #loading .lbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#3d7bff,#7c4dff 50%,#ff3348);box-shadow:0 0 12px rgba(124,77,255,.8);transition:width .25s}
 #loading #lstep{margin:10px 0 0;font:600 12px/1.3 "Instrument Sans",system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:rgba(233,238,248,.78)}
 #loading .lsrc{margin:14px auto 0;max-width:560px;font:500 10px/1.45 "Instrument Sans",system-ui,sans-serif;color:rgba(233,238,248,.34)}
-/* chaos layers (over the same composition): stars and meteors, an eclipse with a burning corona, smoke, fire from
-   below, embers and ash, lightning, a glitch on the name, the two sides lit in their own colours */
+/* layers: NASA Earth and planets in a real star field (rendered offline, see DATA_SOURCES.md), the game's own
+   Midtown under attack along the bottom, a few twinkles and meteors, smoke, fire from below, embers and ash, lightning, a glitch on the name, the two sides lit in their own colours */
 #loading #spSky,#loading #spFx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #loading #spSky{z-index:-3;mix-blend-mode:screen}
 #loading #spFx{z-index:0}
-#loading .sp-eclipse{position:absolute;left:50%;top:44%;width:min(62vh,52vw);aspect-ratio:1;transform:translate(-50%,-50%);z-index:-2;border-radius:50%;background:radial-gradient(circle,#030306 56.4%,rgba(255,190,140,.95) 57.2%,rgba(255,80,40,.55) 58.4%,transparent 61%);box-shadow:0 0 60px 10px rgba(255,60,40,.35),0 0 160px 40px rgba(124,77,255,.28);animation:spPulse 5s ease-in-out infinite}
-#loading .sp-eclipse::before{content:"";position:absolute;inset:-9%;border-radius:50%;background:conic-gradient(from 0deg,rgba(255,80,40,.0),rgba(255,90,40,.75),rgba(124,77,255,.6),rgba(255,51,72,.0) 40%,rgba(255,120,40,.7) 62%,rgba(124,77,255,.5) 80%,rgba(255,80,40,0));-webkit-mask:radial-gradient(circle,transparent 53%,#000 56%,transparent 70%);mask:radial-gradient(circle,transparent 53%,#000 56%,transparent 70%);animation:spSpin 18s linear infinite;filter:blur(3px)}
-#loading .sp-eclipse i{position:absolute;inset:6%;border-radius:50%;background:radial-gradient(circle at 34% 30%,rgba(255,110,60,.16),transparent 45%);-webkit-mask:radial-gradient(circle,#000 70%,transparent 72%);mask:radial-gradient(circle,#000 70%,transparent 72%)}
-#loading .sp-smoke{position:absolute;inset:0;z-index:-1;pointer-events:none;overflow:hidden}
+#loading .sp-smoke{position:absolute;inset:0;z-index:-1;pointer-events:none;overflow:hidden;opacity:.4}
 #loading .sp-smoke i{position:absolute;bottom:-30vh;width:70vw;height:70vh;border-radius:50%;background:radial-gradient(closest-side,rgba(20,16,22,.85),rgba(20,16,22,0));animation:spSmoke 16s linear infinite}
 #loading .sp-smoke i:nth-child(1){left:-20vw;animation-delay:-2s}
 #loading .sp-smoke i:nth-child(2){left:30vw;animation-delay:-7s;animation-duration:19s}
@@ -121,7 +122,6 @@ html,body{margin:0;height:100%;background:#05070d;color:#e9eef8;overflow:hidden;
 #loading .sp-word::before{background-image:linear-gradient(#ff3348,#ff3348);animation:spGlitchA 7s 2.2s infinite}
 #loading .sp-word::after{background-image:linear-gradient(#3d7bff,#3d7bff);animation:spGlitchB 7s 2.2s infinite}
 #loading .sp-logo{animation:spLogo 1s .45s cubic-bezier(.2,.8,.2,1) forwards,spQuake 7s 3.2s infinite}
-@keyframes spPulse{0%,100%{box-shadow:0 0 60px 10px rgba(255,60,40,.35),0 0 160px 40px rgba(124,77,255,.28)}50%{box-shadow:0 0 90px 18px rgba(255,60,40,.5),0 0 220px 60px rgba(124,77,255,.36)}}
 @keyframes spSpin{to{transform:rotate(360deg)}}
 @keyframes spSmoke{from{transform:translateY(0) scale(1)}to{transform:translateY(-120vh) scale(1.6)}}
 @keyframes spFlicker{0%{opacity:.85}17%{opacity:1}33%{opacity:.78}50%{opacity:.95}66%{opacity:.82}83%{opacity:1}}
@@ -139,12 +139,12 @@ html,body{margin:0;height:100%;background:#05070d;color:#e9eef8;overflow:hidden;
 #loading #lpct{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:900 clamp(16px,3vh,24px)/1 "ABADDON Display",system-ui,sans-serif;color:#fff;text-shadow:0 0 8px #000,0 0 3px #000}
 #loading #lpct::after{content:"%";font-size:.7em;opacity:.7;margin-left:1px}
 @keyframes spBeat{0%,100%{transform:scale(.38) rotate(0)}40%{transform:scale(.5) rotate(45deg)}}
-#loading #spWar{position:absolute;left:0;right:0;bottom:0;width:100%;height:46vh;z-index:-1;pointer-events:none}
 #loading .lsrc,#loading #lstep{text-shadow:0 1px 3px #000,0 0 10px #000}
 @keyframes spInL{from{opacity:0;transform:translateX(-6vw)}to{opacity:.92;transform:none}}
 @keyframes spInR{from{opacity:0;transform:translateX(6vw)}to{opacity:.92;transform:none}}
 @keyframes spLogo{from{opacity:0;transform:scale(1.08);letter-spacing:.12em}to{opacity:1;transform:none}}
-@keyframes spDrift{from{transform:scale(1.08)}to{transform:scale(1)}}
+@keyframes spDrift{from{transform:scale(1.08) translateY(1.5%)}to{transform:scale(1)}}
+@keyframes spRise{from{opacity:0;transform:translateY(6%)}to{opacity:1;transform:none}}
 @media (max-height:500px){#loading .sp-side{display:none}#loading .lbox{margin-top:-22vh}#loading #lstep{margin-top:4px}#loading .lsrc{display:none}#loading .sp-foot{bottom:12px}}
 @media (max-width:640px) and (orientation:portrait){#loading .sp-fig{height:62vh;opacity:.5}#loading .sp-l{left:-22vw}#loading .sp-r{right:-22vw}#loading .sp-side{display:none}}
 @media (prefers-reduced-motion:reduce){#loading *,#loading *::before,#loading *::after{animation-duration:.01s!important;animation-delay:0s!important;animation-iteration-count:1!important}}
@@ -257,12 +257,11 @@ html,body{margin:0;height:100%;background:#05070d;color:#e9eef8;overflow:hidden;
 
 
 <div id="loading" class="screen splash">
+  <div class="sp-space" aria-hidden="true"></div>
   <div class="sp-city" aria-hidden="true"></div>
   <canvas id="spSky" aria-hidden="true"></canvas>
-  <div class="sp-eclipse" aria-hidden="true"><i></i></div>
   <div class="sp-smoke" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
   <div class="sp-fire" aria-hidden="true"></div>
-  <canvas id="spWar" aria-hidden="true"></canvas>
   <img class="sp-fig sp-l" src="assets/abaddon/splash/vanguard.webp" alt="" aria-hidden="true">
   <img class="sp-fig sp-r" src="assets/abaddon/splash/shadow.webp" alt="" aria-hidden="true">
   <canvas id="spFx" aria-hidden="true"></canvas>
@@ -286,7 +285,7 @@ html,body{margin:0;height:100%;background:#05070d;color:#e9eef8;overflow:hidden;
     </div>
     <p id="lstep">Starting</p>
     <div id="bootErr"><p id="bootErrT"></p><button type="button" onclick="location.reload()">Reload</button></div>
-    <p class="lsrc">Building footprints: NYC Open Data. Streets: US Census TIGER/Line. Coastlines: NYC borough boundaries and Natural Earth. All characters are fictional.</p>
+    <p class="lsrc">Building footprints: NYC Open Data. Streets: US Census TIGER/Line. Coastlines: NYC borough boundaries and Natural Earth. Earth: NASA Blue Marble, Black Marble and SVS star maps. Planet and cloud maps: Solar System Scope (CC BY 4.0). All characters are fictional.</p>
   </div>
 </div>
 <script>
@@ -302,7 +301,7 @@ html,body{margin:0;height:100%;background:#05070d;color:#e9eef8;overflow:hidden;
     [sky, fx].forEach(function (c) { c.width = W * dpr; c.height = H * dpr; });
     a.setTransform(dpr, 0, 0, dpr, 0, 0); b.setTransform(dpr, 0, 0, dpr, 0, 0);
     stars = [];
-    for (var i = 0; i < (small ? 90 : 170); i++) stars.push({ x: Math.random() * W, y: Math.random() * H * 0.62, r: Math.random() * 1.2 + 0.2, t: Math.random() * 6 });
+    for (var i = 0; i < (small ? 18 : 36); i++) stars.push({ x: Math.random() * W, y: Math.random() * H * 0.4, r: Math.random() * 1.2 + 0.2, t: Math.random() * 6 });
   }
   function ember(init) {
     var ash = Math.random() < 0.35;
@@ -317,12 +316,12 @@ html,body{margin:0;height:100%;background:#05070d;color:#e9eef8;overflow:hidden;
     a.clearRect(0, 0, W, H);
     for (var i = 0; i < stars.length; i++) {
       var s = stars[i]; s.t += dt;
-      a.globalAlpha = 0.35 + 0.35 * Math.sin(s.t * 1.7);
+      a.globalAlpha = 0.2 + 0.2 * Math.sin(s.t * 1.7);
       a.fillStyle = '#dcd6ff'; a.fillRect(s.x, s.y, s.r, s.r);
     }
     // a meteor every few seconds, burning red across the sky
     nextMet -= dt;
-    if (!met && nextMet <= 0) { var dir = Math.random() < 0.5 ? 1 : -1; met = { x: dir > 0 ? -50 : W + 50, y: Math.random() * H * 0.35, vx: dir * (W * 0.9), vy: H * 0.32, l: 0 }; nextMet = 2.5 + Math.random() * 4; }
+    if (!met && nextMet <= 0) { var dir = Math.random() < 0.5 ? 1 : -1; met = { x: dir > 0 ? -50 : W + 50, y: Math.random() * H * 0.35, vx: dir * (W * 0.9), vy: H * 0.32, l: 0 }; nextMet = 5 + Math.random() * 7; }
     if (met) {
       met.l += dt; met.x += met.vx * dt; met.y += met.vy * dt;
       var g = a.createLinearGradient(met.x, met.y, met.x - met.vx * 0.16, met.y - met.vy * 0.16);
@@ -348,132 +347,6 @@ html,body{margin:0;height:100%;background:#05070d;color:#e9eef8;overflow:hidden;
       }
     }
     b.globalAlpha = 1;
-    if (!still) requestAnimationFrame(frame);
-  }
-  requestAnimationFrame(frame);
-})();
-</script>
-<script>
-// Splash war scene along the bottom: a broken, burning skyline; people running; planes over it, bombs and blasts;
-// Heroes (blue) and Destroyers (red) fighting in the street. All silhouettes drawn on one canvas; stops with the splash.
-(function () {
-  var L = document.getElementById('loading'), c = document.getElementById('spWar');
-  if (!L || !c || !c.getContext) return;
-  var x = c.getContext('2d'), dpr = Math.min(2, devicePixelRatio || 1), W = 0, H = 0, GY = 0;
-  var still = matchMedia('(prefers-reduced-motion: reduce)').matches, small = innerWidth < 700;
-  var SC = 1, far = null, near = null, tops = [], people = [], duels = [], planes = [], booms = [], bombs = [], last = 0, nextPlane = 0.4, T = 0;
-  function rnd(a, b) { return a + Math.random() * (b - a); }
-  function skyline(h0, h1, col, lit, broken) {
-    var cv = document.createElement('canvas'); cv.width = W * dpr; cv.height = H * dpr;
-    var g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    var bx = -10, out = [];
-    while (bx < W + 10) {
-      var bw = rnd(22, 70), bh = rnd(h0, h1) * H, top = GY - bh, lean = broken && Math.random() < 0.18 ? rnd(-8, 8) : 0;
-      g.fillStyle = col; g.beginPath(); g.moveTo(bx, GY + 2);
-      g.lineTo(bx + lean, top + rnd(0, 10));
-      // a broken roofline: jagged bites out of the top
-      var n = broken ? 3 + (Math.random() * 4 | 0) : 1;
-      for (var k = 1; k <= n; k++) g.lineTo(bx + lean + bw * k / n, top + (broken ? rnd(-6, bh * 0.22) : 0));
-      g.lineTo(bx + bw, GY + 2); g.closePath(); g.fill();
-      if (Math.random() < 0.12) { g.fillRect(bx + bw * 0.45, top - rnd(10, 26), 2, 26); } // antenna or a bare girder
-      // windows: a few lit by fire, most dark
-      if (lit) for (var wy = top + 10; wy < GY - 6; wy += 9) for (var wx = bx + 5; wx < bx + bw - 5; wx += 8)
-        if (Math.random() < 0.07) { g.fillStyle = Math.random() < 0.5 ? 'rgba(255,120,40,.85)' : 'rgba(255,60,30,.6)'; g.fillRect(wx, wy, 3, 4); g.fillStyle = col; }
-      out.push({ x: bx + bw / 2, y: top, w: bw, fire: Math.random() < (broken ? 0.45 : 0.2) });
-      bx += bw + rnd(-4, 6);
-    }
-    return { cv: cv, tops: out };
-  }
-  function size() {
-    W = c.clientWidth; H = c.clientHeight; c.width = W * dpr; c.height = H * dpr; x.setTransform(dpr, 0, 0, dpr, 0, 0);
-    GY = H - Math.max(10, H * 0.06);
-    SC = Math.max(1, H / 170);
-    var f = skyline(0.35, 0.78, '#1d1222', false, true), nr = skyline(0.18, 0.55, '#07050a', true, true);
-    far = f.cv; near = nr.cv; tops = f.tops.concat(nr.tops).filter(function (t) { return t.fire; });
-    people = [];
-    for (var i = 0; i < (small ? 16 : 34); i++) people.push({ x: rnd(0, W), v: rnd(30, 80) * (Math.random() < 0.5 ? -1 : 1) * SC, s: rnd(0.8, 1.2) * SC, ph: rnd(0, 6) });
-    duels = [];
-    var nd = small ? 2 : 4;
-    for (i = 0; i < nd; i++) duels.push({ x: W * (0.2 + 0.6 * (i + 0.5) / nd) + rnd(-20, 20), ph: rnd(0, 6), s: rnd(1.05, 1.25) * SC });
-  }
-  function figure(px, py, s, ph, col, run, armA, armB) {
-    // a person in silhouette: head, body, swinging legs and arms (s = scale, ph = stride phase)
-    var h = 15 * s, sw = run ? Math.sin(ph) : 0;
-    x.strokeStyle = col; x.fillStyle = col; x.lineWidth = 3 * s; x.lineCap = 'round';
-    x.beginPath(); x.arc(px + (run ? 1.5 * s * Math.sign(run) : 0), py - h - 0.5 * s, 2.9 * s, 0, 6.283); x.fill();
-    x.lineWidth = 5 * s; x.beginPath(); x.moveTo(px, py - h + 3 * s); x.lineTo(px + (run ? 2 * s * Math.sign(run) : 0), py - h * 0.45); x.stroke(); x.lineWidth = 3 * s;
-    var hx = px + (run ? 2 * s * Math.sign(run) : 0), hy = py - h * 0.45;
-    x.beginPath(); x.moveTo(hx, hy); x.lineTo(hx + sw * 5 * s, py); x.moveTo(hx, hy); x.lineTo(hx - sw * 5 * s, py); x.stroke();
-    x.beginPath(); x.moveTo(px, py - h * 0.78); x.lineTo(px + (armA !== undefined ? armA : -sw * 5) * s, py - h * 0.55);
-    x.moveTo(px, py - h * 0.78); x.lineTo(px + (armB !== undefined ? armB : sw * 5) * s, py - h * (armB !== undefined ? 0.85 : 0.55)); x.stroke();
-  }
-  function plane(p) {
-    x.save(); x.translate(p.x, p.y); x.scale(p.d * p.s, p.s); x.fillStyle = '#0a070c';
-    x.beginPath(); x.moveTo(26, 0); x.lineTo(-22, -3); x.lineTo(-26, -9); x.lineTo(-20, -2); x.lineTo(-24, 2); x.lineTo(20, 3); x.closePath(); x.fill();
-    x.beginPath(); x.moveTo(4, 0); x.lineTo(-8, 13); x.lineTo(-12, 13); x.lineTo(-6, 0); x.closePath(); x.fill();
-    x.fillStyle = 'rgba(255,60,40,.9)'; x.fillRect(-27, -1, 3, 2);
-    x.restore();
-  }
-  function boom(bx, by, r) { booms.push({ x: bx, y: by, r: r, t: 0 }); }
-  size(); addEventListener('resize', size);
-  function frame(t) {
-    if (L.hidden) { removeEventListener('resize', size); return; }
-    var dt = Math.min(0.05, (t - last) / 1000 || 0.016); last = t; T += dt;
-    x.clearRect(0, 0, W, H);
-    x.drawImage(far, 0, 0, W, H);
-    // fires on the broken roofs, and their glow
-    for (var i = 0; i < tops.length; i++) {
-      var f = tops[i], fl = 0.6 + 0.4 * Math.sin(T * 9 + i * 1.7) * Math.sin(T * 5.3 + i);
-      var gr = x.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.w * 0.9);
-      gr.addColorStop(0, 'rgba(255,200,120,' + 0.75 * fl + ')'); gr.addColorStop(0.35, 'rgba(255,80,30,' + 0.45 * fl + ')'); gr.addColorStop(1, 'rgba(255,40,30,0)');
-      x.fillStyle = gr; x.fillRect(f.x - f.w, f.y - f.w, f.w * 2, f.w * 1.6);
-    }
-    x.drawImage(near, 0, 0, W, H);
-    // planes over the city: they drop bombs that burst on the skyline
-    nextPlane -= dt;
-    if (nextPlane <= 0) { var d = Math.random() < 0.5 ? 1 : -1, n = Math.random() < 0.4 ? 3 : 1; for (var k = 0; k < n; k++) planes.push({ x: d > 0 ? -60 - k * 34 : W + 60 + k * 34, y: rnd(H * 0.06, H * 0.3) + k * 8, d: d, v: rnd(120, 190), s: rnd(0.8, 1.15) * SC, drop: rnd(0.2, 0.8) * W }); nextPlane = rnd(2.2, 4.5); }
-    for (i = planes.length - 1; i >= 0; i--) {
-      var p = planes[i]; p.x += p.d * p.v * dt;
-      x.strokeStyle = 'rgba(220,210,230,.12)'; x.lineWidth = 2; x.beginPath(); x.moveTo(p.x - p.d * 24 * p.s, p.y); x.lineTo(p.x - p.d * 160, p.y + 2); x.stroke();
-      plane(p);
-      if (p.drop && Math.abs(p.x - p.drop) < 8) { bombs.push({ x: p.x, y: p.y + 6, vx: p.d * p.v * 0.5, vy: 30 }); p.drop = 0; }
-      if (p.x < -200 || p.x > W + 200) planes.splice(i, 1);
-    }
-    for (i = bombs.length - 1; i >= 0; i--) {
-      var b = bombs[i]; b.vy += 220 * dt; b.x += b.vx * dt; b.y += b.vy * dt;
-      x.fillStyle = '#0a070c'; x.fillRect(b.x - 1.5, b.y - 3, 3, 6);
-      if (b.y > GY - rnd(20, H * 0.4)) { boom(b.x, b.y, rnd(18, 34)); bombs.splice(i, 1); }
-    }
-    if (Math.random() < dt * 0.5) { var tp = tops[(Math.random() * tops.length) | 0]; if (tp) boom(tp.x, tp.y, rnd(10, 22)); }
-    // the street: people running both ways, Heroes and Destroyers fighting
-    // fire haze along the street, so everyone in it stands out in silhouette
-    var hz = x.createLinearGradient(0, GY - 46 * SC, 0, GY);
-    hz.addColorStop(0, 'rgba(255,70,30,0)'); hz.addColorStop(1, 'rgba(255,90,40,' + (0.42 + 0.08 * Math.sin(T * 7)) + ')');
-    x.fillStyle = hz; x.fillRect(0, GY - 46 * SC, W, 46 * SC);
-    x.fillStyle = '#050307'; x.fillRect(0, GY, W, H - GY);
-    for (i = 0; i < people.length; i++) {
-      var q = people[i]; q.x += q.v * dt; q.ph += Math.abs(q.v) * dt * 0.28;
-      if (q.x < -20) q.x = W + 20; if (q.x > W + 20) q.x = -20;
-      figure(q.x, GY + 1, q.s, q.ph, '#020103', q.v, -Math.sign(q.v) * 3 + Math.sin(q.ph) * 4, Math.sign(q.v) * 1 - Math.sin(q.ph) * 4);
-    }
-    for (i = 0; i < duels.length; i++) {
-      var u = duels[i]; u.ph += dt * 3.2;
-      var lunge = Math.max(0, Math.sin(u.ph)), back = Math.max(0, -Math.sin(u.ph)), gap = 14 * u.s;
-      var hx = u.x - gap + lunge * 7 * u.s - back * 3, vx = u.x + gap - back * 7 * u.s + lunge * 3;
-      x.shadowBlur = 8; x.shadowColor = '#3d7bff'; figure(hx, GY + 1, u.s * 1.2, 0, '#070b1c', 0, 3, lunge > 0.6 ? 13 : 7);
-      x.shadowColor = '#ff3348'; figure(vx, GY + 1, u.s * 1.2, 0, '#1a0307', 0, -3, back > 0.6 ? -13 : -7);
-      x.shadowBlur = 0;
-      if (lunge > 0.92 || back > 0.92) { var hxp = (hx + vx) / 2, col = lunge > 0.92 ? '120,170,255' : '255,80,80'; var gg = x.createRadialGradient(hxp, GY - 13 * u.s, 0, hxp, GY - 13 * u.s, 12 * u.s); gg.addColorStop(0, 'rgba(255,255,255,.95)'); gg.addColorStop(0.3, 'rgba(' + col + ',.8)'); gg.addColorStop(1, 'rgba(' + col + ',0)'); x.fillStyle = gg; x.fillRect(hxp - 14 * u.s, GY - 27 * u.s, 28 * u.s, 28 * u.s); }
-    }
-    // blasts: a white flash, a fireball, then smoke
-    for (i = booms.length - 1; i >= 0; i--) {
-      var e = booms[i]; e.t += dt; var k2 = e.t / 1.1;
-      if (k2 >= 1) { booms.splice(i, 1); continue; }
-      var R = e.r * (0.4 + k2 * 1.2), gb = x.createRadialGradient(e.x, e.y, 0, e.x, e.y, R);
-      gb.addColorStop(0, k2 < 0.15 ? 'rgba(255,255,240,.95)' : 'rgba(255,170,80,' + (0.9 - k2 * 0.8) + ')');
-      gb.addColorStop(0.45, 'rgba(255,70,30,' + (0.7 - k2 * 0.65) + ')'); gb.addColorStop(1, 'rgba(40,20,30,0)');
-      x.fillStyle = gb; x.beginPath(); x.arc(e.x, e.y, R, 0, 6.283); x.fill();
-    }
     if (!still) requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
