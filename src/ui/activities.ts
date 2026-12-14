@@ -20,6 +20,7 @@ import { havocRows } from './havoc-ui';
 
 let sheet: HTMLElement | null = null;
 let btn: HTMLButtonElement | null = null;
+let playBtn: HTMLButtonElement | null = null;
 /** A place the player asked to be shown (pinned on the map until reached or replaced). */
 export const ACT = { pin: null as null | { x: number; z: number; label: string; k: string } };
 
@@ -71,6 +72,32 @@ function render() {
   const m = me();
   const side = m ? m.side : (S as any).side === 'h' ? 'h' : 'v';
   const st = m && m.stats;
+  const progress = st?.comeback;
+  const today = (CW.v as any)?.comebackDaily;
+  head('Come back & play');
+  if (!today?.events?.length) row('City War needed', 'Join an online city to start featured runs and save stars.', null, 'info');
+  for (const [i, event] of (today?.events || []).entries()) {
+    const done = !!progress?.claimed?.includes(`${today.day}:${event.id}`);
+    row(`${done ? '✓ ' : i === 0 ? '▶ Play now · ' : ''}${event.title}`, done ? 'Completed today · no streak penalty' : `${event.bonus}× bonus · landmark tour · no streaks`, done ? null : () => send({ t: 'comeback', k: 'play', id: event.id }), done ? 'act-done' : i === 0 ? 'act-go' : '');
+  }
+  if (progress) {
+    const next = [{ id: 'graphite', at: 3, title: 'Graphite colourway' }, { id: 'home-discount', at: 8, title: '10% home discount' }, { id: 'streetwise', at: 15, title: 'Streetwise title' }].find((u) => !(progress.unlocks || []).includes(u.id));
+    if (next) row(`${progress.totalStars || 0} stars · next: ${next.title}`, `${Math.min(next.at, progress.totalStars || 0)}/${next.at} stars`, null, 'info');
+    else row(`${progress.totalStars || 0} stars · all current rewards unlocked`, 'More rewards will arrive in future updates.', null, 'info');
+    const rewards = [{ id: 'graphite', title: 'Graphite Circuit colourway' }, { id: 'home-discount', title: '10% home discount' }, { id: 'streetwise', title: 'Streetwise title' }];
+    for (const reward of rewards) if ((progress.unlocks || []).includes(reward.id)) row(`✓ ${reward.title} unlocked`, 'Earned permanently · no daily requirement', null, 'act-done');
+    if (progress.lastSummary) {
+      const resultLabel = progress.lastSummary.partial ? 'Session summary' : 'Last landmark tour';
+      row(`${resultLabel} · ${progress.lastSummary.stars} stars`, `$${progress.lastSummary.earned} earned · ${progress.lastSummary.seconds}s · ${progress.totalStars || 0} total`, null, 'act-done');
+      const offers = today?.events || [];
+      const available = offers.filter((e: any) => !progress.claimed?.includes(`${today.day}:${e.id}`));
+      if (available.length) row('Play again', 'Start the next unclaimed featured route', () => send({ t: 'comeback', k: 'play' }), 'act-go');
+      const lastIndex = offers.findIndex((e: any) => e.id === progress.lastSummary.eventId);
+      const ordered = [...offers.slice(Math.max(0, lastIndex + 1)), ...offers.slice(0, Math.max(0, lastIndex + 1))];
+      const next = ordered.find((e: any) => !progress.claimed?.includes(`${today.day}:${e.id}`));
+      if (next) row('Next', `${next.title} · ${next.bonus}× bonus`, () => send({ t: 'comeback', k: 'play', id: next.id }), 'act-go');
+    }
+  }
   if (st && st.dly) {
     head(`Today${st.streak > 1 ? ` · day ${st.streak} in a row` : ''}`);
     for (const c of dailyFor(st.dly.day)) {
@@ -173,9 +200,21 @@ function build() {
 let refreshT = 0;
 /** Per frame (main.ts): the button, the sheet's live numbers, the pin cleared on arrival. */
 export function updActivities(dt: number) {
-  if (!btn) {
+  if (!btn || !playBtn) {
     const row = document.getElementById('hxQuick');
     if (!row) return;
+    if (!playBtn) {
+      playBtn = document.createElement('button');
+      playBtn.type = 'button';
+      playBtn.id = 'comebackBtn';
+      playBtn.className = 'sbtn act-btn act-hot';
+      playBtn.setAttribute('aria-label', 'Play today’s featured event');
+      playBtn.title = 'One-tap play: today’s featured landmark';
+      playBtn.innerHTML = '<span>▶ Play</span>';
+      playBtn.addEventListener('click', (e) => { e.stopPropagation(); send({ t: 'comeback', k: 'play' }); });
+      row.append(playBtn);
+    }
+    if (btn) return;
     btn = document.createElement('button');
     btn.type = 'button';
     btn.id = 'actBtn';
@@ -200,6 +239,11 @@ export function updActivities(dt: number) {
     });
   }
   btn.hidden = S.mode !== 'play';
+  const activePlayer = me();
+  const daily = (CW.v as any)?.comebackDaily;
+  const claims = activePlayer?.stats?.comeback?.claimed || [];
+  const hasFeaturedRun = !!daily?.events?.some((event: any) => !claims.includes(`${daily.day}:${event.id}`));
+  if (playBtn) playBtn.hidden = S.mode !== 'play' || !CW.on || !CW.link || !hasFeaturedRun;
   if (ACT.pin && d(ACT.pin.x, ACT.pin.z) < 18) {
     cwToast(`You are at the ${ACT.pin.label.toLowerCase()}. Open Activities to see what you can do here.`);
     clearPin();

@@ -292,13 +292,15 @@ export function shopCmd(A: StoreHost, p: any, c: { k?: string; id?: string; item
     const it = HOMES.find((q) => q.id === c.item);
     if (!it) return { ok: false, why: 'That listing is gone.' };
     if (rec.homes.includes(it.id)) return { ok: false, why: 'It is already yours.' };
-    const no = need(it.price);
+    const discounted = !!p.stats?.comeback?.unlocks?.includes('home-discount');
+    const price = discounted ? Math.round(it.price * 0.9) : it.price;
+    const no = need(price);
     if (no) return no;
-    charge(A, p, it.price, 'home', `Bought ${it.name}`);
+    charge(A, p, price, 'home', `Bought ${it.name}${discounted ? ' (10% comeback discount)' : ''}`);
     rec.homes.push(it.id);
     p.stats.homes = rec.homes.length;
     A.ev('solo', `${p.name} bought a ${it.name.split(',')[0].toLowerCase()} in Midtown.`, { x: it.x, z: it.z, by: p.id });
-    return { ok: true, a: { id: it.id } };
+    return { ok: true, a: { id: it.id, price, discount: it.price - price } };
   }
   return { ok: false, why: 'They do not sell that here.' };
 }

@@ -22,7 +22,13 @@ type Rec = { guns?: string[]; looks: string[]; homes: string[]; tix: { d: number
 export const shopRec = (): Rec =>
   (SOLOV.me && SOLOV.me.stats && SOLOV.me.stats.shop) || { looks: [], homes: [], tix: { d: 0, n: 0 }, rest: -1e9, snack: -1e9 };
 /** Colourways this player bought (the wardrobe lists them with the faction presets). */
-export const OWN_LOOKS = () => LOOKS.filter((l) => shopRec().looks.includes(l.id));
+export const OWN_LOOKS = () => {
+  const bought = LOOKS.filter((l) => shopRec().looks.includes(l.id));
+  const unlocks = SOLOV.me?.stats?.comeback?.unlocks || [];
+  if (unlocks.includes('graphite')) bought.push({ id: 'graphite', name: 'Graphite Circuit', price: 0, su: '#252a30', ac: '#8b939d', gl: '#73d7ff' });
+  return bought;
+};
+const homePrice = (h: (typeof HOMES)[number]) => Math.round(h.price * (SOLOV.me?.stats?.comeback?.unlocks?.includes('home-discount') ? 0.9 : 1));
 const myHome = () => {
   const r = shopRec();
   let best: (typeof HOMES)[number] | null = null;
@@ -277,7 +283,7 @@ function render() {
         `<div class="rows">` +
         HOMES.map((h) => {
           const own = rec.homes.includes(h.id);
-          return `<div class="it"><span>${esc(h.name)}<small>${esc(h.where)}</small></span>${own ? '<em>Yours</em>' : btn('home', `$${fmt(h.price)}`, cash < h.price, id, h.id)}</div>`;
+          return `<div class="it"><span>${esc(h.name)}<small>${esc(h.where)}</small></span>${own ? '<em>Yours</em>' : btn('home', `$${fmt(homePrice(h))}`, cash < homePrice(h), id, h.id)}</div>`;
         }).join('') +
         `</div><p class="fine">A home: rest there (full health, ammunition and armour), change your loadout and lie low when the police are after you. You live in the best place you own.</p>`;
     }
