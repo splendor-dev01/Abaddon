@@ -454,6 +454,7 @@ function syncFighters(v: View, dt: number) {
     const p = v.players[f.cw];
     if (!p) continue;
     f.max = p.max;
+    dressInmate(f, p.st === 'IMPRISONED');
     if (p.st === 'ACTIVE') {
       if (f.inPrison && p.tele !== f.cwTele) f.inPrison = false;
       if (p.tele !== f.cwTele) {
@@ -506,6 +507,15 @@ function syncFighters(v: View, dt: number) {
   }
   syncOfficers(v);
   syncGuards(v);
+}
+/** Inmates wear the orange jumpsuit for as long as they are serving (their own clothes are kept and put back). */
+function dressInmate(f, on: boolean) {
+  if (!f.skin || !!(f.skin as any).inm === on) return;
+  if (on) {
+    f.ownSkin = f.skin;
+    f.skin = { ...f.skin, inm: 1 };
+  } else f.skin = f.ownSkin || { ...f.skin, inm: 0 };
+  attachRig(f);
 }
 function camSnap() {
   // the follow camera eases; a teleport should not sweep the camera across Manhattan

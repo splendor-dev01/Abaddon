@@ -93,6 +93,7 @@ const mix = (a: string, b: string, t: number) => {
 
 /** Combatant look: skin set + headgear + cape over a full-body suit, in the faction's palette. */
 export function fighterLook(sk, side): Look {
+  if (sk && sk.inm) return inmateLook(sk);
   if (side === 'p' || side === 'g') return uniformLook(sk, side);
   const set = SETS[sk.sk] || SETS[0];
   if (set.id === 'street') return streetFighterLook(sk, side);
@@ -223,22 +224,66 @@ export function destroyerLook(male = false): Look {
 }
 
 /** City War NPCs in uniform: police (navy, light-blue shirt, gold trim) and prison guards (charcoal and khaki). */
+/**
+ * Police officers and prison guards wear a duty uniform on the everyday body: long-sleeve shirt and trousers in one
+ * colour (dark navy for police, slate grey shirt over charcoal for corrections), black duty boots. The cap, badge,
+ * patches and duty belt are separate pieces fitted to the body (gear.ts, attached in rig.ts).
+ */
 function uniformLook(sk, side): Look {
-  const L = streetLook(sk.gd === 1);
-  const hair = HAIR_PIECES[sk.gd === 1 ? 1 : 0][sk.hr | 0] || 'street_hair';
-  L.pieces = L.pieces.map((p) => (p === 'street_hair' ? hair : p));
+  const female = sk.gd === 1;
+  const base = female ? 'civ_female_a' : 'civ_male_a';
+  const hairs = mhPieces(base, 'mh_hair_');
+  // short hair or a tied bun under the cap (no afro or loose long hair through it)
+  const fit = hairs.filter((n) => /short|bob|ponytail/.test(n));
+  const hair = (fit.length ? fit : hairs)[(sk.hr | 0) % Math.max(1, (fit.length ? fit : hairs).length)];
   const cop = side === 'p';
-  L.colors = {
-    ...L.colors,
-    SUIT: cop ? '#1a2440' : '#2c3036',
-    ACCENT: cop ? '#c9a54a' : '#7d858f',
-    GLOW: cop ? '#c9a54a' : '#7d858f',
-    TRIM: cop ? '#1a2440' : '#2c3036',
-    CLOTH: cop ? '#a9bedc' : '#b8b09c',
-    CLOTH2: cop ? '#141b2e' : '#2c3036',
-    LEATHER: '#0d0d0f',
+  const pieces = ['top_long', 'bottom_pants', 'shoes', 'mh_brows', 'mh_lashes'];
+  if (hair) pieces.push(hair);
+  return {
+    base,
+    pieces,
+    colors: {
+      SKIN: sk.sc || pick(TONES),
+      CLOTH: cop ? '#1a2238' : '#3f4752', // shirt
+      CLOTH2: cop ? '#151b2c' : '#2a2e34', // trousers
+      ACCENT: cop ? '#1a2238' : '#3f4752',
+      LEATHER: '#0b0b0d', // boots
+      HAIR: '#120d0a',
+      TRIM: '#0b0b0d',
+      DARK: '#0b0b0d',
+    },
+    rm: { CLOTH: [0.78, 0], CLOTH2: [0.74, 0], LEATHER: [0.32, 0.05], ACCENT: [0.8, 0] },
+    rawSkin: true,
+    regions: { torso: 6, pelvis: 7, upperarm: 6, forearm: 6, thigh: 7, shin: 7, foot: 8 },
   };
-  return L;
+}
+
+/** An inmate: the same everyday body in a one-piece orange jumpsuit (shirt and trousers in one colour), white slip-ons.
+ * The stencilled lettering is a gear piece (gear.ts). */
+export function inmateLook(sk): Look {
+  const female = sk.gd === 1;
+  const base = female ? 'civ_female_a' : 'civ_male_a';
+  const hairs = mhPieces(base, 'mh_hair_');
+  const hair = hairs[(sk.hr | 0) % Math.max(1, hairs.length)];
+  const pieces = ['top_long', 'bottom_pants', 'shoes', 'mh_brows', 'mh_lashes'];
+  if (hair) pieces.push(hair);
+  return {
+    base,
+    pieces,
+    colors: {
+      SKIN: sk.sc || '#8d5a3b',
+      CLOTH: '#d2520e',
+      CLOTH2: '#cf500e',
+      ACCENT: '#d2520e',
+      LEATHER: '#e9e9e6',
+      HAIR: '#120d0a',
+      TRIM: '#d0d0cc',
+      DARK: '#202022',
+    },
+    rm: { CLOTH: [0.86, 0], CLOTH2: [0.86, 0], LEATHER: [0.7, 0], ACCENT: [0.86, 0] },
+    rawSkin: true,
+    regions: { torso: 6, pelvis: 7, upperarm: 6, forearm: 6, thigh: 7, shin: 7, foot: 8 },
+  };
 }
 
 // ---------------------------------------------------------------- ordinary people

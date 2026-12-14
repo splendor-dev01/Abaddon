@@ -323,6 +323,19 @@ taken from map data). They follow the designs in the owner's key art and contain
   shift, arms, camera); the clips are not in the repository and nothing from them (characters, places, logos) is used.
 - The beats are synthesized at run time with WebAudio (oscillators and filtered noise); there are no audio files.
 
+## Police, guard and inmate uniforms (`src/characters/gear.ts`, `uniformLook` / `inmateLook` in `src/characters/skins.ts`)
+
+- Bodies, shirt (`top_long`), trousers (`bottom_pants`), shoes and hair are the existing CC0 MakeHuman civilian bodies
+  (`civ_male_a`, `civ_female_a`) recoloured: navy duty uniform for police, slate and charcoal for corrections officers,
+  one-colour orange for inmates (after the owner's reference photos of duty uniforms and orange jumpsuits).
+- Cap, badge, name plate, shoulder patches, duty belt (holster, radio, cuff case, pouch) and the jumpsuit stencils are
+  procedural three.js geometry with canvas-drawn textures made at runtime. No downloaded art.
+- All markings are fictional and original: "METRO POLICE" with a skyline patch, "CORRECTIONS DEPT", "D.O.C.",
+  "MDC" (Midtown Detention Center, the game's own prison). No real agency's patch, shield or lettering. Officer
+  surnames are invented and picked at random.
+- Every piece is fitted to the body at runtime from the skinned mesh in its bind pose (head, chest over the shirt, waist
+  over the trousers, upper arms), so nothing is placed by hand per body.
+
 ## Splash screen (`index.html` `#loading`)
 
 | Asset | Source | Licence |

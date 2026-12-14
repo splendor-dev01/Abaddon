@@ -65,7 +65,8 @@ import { CORE_BASES, cullHumans, loadHumans, loadLaterBases, startCharacterDownl
 import { cleanSkin } from './characters/skins';
 import { resetBots } from './combat/ai';
 import { FAULT_C, updBlood, updFlash, updParticles, updRings } from './combat/effects';
-import { FIGHTERS, mkFighter } from './combat/fighters';
+import { FIGHTERS, attachRig, mkFighter } from './combat/fighters';
+import { FITS } from './characters/gear';
 import { keys } from './combat/player';
 import { separate, updFighter } from './combat/simulate';
 import { LEGACY_LIGHT, camera, renderer, scene } from './core/renderer';
@@ -523,6 +524,7 @@ window.__fl = {
   DRIVE_DEBUG,
   SOLO: SOLO_DEBUG,
   DANCE: DANCE_DEBUG,
+  RIGS: { mkFighter, attachRig, FITS },
   VFX: VFX_DEBUG,
   BURN: BURN_DEBUG,
   PUP: PUPPET_DEBUG,

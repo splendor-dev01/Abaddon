@@ -3,6 +3,7 @@ import * as T from 'three';
 import { TAU } from '../core/util';
 import { Human } from './humans';
 import { fighterLook } from './skins';
+import { addGear } from './gear';
 export const embCache = {};
 // insignia placement on the Emblem bone (bone space, metres): x across the chest, y out of it, z along the bone
 export const EMB_X = { hero: 0.075, destroyer: -0.085 },
@@ -120,13 +121,19 @@ export function makeRig(sk, side = 'h') {
     }),
   );
   const eb = human.bones.Emblem;
-  if (eb && side !== 'p' && side !== 'g') {
+  if (eb && side !== 'p' && side !== 'g' && !(sk && sk.inm)) {
     // the Emblem bone points out of the chest (its +Y); turn the plane to face along it, upright
     em.rotation.set(-Math.PI / 2, 0, Math.PI);
     if (fac === 'hero') em.position.set(EMB_X.hero, EMB_Y.hero, EMB_Z.hero);
     else if (fac === 'destroyer') em.position.set(EMB_X.destroyer, EMB_Y.destroyer, EMB_Z.destroyer);
     else em.position.set(0, 0.012, 0);
     eb.add(em);
+  }
+  // police and guards wear cap, badge, patches and a duty belt; inmates the jumpsuit stencils (gear.ts)
+  const kind = sk && sk.inm ? 'inmate' : side === 'p' ? 'police' : side === 'g' ? 'guard' : null;
+  if (kind && !human.standIn) {
+    if (sk.gid == null) sk.gid = Math.floor(Math.random() * 1e6);
+    addGear(human, kind, sk.gid);
   }
   return { root: human.root, human, emblem: em, lastAtk: null, cape: human.bones.Cape || null };
 }
