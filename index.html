@@ -497,61 +497,37 @@ if(grid) {
 window.applyABADDONSkin = function() { alert("ABADDON Skin equipped — full 3D mesh integration requires Blender pipeline (see ABADDON_PRODUCTION.md)"); };
 </script>
 <div id="command" class="screen clear" hidden>
-  <div class="cmd hub">
-    <header class="ctop dbar">
-      <div class="dbl">
+  <div class="cmd hub lob">
+    <img class="lfig" id="hPor" alt="" src="assets/abaddon/splash/shadow.webp">
+    <header class="ctop ltop">
+      <button class="hprof lprof" type="button" data-pane="acct" aria-label="Profile"><i class="hav" id="hAv">?</i><span class="hpn"><b id="cName" class="cname"></b><span class="lsub"><small class="cfac h" id="cFaction">Save</small><span class="dstars" id="hRank"></span></span></span></button>
+      <div class="cwar" id="cWar" role="button" tabindex="0" data-pane="war" aria-label="Global war score"><em class="h" id="cWarH">–</em><div class="bbar"><i id="cBattleBar"></i></div><em class="v" id="cWarV">–</em></div>
+      <div class="lcur">
+        <span class="lchip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z"/></svg><b id="hStarN">0</b></span>
+        <span class="lchip" id="hCash" hidden><i>$</i><b id="hCashN">0</b></span>
         <button class="gi" id="cSet" type="button" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3.1 14H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 3.1V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg></button>
-        <button class="gi" type="button" data-pane="hist" aria-label="World history" title="World history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2M3 12a9 9 0 1 0 3-6.7M3 4v4h4"/></svg></button>
       </div>
-      <div class="dbm">
-        <button class="dchip dev" type="button" data-pane="missions" aria-label="Today's missions"><i>2×</i><span><b>Daily</b><small id="hReset">–</small></span></button>
-        <div class="cwar dchip" id="cWar" role="button" tabindex="0" data-pane="war" aria-label="Global war score"><em class="h" id="cWarH">–</em><div class="bbar"><i id="cBattleBar"></i></div><em class="v" id="cWarV">–</em></div>
-        <span class="hchip dchip st"><i>★</i><b id="hStarN">0</b></span>
-        <span class="hchip dchip" id="hCash" hidden><i>$</i><b id="hCashN">0</b></span>
-      </div>
-      <button class="hprof dprof" type="button" data-pane="acct" aria-label="Profile"><span class="hpn"><b id="cName" class="cname"></b><small class="cfac h" id="cFaction">Save</small><span class="dstars" id="hRank"></span></span><i class="hav" id="hAv">?</i></button>
     </header>
-    <div class="dgrid" id="hGrid">
-      <button class="dcard big solo hmode" type="button" data-m="solo" id="mSolo">
-        <span class="dh"><b>Your city</b><span class="dsub">Solo</span><i class="dgo"></i></span>
-        <span class="db"><span class="dem" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M6 42V20l9-6v28M15 42V8l12 6v28M27 42V18l15 5v19M4 42h40M19 16h4M19 22h4M19 28h4M31 24h7M31 30h7"/></svg></span>
-          <span class="dmid"><b class="dname" id="sName">Rookie</b><span class="dstars big" id="sStars"></span></span>
-          <span class="drows"><span><em id="sCash">–</em><small>Cash</small></span><span><em id="sCars">–</em><small>Cars</small></span><span><em id="sToday">0</em><small>Stars today</small></span></span></span>
-        <span class="df" id="mSoloM">Your life, your money. Saved on this device.</span>
-      </button>
-      <section class="dcard mis">
-        <span class="dh" data-pane="missions" role="button" tabindex="0"><b>Today</b><span class="dsub" id="tMis"></span><i class="dgo"></i></span>
-        <div class="db qplay" id="cQuick"></div>
-        <span class="df"><svg class="clk" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span id="hReset2">–</span></span>
-      </section>
-      <button class="dcard gar" type="button" data-go="garage">
-        <span class="dh"><b>Garage</b><i class="dgo"></i></span>
-        <span class="db"><span class="dbig" id="tGarN">–</span><span class="dcar" aria-hidden="true"><svg viewBox="0 0 64 32"><path d="M4 24h56M8 24l3-8c1-3 3-4 6-4h10l8-6h12c3 0 5 2 7 4l6 6c2 1 3 3 3 5v3M14 24a5 5 0 1 0 10 0M42 24a5 5 0 1 0 10 0M27 12h22"/></svg></span></span>
-        <span class="df" id="tGar">Cars &amp; showroom</span>
-      </button>
-      <button class="dcard big live hmode" type="button" data-m="live" id="mLive">
-        <span class="dh"><b>World war</b><span class="dsub"><i class="hlive"></i>Live</span><i class="dgo"></i></span>
-        <span class="db"><span class="dside h"><small>Save the World</small><em id="lH">–</em></span>
-          <span class="dvs"><span class="dbar2"><i id="lBar"></i></span><small id="lMid">Midtown</small></span>
-          <span class="dside v"><small>Destroy the World</small><em id="lV">–</em></span></span>
-        <span class="df" id="mLiveM">One city, players worldwide.</span>
-      </button>
-      <button class="dcard war" type="button" data-pane="war">
-        <span class="dh"><b>Cities</b><i class="dgo"></i></span>
-        <span class="db"><span class="dbig" id="tCityN">–</span><small class="dlab">cities at war</small></span>
-        <span class="df" id="tWar">Heroes vs Destroyers</span>
-      </button>
-      <button class="dcard chr" type="button" id="cChar">
-        <span class="dh"><b>Character</b><i class="dgo"></i></span>
-        <span class="db"><img class="dpor" id="hPor" alt="" src="assets/abaddon/splash/vanguard.webp" loading="lazy"><span class="dlab2" id="tChrN"></span></span>
-        <span class="df" id="tChr">Look &amp; callsign</span>
-      </button>
-      <button class="dcard sm" type="button" data-go="armory"><span class="dh"><b>Armory</b></span><span class="db"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h13l2-2h3v4h-3l-1 1v2h-4l-1 4H8l1-4H3z"/></svg><small id="tArm">Guns &amp; loadout</small></span></button>
-      <button class="dcard sm" type="button" data-pane="missions"><span class="dh"><b>Missions</b></span><span class="db"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg><small id="tMisAll">All plays</small></span></button>
-      <button class="dcard sm" type="button" data-pane="hist"><span class="dh"><b>History</b></span><span class="db"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2M3 12a9 9 0 1 0 3-6.7M3 4v4h4"/></svg><small id="tHis">The world so far</small></span></button>
-      <button class="dcard sm" type="button" data-pane="acct"><span class="dh"><b>Profile</b></span><span class="db"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0"/></svg><small>Account &amp; stats</small></span></button>
-    </div>
-    <button class="go2" id="cPlay" type="button" hidden>Free roam</button>
+    <nav class="lnav" aria-label="Home">
+      <button type="button" data-pane="missions"><b>Missions</b><small id="tMis"></small></button>
+      <button type="button" data-go="garage"><b>Garage</b><small id="tGar"></small></button>
+      <button type="button" data-go="armory"><b>Armory</b><small>Guns &amp; loadout</small></button>
+      <button type="button" id="cChar"><b>Character</b><small id="tChr">Look &amp; callsign</small></button>
+      <button type="button" data-pane="war"><b>War</b><small id="tWar"></small></button>
+      <button type="button" data-pane="hist"><b>History</b><small id="tHis"></small></button>
+    </nav>
+    <section class="ltoday" aria-label="Today">
+      <header><b>Today</b><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><em id="hReset">–</em></span></header>
+      <div id="hFeat" class="lfeat"></div>
+    </section>
+    <section class="lplay">
+      <div class="lmodes" role="radiogroup" aria-label="How you play">
+        <button class="hmode" type="button" role="radio" data-m="solo" id="mSolo"><b>Solo</b><small id="mSoloM">Your city</small></button>
+        <button class="hmode" type="button" role="radio" data-m="live" id="mLive"><b><i class="hlive"></i>Live</b><small id="mLiveM">World war</small></button>
+      </div>
+      <div class="qplay" id="cQuick"></div>
+      <button class="lroam" id="cPlay" type="button">Free roam</button>
+    </section>
     <aside class="cpane gl" id="cPane" hidden>
       <button class="cpx" id="cPaneX" type="button" aria-label="Close">×</button>
       <section data-pane="missions"><h3>Missions</h3><div id="hMis" class="hmis"></div></section>

@@ -348,7 +348,7 @@ body.hud2 .abaddon-hud .hud-bl>.hx-x{pointer-events:auto}
 #plCard .pl-btns{display:flex;gap:8px;margin-top:8px}
 #plCard .pl-btns .go{flex:1}
 #plCard .go.alt{background:rgba(255,255,255,.08);color:#eef1f7;border:1px solid rgba(255,255,255,.2);margin-top:0}
-body.incmd #plStrip,body.incmd #plCard,body.incmd #pulsePill,body.incmd #pad,body.incmd #steer,body.incmd #gunHud,body.incmd #wreckBar{display:none!important}
+body.incmd #plStrip,body.incmd #plCard,body.incmd #pulsePill,body.incmd #pad,body.incmd #steer,body.incmd #gunHud,body.incmd #wreckBar,body.incmd #joyZone{display:none!important}
 
 /* N18: the phone (ui/phone-ui.ts) */
 #phone{position:fixed;right:max(14px,env(safe-area-inset-right));top:50%;transform:translateY(-50%);z-index:46;width:min(340px,calc(100vw - 28px));max-height:min(640px,calc(100vh - 24px));overflow:auto;
