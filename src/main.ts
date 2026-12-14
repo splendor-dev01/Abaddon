@@ -99,6 +99,7 @@ import { PUPPET_DEBUG, updPuppets } from './vehicles/puppets';
 import { TRADE, updTrade } from './vehicles/trade';
 import { updStrip } from './vehicles/strip-ui';
 import { SOLO_DEBUG, updSolo } from './ui/solo-ui';
+import { DANCE_DEBUG, updDanceUI } from './ui/dance-ui';
 import { renderShowroom, updShowroom } from './showroom/showroom';
 import { updControls } from './ui/controls';
 import { updVehHud } from './vehicles/hud';
@@ -367,6 +368,7 @@ function update(dt) {
   updTrade(sdt);
   updStrip(sdt);
   updSolo(sdt);
+  updDanceUI(sdt);
   updPulse(sdt);
   updActivities(sdt);
   updClips(dt, keys);
@@ -520,6 +522,7 @@ window.__fl = {
   DRIVE,
   DRIVE_DEBUG,
   SOLO: SOLO_DEBUG,
+  DANCE: DANCE_DEBUG,
   VFX: VFX_DEBUG,
   BURN: BURN_DEBUG,
   PUP: PUPPET_DEBUG,

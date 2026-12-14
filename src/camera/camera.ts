@@ -8,6 +8,7 @@ import { mdown } from '../ui/input';
 import { buildingAt } from '../world/collision';
 import { fly, updFly } from './flyover';
 import { driveCamera, driving } from '../vehicles/drive';
+import { danceCamera } from '../ui/dance-ui';
 /* ================= camera ================= */
 export { camTarget };
 const camPos = new T.Vector3();
@@ -41,5 +42,7 @@ export function updCamera(dt) {
     driveCamera(dt);
     return;
   }
+  // a dance emote: the dance camera has the shot (ui/dance-ui.ts)
+  if (S.mode === 'play' && danceCamera(dt)) return;
   followCamera(dt, player, keys, buildingAt);
 }

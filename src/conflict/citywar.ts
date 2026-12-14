@@ -2,6 +2,7 @@
 // remote players, police officers, prison guards) follow the authority's state; incidents get their storefront
 // markers, loot, getaway vans, police cars with sirens and gunfire; civilians panic; bots play the objectives;
 // the player acts with F. The authority decides; this file draws and asks.
+import { DANCES } from '../characters/dances';
 import * as T from 'three';
 import { HERO, VILL, $, clamp, pick, rnd } from '../core/util';
 import { S, cam, player } from '../core/state';
@@ -434,6 +435,14 @@ function syncFighters(v: View, dt: number) {
         }
         f.cwAtk = atk;
       }
+      // their dance, started here when it starts there (the beat is local: nobody needs it to the millisecond)
+      const em = (p as any).em || 0;
+      if (em !== (f.cwEm || 0)) {
+        f.cwEm = em;
+        const D = em > 0 ? DANCES[em - 1] : null;
+        if (D) f.dance = { id: D.id, t: 0, w: f.dance && !f.dance.stop ? f.dance.w : 0, stop: false };
+        else if (f.dance) f.dance.stop = true;
+      }
       const mv = Math.hypot(f.tx - f.px, f.tz - f.pz);
       if (mv > 0.05) f.tyaw = Math.atan2(f.tx - f.px, f.tz - f.pz);
     }
@@ -618,15 +627,23 @@ function atkCode(f) {
   }
   return f.cwAtk || 0;
 }
+/** The dance a fighter is doing, 1-based (characters/dances.ts), 0 for none: sent with positions for others to see. */
+function emoteCode(f) {
+  const d = f.dance;
+  if (!d || d.stop) return 0;
+  const i = DANCES.findIndex((q) => q.id === d.id);
+  return i < 0 ? 0 : i + 1;
+}
 function reportPositions() {
   const L = CW.link,
     v = CW.v;
   const send = (f, id: string) => {
     const p = v.players[id];
     if (!p) return;
-    if (p.st === 'IMPRISONED' && f.inPrison) L.send({ t: 'pos', x: +(f.x - PRISON_O.x).toFixed(2), z: +(f.z - PRISON_O.z).toFixed(2) }, id);
+    const em = emoteCode(f);
+    if (p.st === 'IMPRISONED' && f.inPrison) L.send({ t: 'pos', x: +(f.x - PRISON_O.x).toFixed(2), z: +(f.z - PRISON_O.z).toFixed(2), ...(em ? { em } : {}) }, id);
     else if (p.st === 'ACTIVE' && !f.inPrison && p.tele === f.cwTele)
-      L.send({ t: 'pos', x: +f.x.toFixed(2), z: +f.z.toFixed(2), ry: +f.yaw.toFixed(2), ...(f === player ? { a: atkCode(f) } : {}) }, id);
+      L.send({ t: 'pos', x: +f.x.toFixed(2), z: +f.z.toFixed(2), ry: +f.yaw.toFixed(2), ...(f === player ? { a: atkCode(f) } : {}), ...(em ? { em } : {}) }, id);
   };
   if (player && S.mode === 'play') send(player, L.me);
   if (local()) for (const f of FIGHTERS) if (f.type === 'bot' && f.cw) send(f, f.cw);

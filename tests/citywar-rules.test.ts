@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 // Scenario tests for the City War rules (src/conflict/rules.ts). Run: node --experimental-strip-types tests/citywar-rules.test.ts
-import { Authority, CFG, DAILY, dailyFor, dayOf, CONVOY_ROUTE, CHOP, DEALER, EVENTS, EXTRACTS, FOOD, GARAGES, IMPOUND, MODS, PATROL, PRECINCT, PRICES, PRISON, SITES, cleanGarage, guardSees } from '../src/conflict/rules.ts';
+import { Authority, CFG, EMOTES, DAILY, dailyFor, dayOf, CONVOY_ROUTE, CHOP, DEALER, EVENTS, EXTRACTS, FOOD, GARAGES, IMPOUND, MODS, PATROL, PRECINCT, PRICES, PRISON, SITES, cleanGarage, guardSees } from '../src/conflict/rules.ts';
 import { badName, cleanText } from '../src/conflict/filter.ts';
 import { CAMERAS, LANDMARKS, RANKS, SHOPS, SOLO, TAG_SPOTS, cleanSolo, rankOf, safeOf, xpFor, xpOf } from '../src/conflict/solo.ts';
 import { STRIP, curveDist, curveTime, laneXZ, onStrip } from '../src/conflict/strip.ts';
@@ -1783,6 +1784,34 @@ section('Solo: tags, speed cameras, landmarks, businesses, rank');
   ok(cleanSolo({ mk: ['times', 'nope', 'times'], cam: { c10: 120, bad: 5, c8: 1e9 }, biz: { b_laund: 5, x: 1 } }).mk.length === 1, 'saved records are cleaned');
   const cs = cleanSolo({ mk: ['times'], cam: { c10: 120, c8: 1e9 }, biz: { b_laund: 5, x: 1 } });
   ok(cs.cam.c10 === 120 && cs.cam.c8 === undefined && cs.biz.b_laund === 5 && (cs.biz as any).x === undefined, 'only known ids and sane numbers');
+}
+
+section('Dance emotes: shown to everyone, no game effect');
+{
+  const A = mk(97);
+  A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  A.cmd('h', { t: 'join', name: 'Hal', side: 'h' });
+  const v = A.s.players.v;
+  // the client's list and the authority's count agree (the client sends 1-based indexes into DANCES)
+  const src = readFileSync(new URL('../src/characters/dances.ts', import.meta.url), 'utf8');
+  const n = (src.match(/^    id: '/gm) || []).length;
+  ok(n === EMOTES && EMOTES === 11, `${n} dances in the client, ${EMOTES} accepted by the authority`);
+  const view = () => (A.view('h') as any).players.v;
+  const at = (em: any) => (v.pt = A.s.now - 0.2, A.cmd('v', { t: 'pos', x: v.x, z: v.z, em } as any));
+  at(1);
+  ok(view().em === 1, 'a dance is seen by the other side');
+  at(11);
+  ok(view().em === 11, 'any of the eleven');
+  for (const bad of [12, 0.5, -1, 'x', 1e9, null]) {
+    at(bad);
+    ok(view().em === 0, `refused: ${JSON.stringify(bad)}`);
+  }
+  at(3);
+  const cash = v.cash, hp = v.hp;
+  run(A, 5, () => at(3));
+  ok(v.cash === cash && v.hp === hp && view().em === 3, 'dancing changes nothing but how they look');
+  at(undefined);
+  ok(view().em === 0, 'stopping clears it');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

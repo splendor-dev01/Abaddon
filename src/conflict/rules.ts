@@ -423,6 +423,7 @@ export type Player = {
   buyAt?: number;
   useAt?: number;
   atk?: number; // the client's latest attack (count * 8 + kind), so other players see the swing; no game effect
+  em?: number; // the dance emote the client is doing (characters/dances.ts, 1-based; 0 none); no game effect
   lastSelfHurt?: number;
   /** Weapons and armour (src/conflict/arms.ts); added on first use, so older saves load. */
   kit?: Kit;
@@ -609,7 +610,7 @@ export type Cmd =
   | { t: 'strip'; k: 'open' | 'join' | 'leave' | 'go'; stake?: number; bots?: number; n?: number }
   | { t: 'solo'; k: 'tag' | 'buy' | 'collect'; id: string; n?: number }
   | { t: 'join'; name: string; side: Side; bot?: boolean; gd?: number; n?: number }
-  | { t: 'pos'; x: number; z: number; ry?: number; a?: number; n?: number }
+  | { t: 'pos'; x: number; z: number; ry?: number; a?: number; em?: number; n?: number }
   | { t: 'veh'; on: boolean; kind?: string; vid?: string; slot?: { x: number; z: number; k: string }; jack?: { x: number; z: number; k: string; c?: number }; color?: number; n?: number }
   | { t: 'breakin'; x: number; z: number; k: string; noise?: number; n?: number }
   | { t: 'offence'; k: string; n?: number }
@@ -645,6 +646,8 @@ export type WarEvent =
 const newStats = (): Stats => ({ captures: 0, arrested: 0, escapes: 0, won: 0, lost: 0, bribes: 0, incidents: 0, rep: 0, jobs: 0, races: 0, tags: 0, marks: 0, camPb: 0, bizBought: 0, rk: 1 });
 const dist = (ax: number, az: number, bx: number, bz: number) => Math.hypot(ax - bx, az - bz);
 
+/** How many dance emotes there are (characters/dances.ts DANCES.length; a test checks they agree). */
+export const EMOTES = 11;
 export class Authority {
   s: WorldState;
   /** Building footprints (src/conflict/walls.ts). Set on the server: movement and hits through walls are refused,
@@ -711,7 +714,7 @@ export class Authority {
     }
     switch (c.t) {
       case 'pos':
-        return this.pos(p, c.x, c.z, c.ry, c.a);
+        return this.pos(p, c.x, c.z, c.ry, c.a, c.em);
       case 'veh':
         return this.veh(p, !!c.on, c.kind, c.vid, c);
       case 'breakin':
@@ -908,11 +911,13 @@ export class Authority {
     p.pt = this.s.now;
     p.tele++;
   }
-  pos(p: Player, x: number, z: number, ry?: number, a?: number): Result {
+  pos(p: Player, x: number, z: number, ry?: number, a?: number, em?: number): Result {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return { ok: false, why: 'bad position' };
     const s = this.s;
     // purely visual (which move the player is swinging); damage still goes through hit()
     if (p.st === 'ACTIVE' && Number.isInteger(a) && a >= 0 && a < 1e8) p.atk = a;
+    // purely visual too: the dance they are doing, on foot, free or in the prison yard
+    p.em = (p.st === 'ACTIVE' || p.st === 'IMPRISONED') && !p.veh && Number.isInteger(em) && em! > 0 && em! <= EMOTES ? em : 0;
     if (p.st === 'IMPRISONED') {
       // inside the prison, local coordinates; the walls are the bounds
       const dt = Math.max(0.05, s.now - p.pt);
@@ -3052,6 +3057,7 @@ export class Authority {
         arrestBy: p.arrestBy,
         tele: p.tele,
         atk: p.atk || 0,
+        em: p.em || 0,
         ry: p.ry,
         stats: p.stats,
         // what others see: the weapon in hand, its shots (count, target, hits), reloading, the armour worn

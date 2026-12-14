@@ -6,8 +6,18 @@ import { camera } from '../core/renderer';
 import { TAU, clamp } from '../core/util';
 import { groundAt } from '../world/district';
 import { poseGun, restoreGunPose } from '../combat/guns';
+import { danceOverlay, restoreDance } from './dances';
 export const ease = (t) => t * t * (3 - 2 * t);
-const ATTACK_CLIP = { p1: 'punch', p2: 'punch_l', b1: 'punch', k: 'kick', b2: 'kick', s: 'jump', e: 'punch', h: 'guard' };
+const ATTACK_CLIP = {
+  p1: 'punch',
+  p2: 'punch_l',
+  b1: 'punch',
+  k: 'kick',
+  b2: 'kick',
+  s: 'jump',
+  e: 'punch',
+  h: 'guard',
+};
 const _up = new T.Vector3(0, 1, 0);
 /** Height of the dodge roll's pivot above the feet (m): about the hips of a tucked body. */
 const ROLL_C = 0.62;
@@ -85,7 +95,9 @@ export function strikeOverlay(h, k: string, u: number, side: T.Vector3) {
     h.addWorldRot('Spine', _up, -0.18 * lift);
     root.updateMatrixWorld(true);
     // thigh: forward and level in the chamber, rising to waist-chest height at full extension
-    dirOf(_d1, _fw, side, 1, 0.04, -0.05).lerp(dirOf(_d3, _fw, side, 0.9, 0.02, 0.42), ext).normalize();
+    dirOf(_d1, _fw, side, 1, 0.04, -0.05)
+      .lerp(dirOf(_d3, _fw, side, 0.9, 0.02, 0.42), ext)
+      .normalize();
     aim(h, 'RightUpLeg', 'RightLeg', _d1, 0.97 * lift);
     // shin: folded under the knee in the chamber, in line with the thigh at full extension
     dirOf(_d2, _fw, side, -0.3, 0, -1).lerp(_d1, ext).normalize();
@@ -101,10 +113,14 @@ export function strikeOverlay(h, k: string, u: number, side: T.Vector3) {
     h.addWorldRot('Spine', side, 0.12 * sw);
     root.updateMatrixWorld(true);
     // upper arm: cocked out to the right, then swung forward at shoulder height (the elbow leads)
-    dirOf(_d1, _fw, side, 0.1, -1, 0.08).lerp(dirOf(_d3, _fw, side, 1, -0.08, 0.1), sw).normalize();
+    dirOf(_d1, _fw, side, 0.1, -1, 0.08)
+      .lerp(dirOf(_d3, _fw, side, 1, -0.08, 0.1), sw)
+      .normalize();
     aim(h, 'RightArm', 'RightForeArm', _d1, 0.95 * w);
     // forearm: folded tight across the chest, the fist at the left shoulder
-    dirOf(_d2, _fw, side, 0.6, 0.2, 0.35).lerp(dirOf(_d3, _fw, side, -0.25, 1, 0.12), sw).normalize();
+    dirOf(_d2, _fw, side, 0.6, 0.2, 0.35)
+      .lerp(dirOf(_d3, _fw, side, -0.25, 1, 0.12), sw)
+      .normalize();
     aim(h, 'RightForeArm', 'RightHand', _d2, 0.95 * w);
   } else if (k === 'h') {
     const grab = env(u, 0, 0.24, 0.72, 0.96);
@@ -141,6 +157,7 @@ export function pose(f, dt) {
     h = r.human;
   // put back the arms the weapon IK moved last frame (the mixer may not rewrite a bone whose clip value is unchanged)
   if (f.gs) restoreGunPose(f);
+  restoreDance(h);
   const T0 = performance.now() / 1000;
   f.phase += dt * (2 + f.speed * 1.25);
   const cs = h.meta.clipSpeed || {},
@@ -158,7 +175,7 @@ export function pose(f, dt) {
   r.turnV = (r.turnV || 0) + (dyaw - (r.turnV || 0)) * Math.min(1, dt * 10);
   // ---- locomotion
   const w: Record<string, number> = {};
-  const idleClip = combat ? 'guard' : 'idle';
+  const idleClip = combat && !f.dance ? 'guard' : 'idle';
   if (air || f.dodge > 0) {
     // held pose below
   } else if (downClip) {
@@ -263,6 +280,8 @@ export function pose(f, dt) {
   h.setShadow(Math.hypot(f.x - camera.position.x, f.z - camera.position.z) < 45);
   r.root.rotation.y = f.yaw;
   r.root.updateMatrixWorld();
+  // a dance emote (characters/dances.ts): the whole body, on top of the idle clip
+  const dancing = f.dead <= 0 && !air && danceOverlay(f, h, r.root, dt);
   // character's lateral axis (+X is the character's left) in world space
   _x.set(1, 0, 0).applyQuaternion(r.root.getWorldQuaternion(_q));
   if (f.hurt > 0) {
@@ -285,7 +304,9 @@ export function pose(f, dt) {
   }
   if (f.atk && f.dead <= 0) strikeOverlay(h, f.atk.k, f.atk.t / f.atk.d.dur, _x);
   // the weapon in hand: arms onto it (IK), recoil, reloads (combat/guns.ts)
-  if (f.gs && f.gs.held) poseGun(f, dt, !!f.gunRaise);
+  if (f.gs && f.gs.held && !dancing) poseGun(f, dt, !!f.gunRaise);
+  // dancing: the weapon is away (slung) until the dance ends and poseGun shows it again
+  else if (dancing && f.gs && f.gs.held) f.gs.held.root.visible = false;
   if (r.cape) {
     const a = 0.12 + Math.min(f.speed / 9, 1) * 0.85 + Math.sin(T0 * 3 + f.id) * 0.04 + (air ? 0.4 : 0);
     h.addWorldRot('Cape', _x, a);

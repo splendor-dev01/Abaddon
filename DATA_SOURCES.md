@@ -316,6 +316,13 @@ taken from map data). They follow the designs in the owner's key art and contain
   the same NYC road and sidewalk polygons the ground is drawn from, where the street centre-line width disagrees
   with them (12th Ave's divided roadbeds). Before, people walked in 12th Ave's traffic lanes.
 
+## Dance emotes (`src/characters/dances.ts`, `src/ui/dance-ui.ts`)
+
+- The motion is written in code (procedural poses on the game's own skeleton); no motion-capture files or animations
+  were copied. "Low Bounce" was studied from two short clips the owner sent (frame by frame: stance, bounce, weight
+  shift, arms, camera); the clips are not in the repository and nothing from them (characters, places, logos) is used.
+- The beats are synthesized at run time with WebAudio (oscillators and filtered noise); there are no audio files.
+
 ## Splash screen (`index.html` `#loading`)
 
 | Asset | Source | Licence |

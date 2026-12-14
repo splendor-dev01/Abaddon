@@ -266,3 +266,28 @@ body.hud2 .abaddon-hud .hud-bl>.hx-x{pointer-events:auto}
 #soloFlash.on{animation:soloFlash .5s ease-out}
 @keyframes soloFlash{0%{opacity:1}100%{opacity:0}}
 @media (prefers-reduced-motion:reduce){#soloFlash.on{animation:none}}
+
+/* N9: dances (src/ui/dance-ui.ts) */
+.dance-btn svg{color:#c77dff}
+.dance-sheet{width:min(440px,94vw)}
+.dance-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.dance-i{position:relative;text-align:left;border:1px solid rgba(255,255,255,.08);border-radius:10px;background:rgba(255,255,255,.05);color:inherit;padding:9px 10px 8px;cursor:pointer;min-height:58px}
+.dance-i:hover,.dance-i:focus-visible{background:rgba(199,125,255,.14);border-color:rgba(199,125,255,.5)}
+.dance-i:active{transform:scale(.97)}
+.dance-i span{display:block;font-weight:800;font-size:14px}
+.dance-i small{display:block;margin-top:2px;font-size:11.5px;line-height:1.25;color:rgba(233,238,248,.72)}
+.dance-i em{display:block;margin-top:3px;font:700 10px/1 var(--body,system-ui);letter-spacing:.08em;color:#c77dff;font-style:normal}
+.dance-i i{position:absolute;top:7px;right:8px;font:800 9px/1 var(--body,system-ui);letter-spacing:.12em;text-transform:uppercase;font-style:normal;color:#0b0d14;background:linear-gradient(90deg,#ff4fd8,#ffd84f);padding:3px 5px;border-radius:5px}
+.dance-i.hot{grid-column:1/-1;border-color:rgba(255,79,216,.5);background:linear-gradient(90deg,rgba(255,79,216,.16),rgba(255,216,79,.1))}
+.dance-opts{display:flex;gap:16px;margin:10px 2px 2px;font-size:13px}
+.dance-opts label{display:flex;align-items:center;gap:6px;cursor:pointer}
+.dance-hint{margin:6px 2px 0;font-size:11.5px;color:rgba(233,238,248,.55)}
+.dance-chip{position:fixed;left:50%;top:calc(var(--st,0px) + 60px);transform:translateX(-50%);z-index:44;display:flex;align-items:center;gap:10px;padding:7px 8px 7px 14px;border-radius:999px;
+  background:linear-gradient(90deg,rgba(40,14,52,.92),rgba(14,18,30,.92));border:1px solid rgba(199,125,255,.55);box-shadow:0 8px 26px rgba(0,0,0,.45);color:#fff;font:13px/1 var(--body,system-ui);animation:hxDrop .22s var(--hx-ease,ease)}
+.dance-chip b{font-weight:900;letter-spacing:.04em;text-transform:uppercase}
+.dance-chip b::before{content:'\266A';margin-right:7px;color:#ff4fd8;display:inline-block;animation:dNote .5s ease-in-out infinite alternate}
+.dance-chip span{color:rgba(233,238,248,.7);font-size:12px}
+.dance-chip button{border:0;border-radius:999px;background:#c77dff;color:#120a18;font:800 12px/1 var(--body,system-ui);padding:7px 12px;cursor:pointer;min-height:30px}
+@keyframes dNote{to{transform:translateY(-3px) rotate(-8deg)}}
+@media (prefers-reduced-motion:reduce){.dance-chip b::before{animation:none}}
+@media (max-height:500px){.dance-grid{grid-template-columns:1fr 1fr 1fr}.dance-i.hot{grid-column:1/-1}.dance-sheet{top:calc(var(--st,0px) + 52px);max-height:calc(100vh - 64px)}.dance-chip{top:calc(var(--st,0px) + 48px)}}
