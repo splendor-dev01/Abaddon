@@ -136,6 +136,14 @@ on conflict do nothing;
 Revoke the same way with `delete from public.admin_users where user_id = (select id from auth.users where email = '…');`
 There is deliberately no self-service grant: administrators are appointed in the database, one row at a time.
 
+> **If you create accounts by inserting into `auth.users` yourself** (instead of through the Auth API or the
+> dashboard), set `confirmation_token`, `email_change`, `email_change_token_new`, `email_change_token_current`,
+> `recovery_token`, `phone_change`, `phone_change_token` and `reauthentication_token` to `''` — never NULL.
+> GoTrue scans them into non-nullable strings and every sign-in then fails with `500 Database error querying
+> schema` before the password is even checked ([supabase/auth#1940](https://github.com/supabase/auth/issues/1940)).
+> Also write `auth.identities` with `provider_id = user_id`. The live project's administrator account was
+> repaired this way on 14 Dec 2026; the fix is idempotent (`coalesce(col, '')`).
+
 ### 3. Give the server its environment
 
 | Variable | Where | What |
