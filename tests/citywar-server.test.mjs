@@ -416,6 +416,15 @@ async function main() {
   await sleep(300);
   ok(V1.chats.some((c) => c.text === 'Heroes on patrol script') && !V1.chats.some((c) => c.text === 'crew only'), 'world chat reaches everyone, crew chat only the side, markup stripped');
 
+  // W3: the server accepts the health commands and decides them (full health: no sale, no money taken)
+  {
+    const before = H2.p.cash;
+    const rr = await H2.send({ t: 'life', k: 'refill' });
+    ok(!rr.ok && /full/.test(rr.why || '') && H2.p.cash === before, 'a refill at full health is refused by the server and costs nothing');
+    const rl = await H2.send({ t: 'life', k: 'buy' });
+    ok(rl.ok ? rl.a.lives === 1 && rl.a.cash === before - 650 : /spare life is \$650/.test(rl.why || ''), 'a spare life is sold by the server at its price, or refused for want of money');
+  }
+
   section('incident 1: bodega robbery, Heroes respond and capture both Destroyers');
   const walked = await Promise.all([V1.walk(SITE.bodega44.x, SITE.bodega44.z), V2.walk(SITE.bodega44.x + 3, SITE.bodega44.z)]);
   if (!walked.every((w) => w.ok)) console.log('        walk:', JSON.stringify(walked));

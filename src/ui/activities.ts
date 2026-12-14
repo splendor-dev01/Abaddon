@@ -2,7 +2,7 @@
 // (Tab or I on a keyboard). Its sheet lists jobs, the car shop, the nearest robbery target (Destroyers) or crime to stop
 // (Heroes), food and first aid, garages. Picking a place puts the blue pin on the map; nothing here awards anything:
 // every purchase and heal is a command the authority checks (src/conflict/rules.ts eat, medkit, buy, job).
-import { CFG, DEALER, FOOD, GARAGES, SITES, dailyFor, isOver } from '../conflict/rules';
+import { CFG, DEALER, FOOD, GARAGES, SITES, dailyFor, isOver, refillPrice } from '../conflict/rules';
 import { CW } from '../conflict/citywar';
 import { cwToast } from '../conflict/cwui';
 import { player, S } from '../core/state';
@@ -93,6 +93,10 @@ function render() {
     const n = nearest(FOOD.filter((q) => q.kind === 'food'));
     if (n) row('Find food', `${n.q.name}, ${n.q.where} · ${fmt(n.d)} · +${CFG.mealHp} health`, () => pin(n.q.x, n.q.z, n.q.name, 'food'));
   }
+  // W3: on the spot, anywhere, even mid-fight (also the buttons by the health bar, keys U and Y)
+  if (m && m.hp < m.max) row('Refill health now', `To full, anywhere · $${refillPrice(m.hp, m.max)} · then ${CFG.refillCool} s before the next · ${hp}`, () => send({ t: 'life', k: 'refill' }), 'act-go');
+  const lives = m ? m.lives || 0 : 0;
+  if (lives < CFG.lifeMax) row(`Buy a spare life (${lives}/${CFG.lifeMax})`, `$${CFG.lifeCost} · at 0 health it gets you back up`, () => send({ t: 'life', k: 'buy' }), 'act-go');
   if (kits > 0) row(`Use a first-aid kit (${kits})`, `+${CFG.kitHp} health, anywhere · ${hp}`, () => send({ t: 'medkit', k: 'use' }), 'act-go');
   const rx = foodHere('rx');
   if (rx) row('Buy a first-aid kit', `$${CFG.kitCost} · carry up to ${CFG.kitMax}`, () => send({ t: 'medkit', k: 'buy' }), 'act-go');

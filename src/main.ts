@@ -5,6 +5,7 @@ import { initReports } from './net/report';
 initReports();
 import { updPulse } from './conflict/pulse-ui';
 import { updActivities } from './ui/activities';
+import { updLifeFx } from './ui/lifeline';
 import { postCount, postsNear } from './world/posts';
 import { FOOD } from './conflict/rules';
 import { CLIPS, clipFrame, clipNow, updClips } from './share/clips';
@@ -387,6 +388,7 @@ function update(dt) {
   updDanceUI(sdt);
   updPulse(sdt);
   updActivities(sdt);
+  updLifeFx(sdt);
   updClips(dt, keys);
   updShowroom(dt);
   updCityWar(sdt);

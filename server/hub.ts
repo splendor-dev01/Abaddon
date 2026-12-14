@@ -9,7 +9,7 @@
 // A host only moves bytes: it hands the hub each connection (a Sock), each message, each close, calls tick() every
 // 100 ms and saves snapshot() (and progress(), for accounts) wherever it keeps data.
 import { cleanText } from '../src/conflict/filter.ts';
-import { Authority, RULES_VERSION, cleanGarage } from '../src/conflict/rules.ts';
+import { Authority, CFG, RULES_VERSION, cleanGarage } from '../src/conflict/rules.ts';
 import { cleanSolo } from '../src/conflict/solo.ts';
 import { cleanShop } from '../src/conflict/stores.ts';
 import { cleanCb } from '../src/conflict/comeback.ts';
@@ -61,7 +61,7 @@ export type HubOpts = {
 };
 type Client = { sock: Sock; id: string; sub: string; chatAt: number; known: Set<string>; last: number; sent?: Map<string, string> };
 
-const COMMANDS = new Set(['pos', 'start', 'hit', 'arrest', 'bribe', 'dig', 'distract', 'join', 'leave', 'hurt', 'loadout', 'equip', 'reload', 'shoot', 'drop', 'pickup', 'veh', 'vdmg', 'ram', 'repair', 'breakin', 'offence', 'respray', 'buy', 'sell', 'chop', 'insure', 'mod', 'fetch', 'release', 'job', 'race', 'quit', 'use', 'paint', 'eat', 'medkit', 'strip', 'solo', 'shop', 'havoc', 'play', 'bank']);
+const COMMANDS = new Set(['pos', 'start', 'hit', 'arrest', 'bribe', 'dig', 'distract', 'join', 'leave', 'hurt', 'loadout', 'equip', 'reload', 'shoot', 'drop', 'pickup', 'veh', 'vdmg', 'ram', 'repair', 'breakin', 'offence', 'respray', 'buy', 'sell', 'chop', 'insure', 'mod', 'fetch', 'release', 'job', 'race', 'quit', 'use', 'paint', 'eat', 'medkit', 'life', 'strip', 'solo', 'shop', 'havoc', 'play', 'bank']);
 // a player's slow-changing details: sent once a second and to a client that has not had them yet
 const STATIC_KEYS = ['name', 'side', 'bot', 'max', 'stats', 'ar'];
 /** Largest client message the hub reads; hosts should refuse larger frames before they get here. */
@@ -334,6 +334,8 @@ export class Hub {
       if (prog.stats && (prog.stats as any).shop) p.stats.shop = cleanShop((prog.stats as any).shop);
       // N16: today's stars, bests and the unlock ladder
       if (prog.stats && (prog.stats as any).cb) p.stats.cb = cleanCb((prog.stats as any).cb);
+      // W3: spare lives bought (whole number, at most lifeMax)
+      { const lv = Number((prog.stats as any)?.lives); if (Number.isInteger(lv) && lv > 0) p.stats.lives = Math.min(CFG.lifeMax, lv); }
       if (prog.stats && (prog.stats as any).bank !== undefined) {
         const b = cleanBank((prog.stats as any).bank, (prog.stats as any).led);
         const e = econ(A, p);

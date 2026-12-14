@@ -414,3 +414,38 @@ body.killcam #hud, body.killcam #touch, body.killcam #abaddon-hud, body.killcam 
 
 /* W2: the edges of the screen pulse red as the player's health runs low (combat/meleefx.ts) */
 #pain { position: fixed; inset: 0; z-index: 20; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, rgba(120,0,0,0) 48%, rgba(130,0,0,.55) 82%, rgba(90,0,0,.85) 100%); }
+
+/* W3: refill and spare lives beside the health bar */
+#hxLife{display:flex;gap:6px;align-items:center;pointer-events:auto}
+#hxLife[hidden]{display:none}
+#hxLife.float{position:fixed;top:calc(env(safe-area-inset-top,0px) + 70px);left:14px;z-index:41}
+#hxLife button{position:relative;display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 9px;border-radius:13px;border:1px solid rgba(255,255,255,.22);
+  background:rgba(6,9,16,.72);color:#eef1f7;font:800 12px/1 var(--display,system-ui);cursor:pointer;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.35);touch-action:manipulation}
+#hxLife button[hidden]{display:none}
+#hxLife .lf-rf{border-color:rgba(110,245,154,.6)}
+#hxLife .lf-ic{font-size:16px;color:#6ef59a;margin-top:-1px}
+#hxLife .lf-rf b{font-variant-numeric:tabular-nums}
+#hxLife .lf-cd{position:absolute;inset:0;background:conic-gradient(rgba(110,245,154,.28) calc(var(--p,1)*360deg),transparent 0);opacity:0;pointer-events:none}
+#hxLife .lf-rf.cool .lf-cd{opacity:1}
+#hxLife .lf-rf.cool{color:#9aa3b5;border-color:rgba(255,255,255,.18)}
+#hxLife .lf-rf.urgent{border-color:#ff6470;background:rgba(120,14,24,.78);animation:lfPulse .8s ease-in-out infinite}
+#hxLife .lf-rf.urgent .lf-ic{color:#fff}
+#hxLife button.poor{opacity:.55}
+#hxLife .lf-lv{border-color:rgba(255,211,106,.55)}
+#hxLife .lf-ht{color:#ff5a6e;font-size:14px}
+#hxLife .lf-lv.none .lf-ht{color:#7d8496}
+#hxLife .lf-lv small{color:#ffd36a;font-size:10.5px;font-weight:800}
+#hxLife .lf-lv.got{animation:lfGot .6s cubic-bezier(.2,.9,.3,1.4)}
+@keyframes lfPulse{0%,100%{box-shadow:0 0 0 0 rgba(255,80,96,.6)}50%{box-shadow:0 0 0 6px rgba(255,80,96,0)}}
+@keyframes lfGot{0%{transform:scale(1)}40%{transform:scale(1.25)}100%{transform:scale(1)}}
+#lifeFlash{position:fixed;inset:0;pointer-events:none;z-index:90;display:flex;align-items:center;justify-content:center;opacity:0}
+#lifeFlash.go.refill{background:radial-gradient(ellipse at center,transparent 45%,rgba(80,255,150,.35));animation:lfFade .7s ease-out forwards}
+#lifeFlash.go.life{background:radial-gradient(ellipse at center,rgba(255,225,140,.35),rgba(255,190,60,.15) 60%,transparent);animation:lfHold 1.6s linear forwards}
+#lifeFlash b{font:900 clamp(34px,7vw,76px)/1 var(--display,system-ui);letter-spacing:.14em;color:#fff3cf;text-shadow:0 0 24px rgba(255,190,60,.9),0 3px 0 rgba(0,0,0,.5)}
+#lifeFlash.go.life b{animation:lfRise 1.6s cubic-bezier(.2,.9,.3,1) forwards}
+@keyframes lfHold{0%,65%{opacity:1}100%{opacity:0}}
+@keyframes lfFade{0%{opacity:1}100%{opacity:0}}
+@keyframes lfRise{0%{transform:scale(1.6);opacity:0}15%{transform:scale(1);opacity:1}70%{opacity:1}100%{transform:translateY(-30px);opacity:0}}
+body.killcam #hxLife{opacity:0;pointer-events:none}
+@media (max-height:500px){#hxLife button{height:24px;padding:0 8px;font-size:11px}}
+@media (prefers-reduced-motion:reduce){#hxLife .lf-rf.urgent,#hxLife .lf-lv.got,#lifeFlash.go.life b{animation:none!important}}

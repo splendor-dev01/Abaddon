@@ -21,6 +21,10 @@ import { COPS, chaseClock, chaseSpot, hurtUnit, ramUnit, tickCops } from './cops
 import { stripGo, stripJoin, stripLeave, stripOpen, stripView, tickStrip, type StripRace } from './strip.ts';
 
 export type Side = 'h' | 'v';
+/** W3: the price of an instant refill to full health. */
+export function refillPrice(hp: number, max: number) {
+  return Math.round(CFG.refillBase + Math.max(0, max - hp) * CFG.refillPerHp);
+}
 export type PState = 'ACTIVE' | 'DOWNED' | 'ARRESTED' | 'IMPRISONED';
 export type IncStatus = 'CREATED' | 'ACTIVE' | 'ESCALATING' | 'RESOLVING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
 /** Story stage of an incident, shown to players. */
@@ -45,6 +49,14 @@ export const CFG = {
   kitHp: 65,
   kitCost: 90,
   kitMax: 2,
+  // W3: health bought on the spot (any time, even under fire) and spare lives that get you back up at 0 health
+  refillBase: 20,
+  refillPerHp: 2.5,
+  refillCool: 18,
+  lifeCost: 650,
+  lifeMax: 2,
+  lifeHp: 0.6,
+  lifeGrace: 1.6,
   kitCool: 10,
   restDelay: 10, // seconds without being hurt before resting heals
   restRate: 1.5, // hp per second
@@ -338,7 +350,7 @@ export type Stats = { captures: number; arrested: number; escapes: number; won: 
    * the record (landmarks, camera bests, shops) */
   tags?: number; marks?: number; camPb?: number; bizBought?: number; rk?: number; solo?: import('./solo.ts').SoloRec;
   tix?: number; homes?: number; hvD?: number; hvN?: number; wrecked?: number; rebuilt?: number; shop?: import('./stores.ts').ShopRec;
-  meals?: number; kitsUsed?: number; streak?: number; lastDay?: number; days?: number; stars?: number; cb?: import('./comeback.ts').CbRec;
+  meals?: number; kitsUsed?: number; refills?: number; lives?: number; streak?: number; lastDay?: number; days?: number; stars?: number; cb?: import('./comeback.ts').CbRec;
   /** N18: only in the saved account row (server/hub.ts progress), never kept in stats while playing */
   bank?: number; led?: import('./econ.ts').Tx[]; dly?: { day: number; base: Record<string, number>; done: string[] } };
 /** Launch: three contracts a day, the same for everyone, drawn from this pool by the day's number. Progress is counted
@@ -399,6 +411,9 @@ export type Player = {
   lastHurt: number;
   /** P7: first-aid kits carried, when the last meal and the last kit were. */
   kits?: number;
+  /** W3: when the last instant refill was; until when a spare life's moment of grace lasts (no damage). */
+  refAt?: number;
+  graceTo?: number;
   ateAt?: number;
   kitAt?: number;
   inc: string;
@@ -629,6 +644,7 @@ export type Run = { id: string; i: number; t0: number; score: number; heat: stri
 export type Cmd =
   | { t: 'buy' | 'sell' | 'chop' | 'insure' | 'mod' | 'fetch' | 'release' | 'job' | 'race' | 'quit' | 'use' | 'paint'; cls?: string; color?: number; k?: string; id?: string; look?: Look; n?: number }
   | { t: 'eat' | 'medkit'; k?: 'buy' | 'use'; n?: number }
+  | { t: 'life'; k: 'refill' | 'buy'; n?: number }
   | { t: 'strip'; k: 'open' | 'join' | 'leave' | 'go'; stake?: number; bots?: number; n?: number }
   | { t: 'solo'; k: 'tag' | 'buy' | 'collect'; id: string; n?: number }
   | { t: 'shop'; k: string; id?: string; item?: string; n?: number }
@@ -760,6 +776,8 @@ export class Authority {
         return this.eat(p);
       case 'medkit':
         return c.k === 'buy' ? this.buyKit(p) : this.useKit(p);
+      case 'life':
+        return c.k === 'buy' ? this.buyLife(p) : this.refill(p);
       case 'buy':
         return this.buy(p, c.cls, c.color, c.look);
       case 'use':
@@ -2103,6 +2121,35 @@ export class Authority {
     this.ev('heal', `First-aid kit bought (${p.kits}/${CFG.kitMax}).`, { to: p.id });
     return { ok: true, a: { kits: p.kits, cash: p.cash } };
   }
+  /** W3: health bought on the spot: anywhere, on foot or driving, even mid-fight. The price is for the health
+   * missing (refillPrice); a cooldown keeps it from making anyone unkillable. */
+  refill(p: Player): Result {
+    const s = this.s;
+    if (p.st !== 'ACTIVE') return { ok: false, why: 'You are not able to act.' };
+    if (p.hp >= p.max) return { ok: false, why: 'Your health is full.' };
+    if (s.now - (p.refAt ?? -1e9) < CFG.refillCool) return { ok: false, why: `Refill again in ${Math.ceil(CFG.refillCool - (s.now - p.refAt!))} s.` };
+    const price = refillPrice(p.hp, p.max);
+    if (p.cash < price) return { ok: false, why: `A refill is $${price}. You have $${p.cash}.` };
+    p.cash -= price;
+    p.refAt = s.now;
+    const got = p.max - p.hp;
+    p.hp = p.max;
+    p.stats.refills = (p.stats.refills || 0) + 1;
+    this.ev('heal', `Health refilled: +${Math.round(got)} for $${price}.`, { to: p.id });
+    return { ok: true, a: { hp: p.hp, cash: p.cash, got: Math.round(got), price, refAt: p.refAt } };
+  }
+  /** W3: a spare life (at most lifeMax held, kept with the player's progress): at 0 health it is spent instead of going
+   * down, and you get back up with lifeHp of your health and a moment of grace. */
+  buyLife(p: Player): Result {
+    if (p.st !== 'ACTIVE') return { ok: false, why: 'You are not able to act.' };
+    const n = p.stats.lives || 0;
+    if (n >= CFG.lifeMax) return { ok: false, why: `You hold ${CFG.lifeMax} spare lives already.` };
+    if (p.cash < CFG.lifeCost) return { ok: false, why: `A spare life is $${CFG.lifeCost}. You have $${p.cash}.` };
+    p.cash -= CFG.lifeCost;
+    p.stats.lives = n + 1;
+    this.ev('heal', `Spare life bought (${n + 1}/${CFG.lifeMax}). At 0 health it gets you back up.`, { to: p.id });
+    return { ok: true, a: { lives: n + 1, cash: p.cash, price: CFG.lifeCost } };
+  }
   /** P7: use a carried kit anywhere (on foot, not hurt in the last 2 s): heals kitHp up to full. */
   useKit(p: Player): Result {
     const s = this.s;
@@ -2294,9 +2341,18 @@ export class Authority {
     const ab = absorb(k.worn, zone || pickZone(this.rng()), dmg);
     for (const id of ab.broke) this.ev('armor', `Your ${ARMORS[id].name.toLowerCase()} is worn through.`, { to: t.id });
     dmg = ab.through;
+    if (t.graceTo && s.now < t.graceTo) return 0;
     t.hp = Math.max(0, t.hp - dmg);
     t.lastHurt = s.now;
     if (t.hp > 0) return dmg;
+    // W3: a spare life is spent instead of going down
+    if ((t.stats.lives || 0) > 0) {
+      t.stats.lives! -= 1;
+      t.hp = Math.round(t.max * CFG.lifeHp);
+      t.graceTo = s.now + CFG.lifeGrace;
+      this.ev('life', `${t.name} gets back up: a spare life${t.stats.lives ? ` (${t.stats.lives} left)` : ''}.`, { x: t.x, z: t.z, by: t.id, a: { id: t.id, left: t.stats.lives, hp: t.hp } } as any);
+      return dmg;
+    }
     t.st = 'DOWNED';
     this.leaveCar(t);
     t.downAt = s.now;
@@ -3171,6 +3227,8 @@ export class Authority {
         ...(own
           ? {
               kits: p.kits || 0,
+              lives: p.stats.lives || 0,
+              refAt: p.refAt ?? -1e9,
               kit: {
                 w: k.w,
                 sel: k.sel,

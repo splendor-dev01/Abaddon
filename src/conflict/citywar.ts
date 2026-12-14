@@ -43,6 +43,7 @@ import { setTrade, tradeClock, tradeResult } from '../vehicles/trade';
 import { setStrip } from '../vehicles/strip-ui';
 import { CTL } from '../ui/controls';
 import { healResult } from '../ui/activities';
+import { lifeEvent, lifeResult, updLifeline } from '../ui/lifeline';
 
 const params = new URLSearchParams(location.search);
 export const CW = {
@@ -253,6 +254,7 @@ function onResult(c, r) {
     if (c.t === 'shoot' || (c.t === 'reload' && r.why === 'Magazine full.')) return;
   }
   if (c.t === 'eat' || c.t === 'medkit') return healResult(c, r);
+  if (c.t === 'life') return lifeResult(c, r);
   if (c.t === 'strip') return void (!r.ok && r.why && cwToast(r.why));
   if (c.t === 'shop') {
     const why = shopResult(c, r);
@@ -344,6 +346,7 @@ export function updCityWar(dt: number) {
   setSolo(v, L.me);
   setHavoc(v, L.me);
   setPlay(v, L.me);
+  updLifeline(v, me, dt);
   setPulse(v, L.me);
   tradeClock(v.now);
   // the authority took the car away (pulled over and impounded, or arrested): out of it
@@ -722,6 +725,7 @@ function events(v: View) {
     }
     // City Pulse: the surprises the authority puts in the city (pulse-ui.ts)
     if (e.k === 'pulse') pulseEvent(e, mine ? mine.side : 'h');
+    if (e.k === 'life') lifeEvent(e, (e as any).by === me);
     if (e.k === 'daily' && e.to === me) cwToast(e.m);
     // N16: plays (start, result) and unlocks
     if (e.k === 'play' && e.to === me && !playEvent(e)) cwToast(e.m);

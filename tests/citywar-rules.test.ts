@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 // Scenario tests for the City War rules (src/conflict/rules.ts). Run: node --experimental-strip-types tests/citywar-rules.test.ts
-import { Authority, CFG, EMOTES, DAILY, dailyFor, dayOf, CONVOY_ROUTE, CHOP, DEALER, EVENTS, EXTRACTS, FOOD, GARAGES, IMPOUND, MODS, PATROL, PRECINCT, PRICES, PRISON, SITES, cleanGarage, guardSees } from '../src/conflict/rules.ts';
+import { Authority, CFG, EMOTES, DAILY, dailyFor, dayOf, CONVOY_ROUTE, CHOP, DEALER, EVENTS, EXTRACTS, FOOD, GARAGES, IMPOUND, MODS, PATROL, PRECINCT, PRICES, PRISON, SITES, cleanGarage, guardSees, refillPrice } from '../src/conflict/rules.ts';
 import { badName, cleanText } from '../src/conflict/filter.ts';
 import { COPS } from '../src/conflict/cops.ts';
 import { CYCLE, INMATE_N, YARD, YARD_CFG, inmateAt, inmatePos } from '../src/conflict/yard.ts';
@@ -2474,6 +2474,50 @@ section('W1: the shooter is told the zone its round struck (for the bullet camer
   ok(hits > 10 && zones.size >= 2, `hits report the zone struck (${[...zones].join(', ')})`);
   ok(missesWithZone === 0, 'a miss reports no zone');
   ok([...zones].every((z) => ['head', 'torso', 'arms', 'legs', 'feet'].includes(z)), 'only the authority’s own zones');
+}
+
+section('W3: health refills and spare lives are bought from the authority, priced and limited there');
+{
+  const A = mk(91);
+  A.cmd('h', { t: 'join', name: 'H', side: 'h' });
+  A.cmd('v', { t: 'join', name: 'V', side: 'v' });
+  const h = A.s.players.h, v = A.s.players.v;
+  h.x = 0; h.z = 0; v.x = 0; v.z = 2;
+  run(A, 1);
+  h.cash = 1000;
+  ok(!A.cmd('h', { t: 'life', k: 'refill' }).ok, 'no refill at full health');
+  h.hp = 30; h.lastHurt = A.s.now; // mid-fight
+  const price = refillPrice(30, h.max);
+  const r: any = A.cmd('h', { t: 'life', k: 'refill' });
+  ok(r.ok && h.hp === h.max && h.cash === 1000 - price && r.a.price === price, `a refill works under fire, to full, for $${price}`);
+  h.hp = 40;
+  const r2: any = A.cmd('h', { t: 'life', k: 'refill' });
+  ok(!r2.ok && /again in/.test(r2.why) && h.hp === 40, 'then a cooldown before the next one');
+  run(A, CFG.refillCool + 0.5);
+  h.cash = 5;
+  ok(!A.cmd('h', { t: 'life', k: 'refill' }).ok && h.cash === 5, 'no money, no refill, nothing taken');
+  // spare lives
+  h.cash = 5000;
+  ok(A.cmd('h', { t: 'life', k: 'buy' }).ok && h.stats.lives === 1 && h.cash === 5000 - CFG.lifeCost, 'a spare life is bought');
+  for (let i = 0; i < 4; i++) A.cmd('h', { t: 'life', k: 'buy' });
+  ok(h.stats.lives === CFG.lifeMax && h.cash === 5000 - CFG.lifeMax * CFG.lifeCost, `at most ${CFG.lifeMax}, and only those are paid for`);
+  // a lethal blow spends one instead of going down
+  h.hp = 5;
+  A.damage(h, 50, 'v');
+  ok(h.st === 'ACTIVE' && h.hp === Math.round(h.max * CFG.lifeHp) && h.stats.lives === CFG.lifeMax - 1, 'at 0 health a spare life gets you back up');
+  ok(A.s.events.some((e: any) => e.k === 'life' && e.by === 'h'), 'everyone near sees it happen');
+  const hp = h.hp;
+  ok(A.damage(h, 30, 'v') === 0 && h.hp === hp, 'a moment of grace right after');
+  run(A, CFG.lifeGrace + 0.2);
+  h.stats.lives = 0;
+  h.hp = 5;
+  A.damage(h, 50, 'v');
+  ok(h.st === 'DOWNED', 'with no lives left, down as before');
+  // the view: own lives and refill clock only
+  const vw = A.view('v') as any;
+  ok(vw.players.v.lives === 0 && vw.players.v.refAt !== undefined && vw.players.h.lives === undefined, 'only the owner sees their lives');
+  // a saved count is kept within limits by the hub; the rules only ever spend what was bought
+  ok(!A.cmd('v', { t: 'life', k: 'buy', n: 99 } as any).ok || v.stats.lives === 1, 'a client cannot ask for more than one at a time');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);
