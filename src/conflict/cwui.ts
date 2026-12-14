@@ -174,6 +174,7 @@ let alertT = 0,
 export function cwBanner(title: string, msg: string, side: string) {
   if (!root) return;
   const a = el('cwAlert');
+  addClose(a); // once (the HUD is set up before this panel exists)
   a.hidden = false;
   a.className = 'cw-alert ' + (side === 'v' ? 'v' : 'h');
   el('cwAlertK').textContent = 'ABADDON · City alert';

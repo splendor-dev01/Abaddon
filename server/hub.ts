@@ -53,7 +53,7 @@ export type HubOpts = {
   /** The global war as saved (server/war.ts): totals that never go down, and recent history. */
   war?: { totals?: Partial<WarTotals> | null; history?: HistoryRow[] | null };
 };
-type Client = { sock: Sock; id: string; sub: string; chatAt: number; known: Set<string>; last: number };
+type Client = { sock: Sock; id: string; sub: string; chatAt: number; known: Set<string>; last: number; sent?: Map<string, string> };
 
 const COMMANDS = new Set(['pos', 'start', 'hit', 'arrest', 'bribe', 'dig', 'distract', 'join', 'leave', 'hurt', 'loadout', 'equip', 'reload', 'shoot', 'drop', 'pickup', 'veh', 'vdmg', 'repair', 'breakin', 'offence', 'respray', 'buy', 'sell', 'chop', 'insure', 'mod', 'fetch', 'release', 'job', 'race', 'quit', 'use', 'paint', 'eat', 'medkit']);
 // a player's slow-changing details: sent once a second and to a client that has not had them yet
@@ -407,8 +407,20 @@ export class Hub {
         v.war = { h: this.war.t.h, v: this.war.t.v };
       }
       for (const id in v.players) c.known.add(id);
+      // Parts of the view other than players and the clock (city, prison, units, pulse, events...) change rarely:
+      // between full states they go out only when they changed since this client last got them, and the client
+      // keeps the rest (src/conflict/link.ts). Built from the per-part JSON so nothing is stringified twice.
+      const sent = c.sent || (c.sent = new Map());
+      const parts: string[] = [];
+      for (const k in v) {
+        const j = JSON.stringify(v[k]);
+        if (j === undefined) continue;
+        if (!full && k !== 'players' && k !== 'now' && k !== 'seq' && k !== 'lite' && sent.get(k) === j) continue;
+        sent.set(k, j);
+        parts.push(JSON.stringify(k) + ':' + j);
+      }
       try {
-        c.sock.send(JSON.stringify({ t: 'state', v }));
+        c.sock.send('{"t":"state","v":{' + parts.join(',') + '}}');
       } catch (e) {}
     }
   }

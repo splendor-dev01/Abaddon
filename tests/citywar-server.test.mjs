@@ -221,6 +221,7 @@ class Client {
             const all = Object.assign({}, prev);
             for (const id in v.players) all[id] = Object.assign({}, prev[id], v.players[id]);
             v.players = all;
+            for (const k in this.v) if (!(k in v)) v[k] = this.v[k];
           }
           this.v = v;
           if (this.me && d.v.players[this.me] && !this.ready) {

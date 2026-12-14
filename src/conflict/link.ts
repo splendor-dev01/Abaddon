@@ -175,6 +175,8 @@ export class NetLink implements Link {
           const all = Object.assign({}, prev);
           for (const id in v.players) all[id] = Object.assign({}, prev[id], v.players[id]);
           v.players = all;
+          // parts that did not change since the last state are left out (server/hub.ts tick): keep ours
+          for (const k in this.v) if (!(k in v)) v[k] = this.v[k];
           delete v.lite;
         }
         delete v.full;

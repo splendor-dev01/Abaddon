@@ -154,4 +154,8 @@ export function updPulse(_dt: number) {
     addClose(pill, () => (pillOff = q!.id));
   }
   pill!.hidden = pillOff === q!.id || (!!tgt && d > 120 && !mine);
+  // never on top of a city alert: while one shows, the pill sits just below it
+  const al = document.getElementById('cwAlert');
+  const top = !pill!.hidden && al && !al.hidden ? Math.round(al.getBoundingClientRect().bottom + 6) + 'px' : '';
+  if (pill!.style.top !== top) pill!.style.top = top;
 }

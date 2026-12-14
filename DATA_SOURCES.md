@@ -298,6 +298,7 @@ taken from map data). They follow the designs in the owner's key art and contain
 | `public/assets/abaddon/splash/city.webp` | Greyscale 1280 px copy of the project's `public/assets/abaddon/bodega_storefront_ref.jpg` | project art |
 | `public/fonts/big-shoulders-display-latin.woff2` | Big Shoulders Display (variable, Latin subset), served by Google Fonts (fonts.gstatic.com), self-hosted so the wordmark renders before any network font arrives | SIL Open Font License 1.1 |
 | `public/fonts/nosifer-latin.woff2` | Nosifer (Latin subset) by Typomondo, served by Google Fonts (fonts.gstatic.com), self-hosted for the blood-dripping ABADDON wordmark | SIL Open Font License 1.1 |
+| `public/og.jpg`, `public/icon-192.png`, `public/icon-512.png`, `public/apple-touch-icon.png` | Share image (1200×630) and app icons rendered in a headless browser from the game's own splash art (`public/assets/abaddon/splash/` city, Vanguard and Shadow images) and the Nosifer and Big Shoulders fonts above; no new outside assets | as the splash assets and fonts they are made from |
 | Burning skyline, planes, runners, Hero/Destroyer duels at the bottom of the splash | Drawn at run time on a canvas (silhouettes, no image files) | — |
 | Eclipse, smoke, fire glow, lightning, embers, ash, stars, meteors | Drawn at run time with CSS gradients and two small canvases (no image files) | — |
 

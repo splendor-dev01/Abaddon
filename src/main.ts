@@ -1,5 +1,6 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 // Module evaluation order mirrors the order of sections in the original single-file prototype.
+import { cwBanner } from './conflict/cwui';
 import { initReports } from './net/report';
 initReports();
 import { updPulse } from './conflict/pulse-ui';
@@ -465,6 +466,7 @@ import { GUN_IN } from './combat/gunInput';
 import { TSTAT } from './world/streaming';
 window.__fl = {
   CLIPS,
+  cwBanner,
   clipNow,
   SHADOW,
   LOOK,
