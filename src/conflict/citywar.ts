@@ -33,6 +33,7 @@ import { boomAt, startBurn } from '../vehicles/burn';
 import { inPuppet, setPuppets } from '../vehicles/puppets';
 import { setTrade, tradeClock, tradeResult } from '../vehicles/trade';
 import { CTL } from '../ui/controls';
+import { healResult } from '../ui/activities';
 
 const params = new URLSearchParams(location.search);
 export const CW = {
@@ -242,6 +243,7 @@ function onResult(c, r) {
     gunResult(c, r);
     if (c.t === 'shoot' || (c.t === 'reload' && r.why === 'Magazine full.')) return;
   }
+  if (c.t === 'eat' || c.t === 'medkit') return healResult(c, r);
   if (c.t === 'veh' || c.t === 'vdmg' || c.t === 'repair' || c.t === 'respray') carResult(c, r);
   if (c.t === 'respray') cwToast(r.ok && r.a ? `Resprayed for ${CFG.respray} credits. The description the police have no longer fits.` : r.why || 'No respray.');
   if (['buy', 'sell', 'chop', 'insure', 'mod', 'fetch', 'release', 'job', 'race', 'quit', 'use', 'paint'].includes(c.t)) {

@@ -10,6 +10,7 @@ import { _col, _o, sigPhase, updSignals } from '../world/furniture';
 import { seen } from '../core/cull';
 import { EDGES, NODES, edgePoint } from '../world/streets';
 import { tagShadow } from '../environment/shadows';
+import { PUSHERS } from '../world/collision';
 
 /* ================= traffic ================= */
 export const CARS = [];
@@ -353,3 +354,40 @@ export function drawTraffic() {
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
     }
 }
+
+// People on foot cannot walk through cars in traffic (oriented boxes, like parked cars). Only near the player, where
+// anyone can see it: a short list of the cars within 80 m is made a few times a second.
+let nearT = 0;
+const NEAR: any[] = [];
+PUSHERS.push((f: { x: number; z: number }, r: number) => {
+  if (!player) return;
+  const now = performance.now();
+  if (now - nearT > 200) {
+    nearT = now;
+    NEAR.length = 0;
+    for (const c of CARS as any[]) if (!c.gone && Math.abs(c.x - player.x) < 80 && Math.abs(c.z - player.z) < 80) NEAR.push(c);
+  }
+  if (Math.abs(f.x - player.x) > 85 || Math.abs(f.z - player.z) > 85) return;
+  for (const c of NEAR) {
+    if (c.gone || Math.abs(f.x - c.x) > 5 || Math.abs(f.z - c.z) > 5) continue;
+    const t = vehicleTemplate(c.vk);
+    const fx = Math.sin(c.yaw),
+      fz = Math.cos(c.yaw);
+    const dx = f.x - c.x,
+      dz = f.z - c.z;
+    const a = dx * fx + dz * fz,
+      s = dx * fz - dz * fx;
+    const ha = t.L / 2 + r,
+      hb = t.W / 2 + r;
+    if (Math.abs(a) >= ha || Math.abs(s) >= hb) continue;
+    if (ha - Math.abs(a) < hb - Math.abs(s)) {
+      const na = Math.sign(a || 1) * ha;
+      f.x = c.x + fx * na + fz * s;
+      f.z = c.z + fz * na - fx * s;
+    } else {
+      const ns = Math.sign(s || 1) * hb;
+      f.x = c.x + fx * a + fz * ns;
+      f.z = c.z + fz * a - fx * ns;
+    }
+  }
+});

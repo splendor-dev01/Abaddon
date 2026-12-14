@@ -5,6 +5,22 @@ import { TAU, canvasEl, clamp, col, crand, isTouch, LITE, lerp, mulberry, rnd, s
 import { GA, GBv } from '../data/nyc';
 import { SH, fitSun } from './shadows';
 /* ================= environment: sky, time of day, weather ================= */
+/**
+ * Laptops with integrated graphics (Intel HD/UHD/Iris, AMD Radeon Vega/Graphics APUs), software renderers and machines with
+ * four or fewer CPU threads start on the medium preset; the player can still pick high in Settings.
+ */
+function weakDesktop() {
+  try {
+    if ((navigator.hardwareConcurrency || 8) <= 4) return true;
+    const gl = document.createElement('canvas').getContext('webgl');
+    const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+    const r = String(gl && ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '').toLowerCase();
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    return /intel|swiftshader|llvmpipe|software|microsoft basic|radeon\(tm\) graphics|vega \d+ graphics|mali|adreno/.test(r);
+  } catch (e) {
+    return false;
+  }
+}
 export const ENV = {
   tod: 17.6,
   auto: false,
@@ -15,17 +31,20 @@ export const ENV = {
   fillK: 1,
   // high everywhere (phones get their own high profile below); the lighter mode after a lost 3D context starts low
   // phones that report little memory (navigator.deviceMemory, Chrome on Android) start a step lower
-  quality: LITE ? 'low' : isTouch && (navigator as any).deviceMemory && (navigator as any).deviceMemory <= 2 ? 'low' : isTouch && (navigator as any).deviceMemory && (navigator as any).deviceMemory <= 4 ? 'medium' : 'high',
+  quality: LITE ? 'low' : !isTouch && weakDesktop() ? 'medium' : isTouch && (navigator as any).deviceMemory && (navigator as any).deviceMemory <= 2 ? 'low' : isTouch && (navigator as any).deviceMemory && (navigator as any).deviceMemory <= 4 ? 'medium' : 'high',
   stats: false,
   day: 1,
   night: 0,
 };
 export const QUAL = {
   low: { R: 650, fog: 1600, shadow: false, peds: 380, people: 24, peopleR: 80, cars: 110, pr: 1, trees: 700 },
-  medium: { R: 750, fog: 2500, shadow: true, peds: 800, people: 32, peopleR: 95, cars: 190, pr: 1.5, trees: 1800 },
+  medium: { R: 700, fog: 2300, shadow: true, peds: 560, people: 22, peopleR: 85, cars: 140, pr: 1.25, trees: 1400 },
   // high keeps every look (shadows, the long view, full-size textures) and drops what cost most for least: full-body
   // people 64 -> 40 (the rest of the crowd still walks as light figures), simulated pedestrians 1100 -> 900
-  high: { R: 1000, fog: 3400, shadow: true, peds: 900, people: 40, peopleR: 120, cars: 250, pr: 2, trees: 3200 },
+  // PC lag (Dec 2026): the desktop preset was 3-4x the phone one in everything the CPU pays for each frame (900 simulated
+  // pedestrians, 40 skinned people, 250 cars, pixel ratio 2), so ordinary laptops ran slower than phones. It now keeps
+  // the long view and every material but simulates fewer things, and renders at most 1.5x pixel ratio.
+  high: { R: 900, fog: 3100, shadow: true, peds: 680, people: 28, peopleR: 100, cars: 180, pr: 1.5, trees: 2600 },
 };
 // Phones: the low preset is lighter still (shorter view, fewer people and cars rendered as full bodies), so the game
 // runs on ordinary handsets; the frame-rate governor lowers resolution further if needed.

@@ -27,6 +27,19 @@ export const CFG = {
   heroDown: 8, // heroes recover at their base after this
   downTime: 30, // an incapacitated Destroyer who is not arrested gets back up after this
   recoverHp: 0.35,
+  // P7: getting health back. A meal at a food spot, a first-aid kit (bought at a pharmacy, carried, used anywhere) and
+  // slow recovery when nobody has hurt you for a while. All of it is the authority's: the client only asks.
+  mealHp: 40,
+  mealCost: 15,
+  mealCool: 25,
+  foodR: 16,
+  kitHp: 65,
+  kitCost: 90,
+  kitMax: 2,
+  kitCool: 10,
+  restDelay: 10, // seconds without being hurt before resting heals
+  restRate: 1.5, // hp per second
+  restCap: 0.6, // resting heals up to this share of full health; food and kits go to full
   arrestRange: 2.6,
   arrestHold: 1.6,
   transport: 4, // arrested -> in prison
@@ -181,8 +194,23 @@ export const GARAGES = [
   { id: 'g10_38', name: 'Tenth Avenue Motor Works', where: '10th Ave & W 38th St', x: -1712.2, z: 2695.7 },
   { id: 'g8_55', name: 'Hell\'s Kitchen Tire & Repair', where: '8th Ave & W 55th St', x: -578, z: 1773.6 },
 ];
+/** P7: where to eat and where first-aid kits are sold (fictional businesses at real Midtown intersections). */
+export const FOOD = [
+  { id: 'f8_44', name: 'Halal cart', where: '8th Ave & W 44th St', kind: 'food' as const, ...fromGrid(0, 0) },
+  { id: 'f9_50', name: 'Ninth Avenue deli', where: '9th Ave & W 50th St', kind: 'food' as const, ...fromGrid(0, 0) },
+  { id: 'f7_40', name: 'Slice joint', where: '7th Ave & W 40th St', kind: 'food' as const, ...fromGrid(0, 0) },
+  { id: 'f10_53', name: 'Taco truck', where: '10th Ave & W 53rd St', kind: 'food' as const, ...fromGrid(0, 0) },
+  { id: 'f11_42', name: 'Diner', where: '11th Ave & W 42nd St', kind: 'food' as const, ...fromGrid(0, 0) },
+  { id: 'rx8_48', name: 'Pharmacy', where: '8th Ave & W 48th St', kind: 'rx' as const, ...fromGrid(0, 0) },
+  { id: 'rx6_45', name: 'Pharmacy', where: '6th Ave & W 45th St', kind: 'rx' as const, ...fromGrid(0, 0) },
+  { id: 'rx10_40', name: 'Pharmacy', where: '10th Ave & W 40th St', kind: 'rx' as const, ...fromGrid(0, 0) },
+];
 /** Patrol loop of the police units on the road (V4): intersection centres from the street grid (src/vehicles/grid.ts). */
 const X = (st: number, ave: number) => fromGrid(ST_S[st - 30], AVE_T[ave]);
+for (const f of FOOD) {
+  const m = /^(\d+)\w* Ave & W (\d+)/.exec(f.where)!;
+  Object.assign(f, X(+m[2], { 12: 0, 11: 1, 10: 2, 9: 3, 8: 4, 7: 5, 6: 6 }[+m[1]]!));
+}
 export const PATROL = [
   X(54, 4), // 8th Ave & W 54th St (by the precinct)
   X(42, 4), // 8th Ave & W 42nd St
@@ -326,6 +354,10 @@ export type Player = {
   sideLock: number;
   lastHit: number;
   lastHurt: number;
+  /** P7: first-aid kits carried, when the last meal and the last kit were. */
+  kits?: number;
+  ateAt?: number;
+  kitAt?: number;
   inc: string;
   carrying: boolean;
   lastN: number;
@@ -528,6 +560,7 @@ export type Convoy = { id: string; x: number; z: number; hd: number; i: number; 
 export type Run = { id: string; i: number; t0: number; score: number; heat: string };
 export type Cmd =
   | { t: 'buy' | 'sell' | 'chop' | 'insure' | 'mod' | 'fetch' | 'release' | 'job' | 'race' | 'quit' | 'use' | 'paint'; cls?: string; color?: number; k?: string; id?: string; look?: Look; n?: number }
+  | { t: 'eat' | 'medkit'; k?: 'buy' | 'use'; n?: number }
   | { t: 'join'; name: string; side: Side; bot?: boolean; gd?: number; n?: number }
   | { t: 'pos'; x: number; z: number; ry?: number; a?: number; n?: number }
   | { t: 'veh'; on: boolean; kind?: string; vid?: string; slot?: { x: number; z: number; k: string }; jack?: { x: number; z: number; k: string; c?: number }; color?: number; n?: number }
@@ -644,6 +677,10 @@ export class Authority {
         return this.vdmg(p, c.s);
       case 'repair':
         return this.repair(p);
+      case 'eat':
+        return this.eat(p);
+      case 'medkit':
+        return c.k === 'buy' ? this.buyKit(p) : this.useKit(p);
       case 'buy':
         return this.buy(p, c.cls, c.color, c.look);
       case 'use':
@@ -1923,6 +1960,57 @@ export class Authority {
     }
     return { ok: true, a: { cond: Math.round(c.cond), ...(c.burnAt && !c.blown ? { burnAt: c.burnAt } : {}) } };
   }
+  /** P7: a meal at a food spot: on foot, standing at one, with the cash; heals mealHp up to full. */
+  eat(p: Player): Result {
+    const s = this.s;
+    if (p.st !== 'ACTIVE') return { ok: false, why: 'You are not able to act.' };
+    if (p.veh) return { ok: false, why: 'Get out of the car first.' };
+    const f = FOOD.find((q) => q.kind === 'food' && dist(q.x, q.z, p.x, p.z) < CFG.foodR);
+    if (!f) return { ok: false, why: 'There is nothing to eat here. Food spots are on your map.' };
+    if (p.hp >= p.max) return { ok: false, why: 'You are not hungry: your health is full.' };
+    if (s.now - (p.ateAt ?? -1e9) < CFG.mealCool) return { ok: false, why: `You just ate. Try again in ${Math.ceil(CFG.mealCool - (s.now - p.ateAt!))} s.` };
+    if (s.now - p.lastHurt < 3) return { ok: false, why: 'Not while you are under fire.' };
+    if (p.cash < CFG.mealCost) return { ok: false, why: `A meal is ${CFG.mealCost} credits. You have ${p.cash}.` };
+    p.cash -= CFG.mealCost;
+    p.ateAt = s.now;
+    const got = Math.min(CFG.mealHp, p.max - p.hp);
+    p.hp += got;
+    this.ev('heal', `You eat at the ${f.name.toLowerCase()}: +${Math.round(got)} health.`, { to: p.id });
+    return { ok: true, a: { hp: p.hp, cash: p.cash, got: Math.round(got) } };
+  }
+  /** P7: a first-aid kit from a pharmacy, carried (at most kitMax). */
+  buyKit(p: Player): Result {
+    if (p.st !== 'ACTIVE') return { ok: false, why: 'You are not able to act.' };
+    if (p.veh) return { ok: false, why: 'Get out of the car first.' };
+    if (!FOOD.some((q) => q.kind === 'rx' && dist(q.x, q.z, p.x, p.z) < CFG.foodR)) return { ok: false, why: 'First-aid kits are sold at pharmacies. They are on your map.' };
+    if ((p.kits || 0) >= CFG.kitMax) return { ok: false, why: `You can carry ${CFG.kitMax} kits.` };
+    if (p.cash < CFG.kitCost) return { ok: false, why: `A first-aid kit is ${CFG.kitCost} credits. You have ${p.cash}.` };
+    p.cash -= CFG.kitCost;
+    p.kits = (p.kits || 0) + 1;
+    this.ev('heal', `First-aid kit bought (${p.kits}/${CFG.kitMax}).`, { to: p.id });
+    return { ok: true, a: { kits: p.kits, cash: p.cash } };
+  }
+  /** P7: use a carried kit anywhere (on foot, not hurt in the last 2 s): heals kitHp up to full. */
+  useKit(p: Player): Result {
+    const s = this.s;
+    if (p.st !== 'ACTIVE') return { ok: false, why: 'You are not able to act.' };
+    if (!(p.kits! > 0)) return { ok: false, why: 'You have no first-aid kit. Pharmacies sell them.' };
+    if (p.hp >= p.max) return { ok: false, why: 'Your health is full.' };
+    if (s.now - (p.kitAt ?? -1e9) < CFG.kitCool) return { ok: false, why: `Wait ${Math.ceil(CFG.kitCool - (s.now - p.kitAt!))} s.` };
+    if (s.now - p.lastHurt < 2) return { ok: false, why: 'Not while you are under fire.' };
+    p.kits! -= 1;
+    p.kitAt = s.now;
+    const got = Math.min(CFG.kitHp, p.max - p.hp);
+    p.hp += got;
+    this.ev('heal', `First aid: +${Math.round(got)} health.`, { to: p.id });
+    return { ok: true, a: { hp: p.hp, kits: p.kits, got: Math.round(got) } };
+  }
+  /** P7: nobody has hurt you for restDelay seconds: health comes back slowly, up to restCap of full. */
+  rest(p: Player, dt: number) {
+    if (p.st !== 'ACTIVE' || this.s.now - p.lastHurt < CFG.restDelay) return;
+    const cap = p.max * CFG.restCap;
+    if (p.hp < cap) p.hp = Math.min(cap, p.hp + CFG.restRate * dt);
+  }
   /** Repairs at a garage: stopped at one, in a damaged car, with the credits. The price comes from the authority's own
    * record of the car's condition. */
   repair(p: Player): Result {
@@ -2466,6 +2554,7 @@ export class Authority {
     s.now = now;
     for (const p of Object.values(s.players)) {
       this.tickPlayer(p);
+      this.rest(p, dt);
       if (p.kit && p.kit.rel && s.now >= p.kit.rel) this.settleReload(p);
       if (p.job) this.tickJob(p);
       if (p.run) this.tickRun(p, dt);
@@ -2862,7 +2951,7 @@ export class Authority {
         bot: p.bot,
         online: p.online,
         st: p.st,
-        hp: p.hp,
+        hp: Math.round(p.hp * 10) / 10,
         max: p.max,
         x: p.x,
         z: p.z,
@@ -2890,6 +2979,7 @@ export class Authority {
         ar: Object.keys(k.worn),
         ...(own
           ? {
+              kits: p.kits || 0,
               kit: {
                 w: k.w,
                 sel: k.sel,

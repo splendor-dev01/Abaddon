@@ -4,18 +4,20 @@
 // Run after every physics step (sim.ts STEP). No allocation per call.
 import { forNear, inBuilding, nearestEdge } from '../world/collision';
 import { slotsNear } from '../world/parked';
+import { postsNear, type Post } from '../world/posts';
 import { CARS } from '../traffic/traffic';
 import { vehicleTemplate } from '../street/traffic';
 import type { VehicleSpec, VehicleState } from './sim';
 
 /** Another solid box: centre, heading, half length, half width. */
-export type Box = { x: number; z: number; yaw: number; hl: number; hw: number };
+export type Box = { x: number; z: number; yaw: number; hl: number; hw: number; w?: string };
 export type Impact = { speed: number; x: number; z: number; what: string };
 
 const E = 0.12; // restitution: cars crumple, they do not bounce
 const MU = 0.35; // scraping friction along a wall
 const _bld: any[] = [];
 const _boxes: Box[] = [];
+const _posts: Post[] = [];
 const _poolBox: Box[] = [];
 let _pb = 0;
 function box(x: number, z: number, yaw: number, hl: number, hw: number) {
@@ -26,6 +28,7 @@ function box(x: number, z: number, yaw: number, hl: number, hw: number) {
   b.yaw = yaw;
   b.hl = hl;
   b.hw = hw;
+  b.w = undefined;
   return b;
 }
 /** Points around the car's outline, in its own frame (a forward, b sideways); corners rounded off a little. */
@@ -65,6 +68,10 @@ export function collide(spec: VehicleSpec, s: VehicleState, off: number, others:
   });
   _boxes.length = 0;
   _pb = 0;
+  // street furniture (lamp posts, trees, hydrants): circles, resolved on their own below (a thin box could push the
+  // car out through its far side)
+  _posts.length = 0;
+  postsNear(s.x, s.z, R, (p) => _posts.push(p));
   slotsNear(s.x, s.z, R, (sl) => _boxes.push(box(sl.x, sl.z, sl.yaw, sl.L / 2, sl.W / 2)));
   for (const c of CARS as any[]) {
     if (c.gone || Math.abs(c.x - s.x) > R + 7 || Math.abs(c.z - s.z) > R + 7) continue;
@@ -126,7 +133,7 @@ export function collide(spec: VehicleSpec, s: VehicleState, off: number, others:
             bnx = Math.sign(ob) * ofz;
             bnz = -Math.sign(ob) * ofx;
           }
-          what = 'car';
+          what = o.w || 'car';
         }
       }
     }
@@ -166,7 +173,52 @@ export function collide(spec: VehicleSpec, s: VehicleState, off: number, others:
       const ofx = Math.sin(o.yaw),
         ofz = Math.cos(o.yaw);
       for (const ka of [-1, 1])
-        for (const kb of [-1, 1]) pen(o.x + ofx * o.hl * ka + ofz * o.hw * kb, o.z + ofz * o.hl * ka - ofx * o.hw * kb, 'car');
+        for (const kb of [-1, 1]) pen(o.x + ofx * o.hl * ka + ofz * o.hw * kb, o.z + ofz * o.hl * ka - ofx * o.hw * kb, o.w || 'car');
+    }
+    // 3. posts: the closest point of the car's box to the post's centre, closer than its radius
+    for (const q of _posts) {
+      const dx = q.x - cx,
+        dz = q.z - cz;
+      const a = dx * fx + dz * fz,
+        b = dx * sx + dz * sz;
+      if (Math.abs(a) > hl + q.r || Math.abs(b) > hw + q.r) continue;
+      let d: number, nx: number, nz: number, ppx: number, ppz: number;
+      if (Math.abs(a) < hl && Math.abs(b) < hw) {
+        // the post's centre is inside the car: out through the nearer face, the post's radius beyond it
+        const da = hl - Math.abs(a),
+          db = hw - Math.abs(b);
+        if (da < db) {
+          d = da + q.r;
+          nx = -Math.sign(a) * fx;
+          nz = -Math.sign(a) * fz;
+        } else {
+          d = db + q.r;
+          nx = -Math.sign(b) * sx;
+          nz = -Math.sign(b) * sz;
+        }
+        ppx = q.x;
+        ppz = q.z;
+      } else {
+        const ca = Math.max(-hl, Math.min(hl, a)),
+          cb = Math.max(-hw, Math.min(hw, b));
+        const ea = ca - a,
+          eb = cb - b;
+        const dist = Math.hypot(ea, eb);
+        if (dist >= q.r || dist < 1e-6) continue;
+        d = q.r - dist;
+        nx = (ea * fx + eb * sx) / dist;
+        nz = (ea * fz + eb * sz) / dist;
+        ppx = cx + fx * ca + sx * cb;
+        ppz = cz + fz * ca + sz * cb;
+      }
+      if (d > best) {
+        best = d;
+        bpx = ppx;
+        bpz = ppz;
+        bnx = nx;
+        bnz = nz;
+        what = 'pole';
+      }
     }
     if (best <= 0) break;
     // push out (a little extra so the next step starts clear), then the impulse at the contact point

@@ -1,6 +1,9 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 // Module evaluation order mirrors the order of sections in the original single-file prototype.
 import { updPulse } from './conflict/pulse-ui';
+import { updActivities } from './ui/activities';
+import { postCount, postsNear } from './world/posts';
+import { FOOD } from './conflict/rules';
 import { CLIPS, clipFrame, clipNow, updClips } from './share/clips';
 import './styles.css';
 import './ui/hud2.css';
@@ -66,6 +69,7 @@ import { LEGACY_LIGHT, camera, renderer, scene } from './core/renderer';
 import { S, cam, player, setPlayer } from './core/state';
 import { $, HERO, VILL, clamp, fail, isTouch, lerp, nextFrame } from './core/util';
 import { resize } from './core/viewport';
+import { gunFired, holdWeapon } from './combat/guns';
 import { PEDS, PED_SHOT, crowdInfo, growCrowd, initPeds, updPeds } from './crowds/peds';
 import { CW, initCityWar, updCityWar } from './conflict/citywar';
 import { BW, TS } from './data/nyc';
@@ -96,7 +100,7 @@ import { updVehHud } from './vehicles/hud';
 import { GOV, SHADOW, govern, shadowFrame } from './core/governor';
 import { buildBillboards, updBillboards } from './world/billboards';
 import { buildBuildings, initFacades } from './world/buildings';
-import { BLD, LODB } from './world/collision';
+import { BLD, LODB, pushOut } from './world/collision';
 import { core, coreMat, ringMat } from './world/coreMarker';
 import { buildFiller } from './world/filler';
 import { buildFurniture, cullTrees } from './world/furniture';
@@ -276,8 +280,14 @@ let last = performance.now(),
 const FRAME_MS = 1000 / 60;
 let nextFrame60 = 0,
   geoT = 0;
+/** Offline capture (the splash video, scripts/): holds the loop so a script can step, place the camera and draw. */
+const CAPTURE = { hold: false };
 function frame(now) {
   requestAnimationFrame(frame);
+  if (CAPTURE.hold) {
+    last = now;
+    return;
+  }
   if (isTouch) {
     if (now < nextFrame60 - 3) return;
     // the next slot; after a stall, start the schedule again from now
@@ -351,6 +361,7 @@ function update(dt) {
   updPuppets(sdt);
   updTrade(sdt);
   updPulse(sdt);
+  updActivities(sdt);
   updClips(dt, keys);
   updShowroom(dt);
   updCityWar(sdt);
@@ -471,6 +482,8 @@ window.__fl = {
   enterCity,
   refreshMenu,
   CW,
+  POSTS: { postsNear, postCount, pushOut },
+  FOOD,
   camera,
   scene,
   renderer,
@@ -481,6 +494,9 @@ window.__fl = {
   CARS,
   PEDS,
   PED_SHOT,
+  CAPTURE,
+  render,
+  GUNFX: { gunFired, holdWeapon },
   EDGES,
   NODES,
   pickFaction,

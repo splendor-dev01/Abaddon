@@ -43,21 +43,23 @@ let pending: { at: number; title: string } | null = null;
 let card: HTMLDivElement | null = null;
 let btn: HTMLButtonElement | null = null;
 
+/** Desktop records 60 frames a second, phones 30 (encoding runs in the browser's media encoder, not this thread). */
+const FPS = isTouch ? 30 : 60;
 function pickMime() {
-  const c = ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+  const c = ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1.4D401F', 'video/webm;codecs=vp9', 'video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp8', 'video/webm'];
   for (const m of c) if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) return m;
   return '';
 }
 function size() {
   const src = renderer.domElement;
-  const long = isTouch ? 640 : 720;
+  const long = isTouch ? 1280 : 1920;
   const k = Math.min(1, long / Math.max(src.width, src.height, 1));
   // even sizes: some encoders refuse odd ones
   return [Math.max(2, Math.round((src.width * k) / 2) * 2), Math.max(2, Math.round((src.height * k) / 2) * 2)];
 }
 function newRec(): Rec | null {
   try {
-    const r = new MediaRecorder(stream!, { ...(CLIPS.mime ? { mimeType: CLIPS.mime } : {}), videoBitsPerSecond: isTouch ? 1_600_000 : 2_500_000 });
+    const r = new MediaRecorder(stream!, { ...(CLIPS.mime ? { mimeType: CLIPS.mime } : {}), videoBitsPerSecond: isTouch ? 6_000_000 : 14_000_000 });
     const q: Rec = { r, t0: performance.now(), chunks: [], want: null };
     r.ondataavailable = (e) => {
       if (e.data && e.data.size) q.chunks.push(e.data);
@@ -81,7 +83,7 @@ function start() {
   cx = cv.getContext('2d');
   if (!cx) return;
   CLIPS.mime = pickMime();
-  stream = cv.captureStream(30);
+  stream = cv.captureStream(FPS);
   const a = newRec();
   if (!a) return stop();
   recs.push(a);
@@ -117,11 +119,11 @@ function cycle(q: Rec) {
   else if (i >= 0) recs.splice(i, 1);
 }
 
-/** Right after the game drew a frame (main.ts): copy it, with the mark, at up to 30 frames a second. */
+/** Right after the game drew a frame (main.ts): copy it, with the mark, at up to FPS frames a second. */
 export function clipFrame() {
   if (!stream || !cv || !cx) return;
   const now = performance.now();
-  if (now - frameAt < 33) return;
+  if (now - frameAt < 1000 / FPS - 2) return;
   frameAt = now;
   const src = renderer.domElement;
   const [w, h] = size();

@@ -54,7 +54,7 @@ export type HubOpts = {
 };
 type Client = { sock: Sock; id: string; sub: string; chatAt: number; known: Set<string>; last: number };
 
-const COMMANDS = new Set(['pos', 'start', 'hit', 'arrest', 'bribe', 'dig', 'distract', 'join', 'leave', 'hurt', 'loadout', 'equip', 'reload', 'shoot', 'drop', 'pickup', 'veh', 'vdmg', 'repair', 'breakin', 'offence', 'respray', 'buy', 'sell', 'chop', 'insure', 'mod', 'fetch', 'release', 'job', 'race', 'quit', 'use', 'paint']);
+const COMMANDS = new Set(['pos', 'start', 'hit', 'arrest', 'bribe', 'dig', 'distract', 'join', 'leave', 'hurt', 'loadout', 'equip', 'reload', 'shoot', 'drop', 'pickup', 'veh', 'vdmg', 'repair', 'breakin', 'offence', 'respray', 'buy', 'sell', 'chop', 'insure', 'mod', 'fetch', 'release', 'job', 'race', 'quit', 'use', 'paint', 'eat', 'medkit']);
 // a player's slow-changing details: sent once a second and to a client that has not had them yet
 const STATIC_KEYS = ['name', 'side', 'bot', 'max', 'stats', 'ar'];
 /** Largest client message the hub reads; hosts should refuse larger frames before they get here. */

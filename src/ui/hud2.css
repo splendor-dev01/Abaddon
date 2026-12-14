@@ -160,3 +160,50 @@ body.vil #touch #joyKnob{border-color:#ff8a96} body:not(.vil) #touch #joyKnob{bo
 #mini.mission-new{animation:hxMission 1s ease-in-out 3}
 @keyframes hxMission{50%{box-shadow:0 0 0 3px #2f8fff,0 0 26px rgba(47,143,255,.85)}}
 @media (prefers-reduced-motion:reduce){#mini.mission-new{animation:none;box-shadow:0 0 0 3px #2f8fff}}
+
+/* ---- every temporary card can be closed ---- */
+.hx-x{position:absolute;top:4px;right:4px;width:26px;height:26px;display:grid;place-items:center;border:0;border-radius:50%;background:rgba(255,255,255,.08);color:rgba(255,255,255,.8);font:600 17px/1 system-ui,sans-serif;cursor:pointer;pointer-events:auto;padding:0;z-index:2}
+.hx-x:hover{background:rgba(255,255,255,.18);color:#fff}
+.hx-x::after{content:"";position:absolute;inset:-8px}/* a bigger touch target than it looks */
+#pulsePill .hx-x,#cwToast .hx-x,#hint .hx-x{position:relative;top:auto;right:auto;width:20px;height:20px;font-size:14px;margin-left:6px;flex:none;display:inline-grid;vertical-align:middle}
+#hint{pointer-events:auto}
+/* ---- city alerts: one line, not a slab of text ---- */
+body.hud2 .cw-alert{top:58px;min-width:0;max-width:min(440px,86vw);padding:7px 40px 7px 14px;border-radius:999px;text-align:left;display:flex;align-items:center;gap:10px;box-shadow:0 6px 22px rgba(0,0,0,.4)}
+body.hud2 .cw-alert[hidden]{display:none}
+body.hud2 .cw-alert small{font-size:9.5px;letter-spacing:.16em;white-space:nowrap}
+body.hud2 .cw-alert h3{font-size:17px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.hud2 .cw-alert p{display:none}
+body.hud2 .cw-alert .hx-x{top:50%;transform:translateY(-50%);right:6px}
+body.hud2 #pulsePill{top:58px;pointer-events:none}
+body.hud2 #pulsePill .hx-x{pointer-events:auto}
+/* ---- the mission brief: shown on arrival, closes itself ---- */
+.hx-brief{position:absolute;left:50%;bottom:calc(var(--sb,0px) + 120px);transform:translate(-50%,16px);width:min(420px,88vw);padding:12px 40px 13px 16px;border-radius:12px;background:linear-gradient(180deg,rgba(12,22,44,.94),rgba(6,10,20,.92));border:1px solid rgba(47,143,255,.55);box-shadow:0 12px 40px rgba(0,0,0,.5),0 0 0 1px rgba(47,143,255,.15) inset;opacity:0;pointer-events:none;transition:opacity .25s,transform .35s cubic-bezier(.2,.8,.2,1)}
+.hx-brief.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+.hx-brief small{display:block;font:700 10px/1 var(--body,system-ui);letter-spacing:.18em;text-transform:uppercase;color:#7fb8ff}
+.hx-brief b{display:block;font:900 20px/1.1 var(--display,system-ui);text-transform:uppercase;margin-top:4px;color:#fff}
+.hx-brief p{margin:6px 0 0;font-size:13.5px;line-height:1.4;color:rgba(233,238,248,.88)}
+@media (max-height:500px){.hx-brief{bottom:auto;top:58px;transform:translate(-50%,-10px)}.hx-brief.show{transform:translate(-50%,0)}.hx-brief p{font-size:12.5px}}
+/* P4: Activities (src/ui/activities.ts): the button under the minimap and its sheet */
+.act-btn svg{color:#f5c542}
+.act-btn.act-hot{border-color:rgba(61,220,132,.8)!important;box-shadow:0 0 0 2px rgba(61,220,132,.25),0 0 18px rgba(61,220,132,.35);animation:actPulse 1.6s ease-in-out infinite}
+@keyframes actPulse{50%{box-shadow:0 0 0 4px rgba(61,220,132,.12),0 0 26px rgba(61,220,132,.5)}}
+.act-sheet{position:fixed;right:max(12px,env(safe-area-inset-right));top:calc(var(--st,0px) + 200px);width:min(380px,92vw);max-height:calc(100vh - 220px);overflow:auto;z-index:45;padding:12px 12px 10px;border-radius:14px;
+  background:linear-gradient(180deg,rgba(14,18,30,.96),rgba(8,10,18,.95));border:1px solid rgba(255,255,255,.14);box-shadow:0 14px 44px rgba(0,0,0,.55);color:#e9eef8;font:14px/1.35 var(--body,system-ui);animation:hxDrop .22s var(--hx-ease,ease)}
+.act-t{font:900 18px/1 var(--display,system-ui);letter-spacing:.06em;text-transform:uppercase;margin:2px 34px 8px 2px}
+.act-h{font:700 10.5px/1 var(--body,system-ui);letter-spacing:.16em;text-transform:uppercase;color:#f5c542;margin:12px 2px 6px}
+.act-i{display:block;width:100%;text-align:left;border:1px solid rgba(255,255,255,.08);border-radius:10px;background:rgba(255,255,255,.05);color:inherit;padding:9px 12px;margin:0 0 6px;cursor:pointer;min-height:48px}
+.act-i span{display:block;font-weight:700;font-size:14.5px}
+.act-i small{display:block;margin-top:2px;font-size:12px;color:rgba(233,238,248,.7)}
+.act-i:hover,.act-i:focus-visible{background:rgba(255,255,255,.1)}
+.act-i.act-go{border-color:rgba(61,220,132,.55);background:rgba(61,220,132,.12)}
+.act-i.info,.act-i:disabled{cursor:default;opacity:.75;background:transparent}
+@media (pointer:coarse),(max-height:500px){
+  .act-sheet{top:max(8px,env(safe-area-inset-top));right:auto;left:50%;transform:translateX(-50%);max-height:calc(100vh - 16px);width:min(440px,94vw)}
+  .act-i{min-height:52px}
+}
+/* the chat panel opened from Menu has its own close button */
+body.hud2 .abaddon-hud .hud-bl>.hx-x{pointer-events:auto}
+/* PC: chat & feed sits in the free bottom-left corner (phones keep it under the balance, opened from the Menu) */
+@media (pointer:fine) and (min-width:1200px){
+  body.hud2.hx-chat .abaddon-hud .hud-bl{top:auto!important;bottom:calc(var(--sb,0px) + 56px)!important}
+}

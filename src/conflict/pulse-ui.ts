@@ -7,11 +7,17 @@ import { scene } from '../core/renderer';
 import { S, player } from '../core/state';
 import { PRECINCT, PULSE_NAMES, RARITY, type Pulse, type View } from './rules';
 import { cwBanner } from './cwui';
+import { MISSION } from '../ui/minimap';
+import { addClose, hxBrief, hxFeed } from '../ui/hud2';
 import { sfxCtx } from '../combat/guns';
 import { highlight } from '../share/clips';
 
 const COL = { bag: 0xffb21a, crate: 0xff6a1a, hotlap: 0x3ab8ff, rush: 0x5ee86a } as const;
 let pill: HTMLDivElement | null = null;
+/** What each pulse is about (its announcement), shown once when the player reaches the place. */
+const brief: Record<string, { m: string; shown: boolean }> = {};
+/** The player closed the pill for this pulse. */
+let pillOff = '';
 let beam: T.Mesh | null = null;
 let ring: T.Mesh | null = null;
 let cur: Pulse | null = null;
@@ -79,10 +85,10 @@ export function pulseEvent(e: { m: string; a?: any }, mySide: string) {
   }
   if (a.end) return;
   if (typeof a.x === 'number' || (a.id && !a.carry)) {
-    // a new pulse (or a dropped bag): everyone hears about it
+    // a new pulse (or a dropped bag): a chime, one line, and a pin on the map. What it is about is told on arrival.
     const q = cur;
-    const rare = q && q.rare ? RARITY[q.rare] + ' · ' : '';
-    cwBanner(`${rare}City Pulse`, e.m, mySide);
+    if (q) brief[q.id] = { m: e.m, shown: false };
+    hxFeed('New on your map: ' + (q ? PULSE_NAMES[q.k] : 'City Pulse'), mySide);
     chime(!!(q && q.rare));
   } else if (a.carry === me) cwBanner('You have the bag', e.m, 'h');
 }
@@ -93,6 +99,7 @@ export function updPulse(_dt: number) {
   const q = cur;
   const on = !!q && q.st !== 'done' && S.mode === 'play' && !!player && !S.showroom;
   if (!on) {
+    MISSION.pulse = null;
     pill!.hidden = true;
     beam!.visible = ring!.visible = false;
     return;
@@ -117,6 +124,14 @@ export function updPulse(_dt: number) {
   const left = Math.max(0, Math.round(q!.until - now()));
   const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
   const d = tgt ? Math.round(Math.hypot(tgt.x - player.x, tgt.z - player.z)) : 0;
+  // on the map, blinking blue like every mission
+  MISSION.pulse = tgt ? { x: tgt.x, z: tgt.z, label: PULSE_NAMES[q!.k] as string } : null;
+  // arrived: now the player is told what it is about
+  const br = brief[q!.id];
+  if (tgt && d < 35 && br && !br.shown) {
+    br.shown = true;
+    hxBrief(PULSE_NAMES[q!.k] as string, br.m);
+  }
   const tag = q!.rare ? `<b class="pr r${q!.rare}">${RARITY[q!.rare]}</b>` : '';
   let what = PULSE_NAMES[q!.k] as string;
   let sub = '';
@@ -133,6 +148,10 @@ export function updPulse(_dt: number) {
     sub = 'jobs pay more';
   }
   const html = `<i style="background:#${col.toString(16).padStart(6, '0')}"></i>${tag}<span>${what}</span><small>${sub} · ${clock}</small>`;
-  if (pill!.innerHTML !== html) pill!.innerHTML = html;
-  pill!.hidden = false;
+  // the pill only near the place (the map leads the way there), unless closed
+  if (pill!.innerHTML !== html) {
+    pill!.innerHTML = html;
+    addClose(pill, () => (pillOff = q!.id));
+  }
+  pill!.hidden = pillOff === q!.id || (!!tgt && d > 120 && !mine);
 }

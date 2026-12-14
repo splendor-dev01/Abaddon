@@ -160,15 +160,20 @@ export function buildCurbProps(data: StreetData, gi: GroundIndex, lights: Lights
     soil = new MeshBuilder(),
     wire = new MeshBuilder();
   const occ: Collider[] = [];
+  // the solid part of each prop (trunk, post, hydrant body): world/posts.ts
+  const posts: Collider[] = [];
+  group.userData.posts = posts;
   const free = (x: number, z: number, r: number) => occ.every((o) => (o.x - x) ** 2 + (o.z - z) ** 2 > (o.r + r) ** 2);
   for (const [x, z, dbh, species] of data.trees) {
     if (!gi.isRaised(x, z)) continue;
     tree(bark, leaves, soil, x, z, Math.max(3, dbh), species, true);
     occ.push({ x, z, r: 2.0 });
+    posts.push({ x, z, r: 0.25 });
   }
   for (const [x, z] of data.hydrants) {
     hydrant(paint, x, gi.height(x, z), z, (Math.abs(x * 7 + z * 13) | 0) % 3);
     occ.push({ x, z, r: 0.4 });
+    posts.push({ x, z, r: 0.24 });
   }
   let nb = 0;
   for (const c of data.curbs) {
@@ -197,12 +202,14 @@ export function buildCurbProps(data: StreetData, gi: GroundIndex, lights: Lights
         if (!gi.isRaised(lx, lz) || !gi.isRoad(px - nx * 1.5, pz - nz * 1.5) || !free(lx, lz, 1.5)) continue;
         lampDir(steel, glow, lx, CURB, lz, -nx, -nz, lights);
         occ.push({ x: lx, z: lz, r: 0.3 });
+        posts.push({ x: lx, z: lz, r: 0.18 });
         if (nb++ % 2 === 1) {
           const bx2 = lx + tx * 3.5 + nx * 0.3,
             bz2 = lz + tz * 3.5 + nz * 0.3;
           if (gi.isRaised(bx2, bz2) && free(bx2, bz2, 0.4)) {
             basket(paint, wire, bx2, CURB, bz2);
             occ.push({ x: bx2, z: bz2, r: 0.35 });
+            posts.push({ x: bx2, z: bz2, r: 0.3 });
           }
         }
       }

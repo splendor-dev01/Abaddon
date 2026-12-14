@@ -1,5 +1,5 @@
 import { feedLine } from '../ui/hud';
-import { HX, dollars, hxFeed } from '../ui/hud2';
+import { HX, addClose, dollars, hxFeed } from '../ui/hud2';
 import { MISSION } from '../ui/minimap';
 // City War interface: emergency alerts, the operation card (what happened, where, stage, objective, police,
 // time), Manhattan's status, credits, the action prompt, the down/arrest overlay and the prison panel.
@@ -164,13 +164,21 @@ export function cwBanner(title: string, msg: string, side: string) {
   el('cwAlertK').textContent = 'ABADDON · City alert';
   el('cwAlertT').textContent = dollars(title);
   el('cwAlertM').textContent = dollars(msg);
-  alertT = 7;
+  // the compact HUD shows the headline only (the message is in the feed); it goes after 4 s or a tap on ×
+  alertT = HX.on ? 4 : 7;
 }
 export function cwToast(msg: string) {
   if (!root) return;
   const t = el('cwToast');
   t.hidden = false;
-  t.textContent = dollars(msg);
+  let sp = t.querySelector('span');
+  if (!sp) {
+    t.textContent = '';
+    sp = document.createElement('span');
+    t.appendChild(sp);
+    addClose(t);
+  }
+  sp.textContent = dollars(msg);
   toastT = 3.5;
 }
 const fmt = (s: number) => {

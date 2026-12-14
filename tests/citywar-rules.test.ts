@@ -1,5 +1,5 @@
 // Scenario tests for the City War rules (src/conflict/rules.ts). Run: node --experimental-strip-types tests/citywar-rules.test.ts
-import { Authority, CFG, CONVOY_ROUTE, CHOP, DEALER, EVENTS, EXTRACTS, GARAGES, IMPOUND, MODS, PATROL, PRECINCT, PRICES, PRISON, SITES, cleanGarage, guardSees } from '../src/conflict/rules.ts';
+import { Authority, CFG, CONVOY_ROUTE, CHOP, DEALER, EVENTS, EXTRACTS, FOOD, GARAGES, IMPOUND, MODS, PATROL, PRECINCT, PRICES, PRISON, SITES, cleanGarage, guardSees } from '../src/conflict/rules.ts';
 import { BREAKIN, classForSlot, slotKey, tierForSlot } from '../src/vehicles/specs.ts';
 import { AVE_T, ST_S, fromGrid, nextWaypoint, roadName, snapRoad, toGrid } from '../src/vehicles/grid.ts';
 
@@ -1416,6 +1416,54 @@ section('UI7: a passer-by killed on foot is reported as heat, never as a reward'
   const h0 = v.heat;
   A.cmd('v', { t: 'offence', k: 'civ' });
   ok(v.heat === h0, 'a second report straight away adds nothing (once per offence gap)');
+}
+
+section('P7: health comes back from food, first-aid kits and rest, all checked by the authority');
+{
+  const A = mk(91);
+  A.cmd('h', { t: 'join', name: 'Ace', side: 'h' });
+  const p = A.s.players.h;
+  ok(FOOD.length >= 6 && FOOD.every((f) => Number.isFinite(f.x) && Number.isFinite(f.z) && Math.abs(f.x) < 5000), 'every food spot and pharmacy has a real position');
+  const cart = FOOD.find((f) => f.kind === 'food')!;
+  const rx = FOOD.find((f) => f.kind === 'rx')!;
+  // far from any food spot
+  A.damage(p, 60, '', 'torso');
+  const hurt = p.hp;
+  run(A, 4);
+  ok(!A.cmd('h', { t: 'eat' }).ok, 'cannot eat away from a food spot');
+  walk(A, 'h', cart.x + 3, cart.z);
+  run(A, 4);
+  const c0 = p.cash,
+    h0 = p.hp;
+  const r = A.cmd('h', { t: 'eat' });
+  ok(r.ok && p.hp > h0 && p.hp <= p.max, `a meal heals: ${h0} -> ${p.hp}`);
+  ok(p.cash === c0 - CFG.mealCost, 'and costs the meal price');
+  ok(!A.cmd('h', { t: 'eat' }).ok, 'a second meal straight away is refused');
+  ok(!A.cmd('h', { t: 'medkit', k: 'buy' }).ok, 'kits are not sold at a food cart');
+  walk(A, 'h', rx.x + 3, rx.z);
+  p.cash = 1000;
+  ok(A.cmd('h', { t: 'medkit', k: 'buy' }).ok && p.kits === 1, 'a pharmacy sells a first-aid kit');
+  ok(A.cmd('h', { t: 'medkit', k: 'buy' }).ok && p.kits === 2, 'a second one');
+  ok(!A.cmd('h', { t: 'medkit', k: 'buy' }).ok && p.kits === CFG.kitMax, 'but no more than the limit');
+  ok(p.cash === 1000 - 2 * CFG.kitCost, 'paid for both');
+  A.damage(p, 70, '', 'torso');
+  ok(!A.cmd('h', { t: 'medkit', k: 'use' }).ok, 'no first aid while under fire');
+  run(A, 3);
+  const h1 = p.hp;
+  ok(A.cmd('h', { t: 'medkit', k: 'use' }).ok && p.hp > h1 && p.kits === 1, `a kit heals: ${h1} -> ${p.hp}`);
+  ok(!A.cmd('h', { t: 'medkit', k: 'use' }).ok, 'kits have a cooldown');
+  // rest: badly hurt, left alone
+  p.hp = 20;
+  p.lastHurt = A.s.now;
+  run(A, CFG.restDelay - 1);
+  ok(p.hp === 20, 'no recovery right after being hurt');
+  run(A, 20);
+  ok(p.hp > 20 && p.hp <= p.max * CFG.restCap + 0.01, `resting heals slowly, up to a cap: ${p.hp.toFixed(1)}`);
+  run(A, 200);
+  ok(Math.abs(p.hp - p.max * CFG.restCap) < 0.01, 'and stops at the cap');
+  const v = A.s.players.h;
+  ok(!A.cmd('h', { t: 'eat', hp: 999 } as any).ok || v.hp <= v.max, 'nothing the client sends can set health');
+  void hurt;
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -10,6 +10,7 @@ import { PARKS } from './land';
 import { NODES, ROADS, nearestRoad } from './streets';
 import { groundAt, inDistrict } from './district';
 import { KEY, tagShadow } from '../environment/shadows';
+import { addPosts, type Post } from './posts';
 /* ---------- street furniture (instanced) ---------- */
 export function instanced(geoBuilder, mat, count) {
   const g = geoBuilder();
@@ -285,6 +286,13 @@ export function buildFurniture() {
     SIGNALS.push(p[3]);
   });
   FURN.sig.count = FURN.sigL.count = poles.length;
+  // solid: lamp posts, signal poles, tree trunks and hydrants stop people and cars (world/posts.ts)
+  const posts: Post[] = [];
+  for (const t of all) posts.push({ x: t[0], z: t[1], r: 0.22 * t[2] });
+  for (const l of lamps) posts.push({ x: l[0], z: l[1], r: 0.16 });
+  for (const h of hyd) posts.push({ x: h[0], z: h[1], r: 0.22 });
+  for (let i = 0; i < poles.length; i += 2) posts.push({ x: poles[i][0], z: poles[i][1], r: 0.18 });
+  addPosts('furniture', posts);
   envHooks.push((day, night) => {
     FURN.glow.material.color.copy(night > 0.15 ? LAMP_ON : LAMP_OFF);
   });

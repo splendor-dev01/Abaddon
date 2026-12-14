@@ -255,6 +255,7 @@ taken from map data). They follow the designs in the owner's key art and contain
 - Repair garages (`GARAGES` in `src/conflict/rules.ts`) are fictional businesses placed at real intersections
   (11th Ave & W 46th St, 10th Ave & W 38th St, 8th Ave & W 55th St), positioned from the street grid in
   `public/data/nyc-midtown.json`. Their signs are drawn at runtime on a canvas.
+- Food spots and pharmacies (`FOOD` in `src/conflict/rules.ts`: a halal cart, a deli, a slice joint, a taco truck, a diner, three pharmacies) are fictional businesses placed at real Midtown intersections from the same street grid; their prices and the health they restore are game rules, not real data.
 - Tyre and engine smoke, skid marks, indicator ticks and the siren are generated at runtime (shaders and Web Audio).
 
 ## Vehicles V3–V6: places, routes and names
@@ -296,6 +297,8 @@ taken from map data). They follow the designs in the owner's key art and contain
 | `public/assets/abaddon/splash/vanguard.webp`, `shadow.webp` | Downscaled (700 px / 1100 px tall, WebP) from the project's own `public/assets/abaddon/vanguard_male_portrait.jpg` and `shadow_female_portrait.jpg` (approved ABADDON concept art already used by the HUD) | project art |
 | `public/assets/abaddon/splash/city.webp` | Greyscale 1280 px copy of the project's `public/assets/abaddon/bodega_storefront_ref.jpg` | project art |
 | `public/fonts/big-shoulders-display-latin.woff2` | Big Shoulders Display (variable, Latin subset), served by Google Fonts (fonts.gstatic.com), self-hosted so the wordmark renders before any network font arrives | SIL Open Font License 1.1 |
+| `public/fonts/nosifer-latin.woff2` | Nosifer (Latin subset) by Typomondo, served by Google Fonts (fonts.gstatic.com), self-hosted for the blood-dripping ABADDON wordmark | SIL Open Font License 1.1 |
+| Burning skyline, planes, runners, Hero/Destroyer duels at the bottom of the splash | Drawn at run time on a canvas (silhouettes, no image files) | — |
 | Eclipse, smoke, fire glow, lightning, embers, ash, stars, meteors | Drawn at run time with CSS gradients and two small canvases (no image files) | — |
 
 The composition (centred wordmark between the two sides' figures, quiet legal line) takes inspiration from large mobile

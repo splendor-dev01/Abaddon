@@ -15,10 +15,14 @@ export const GOV = {
   on: params.get('adapt') === '1' || (!params.get('quality') && !navigator.webdriver && params.get('adapt') !== '0'),
   /** Resolution scale applied on top of the preset's pixel ratio. */
   scale: 1,
+  /** Share of the full-body crowd shown (CPU: skinning and animation), lowered after resolution and shadows. */
+  crowd: 1,
   /** Average frame time of the last window (ms), for the stats panel. */
   ms: 0,
   changes: 0,
   onQuality: null as null | ((q: string) => void),
+  /** Set by crowds/peds.ts (no import here: renderer.ts loads this module first). */
+  setCrowd: null as null | ((share: number) => void),
 };
 const q = params.get('quality');
 if (q === 'low' || q === 'medium' || q === 'high') ENV.quality = q;
@@ -74,14 +78,21 @@ export function govern(frameMs: number) {
       GOV.scale = Math.max(MIN_SCALE, GOV.scale * (avg > 40 ? 0.75 : 0.87));
       apply();
     } else if (SHADOW.every < 4) SHADOW.every++;
-    else return;
+    else if (GOV.crowd > 0.35) {
+      // still slow at the lowest resolution: the CPU is the limit (most laptops). Fewer animated full bodies.
+      GOV.crowd = Math.max(0.35, GOV.crowd - 0.2);
+      GOV.setCrowd?.(GOV.crowd);
+    } else return;
     GOV.changes++;
     hold = 1;
-  } else if (avg < 13.5 && (GOV.scale < 1 || SHADOW.every > SHADOW.base)) {
-    // sustained headroom: give back shadows, then resolution, slowly
+  } else if (avg < 13.5 && (GOV.scale < 1 || SHADOW.every > SHADOW.base || GOV.crowd < 1)) {
+    // sustained headroom: give back the crowd, shadows, then resolution, slowly
     if (++good >= 3) {
       good = 0;
-      if (SHADOW.every > SHADOW.base) SHADOW.every--;
+      if (GOV.crowd < 1) {
+        GOV.crowd = Math.min(1, GOV.crowd + 0.2);
+        GOV.setCrowd?.(GOV.crowd);
+      } else if (SHADOW.every > SHADOW.base) SHADOW.every--;
       else GOV.scale = Math.min(1, GOV.scale * 1.1);
       apply();
       GOV.changes++;

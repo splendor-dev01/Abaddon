@@ -3,6 +3,7 @@ import { FIGHTERS } from '../combat/fighters';
 import { cam, player } from '../core/state';
 import { HERO, TAU, VILL } from '../core/util';
 import { TS } from '../data/nyc';
+import { FOOD } from '../conflict/rules';
 import { forNear } from '../world/collision';
 import { RG, ROADS, rgrid } from '../world/streets';
 import { ctlColor, mctx } from './hud';
@@ -18,11 +19,15 @@ const miniEl = () => document.getElementById('mini');
 export const MISSION = {
   job: null as null | { x: number; z: number; label: string },
   op: null as null | { x: number; z: number; label: string },
+  /** the City Pulse, when there is one */
+  pulse: null as null | { x: number; z: number; label: string },
+  /** a place picked in Activities (ui/activities.ts) */
+  place: null as null | { x: number; z: number; label: string },
 };
 const BLUE = '#2f8fff';
 let lastMission = '';
 function drawMission(px: number, pz: number, rot: number, sc: number, cx: number, big: boolean) {
-  const m = MISSION.job || MISSION.op;
+  const m = MISSION.job || MISSION.op || MISSION.place || MISSION.pulse;
   // a new mission: the map's rim glows blue for a moment so the eye goes to it
   const key = m ? m.label + Math.round(m.x / 20) + ',' + Math.round(m.z / 20) : '';
   if (key !== lastMission) {
@@ -178,6 +183,20 @@ export function drawMini() {
     mctx.beginPath();
     mctx.arc(f.x, f.z, 4 / sc, 0, TAU);
     mctx.fill();
+  }
+  // P7: food (green) and pharmacies (white with a red cross)
+  for (const f of FOOD) {
+    if (Math.abs(f.x - px) > R || Math.abs(f.z - pz) > R) continue;
+    const r = (big ? 5 : 5.5) / sc;
+    mctx.fillStyle = f.kind === 'rx' ? '#ffffff' : '#3ddc84';
+    mctx.beginPath();
+    mctx.arc(f.x, f.z, r, 0, TAU);
+    mctx.fill();
+    if (f.kind === 'rx') {
+      mctx.fillStyle = '#e23b3b';
+      mctx.fillRect(f.x - r * 0.6, f.z - r * 0.18, r * 1.2, r * 0.36);
+      mctx.fillRect(f.x - r * 0.18, f.z - r * 0.6, r * 0.36, r * 1.2);
+    }
   }
   if (MINI_HOOK.world) MINI_HOOK.world(mctx);
   mctx.restore();

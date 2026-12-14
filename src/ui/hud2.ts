@@ -6,6 +6,8 @@
 // It only shows state the game already has (balance from the authority's view, health from the player); every
 // control opens something real. The older panels it replaces are hidden by `body.hud2`, not deleted: their code still
 // runs and Settings → "Classic HUD" brings them back.
+import { isTouch } from '../core/util';
+import { MISSION } from './minimap';
 import { S, player } from '../core/state';
 
 export const HX = {
@@ -52,6 +54,25 @@ export function buildHud2() {
   obj.id = 'hxObj';
   obj.innerHTML = `<small id="hxObjK"></small><span id="hxObjT"></span>`;
   hud.appendChild(obj);
+  addClose(obj, () => {
+    obj.classList.remove('show');
+    objT = 0;
+  });
+  // the other cards that appear by themselves get a close button too
+  addClose(document.getElementById('cwAlert'));
+  addClose(document.getElementById('hint'));
+  addClose(document.getElementById('banner'));
+  // the chat & feed panel (Menu > Chat & feed) closes from its own corner too
+  const bl = hud.querySelector('.hud-bl') as HTMLElement | null;
+  if (bl) {
+    if (getComputedStyle(bl).position === 'static') bl.style.position = 'relative';
+    addClose(bl, () => {
+      document.body.classList.remove('hx-chat');
+      localStorage.setItem('abaddon.chat', 'off');
+    });
+  }
+  // P4: a PC screen has room: chat & feed start open there (the phone keeps it in the Menu)
+  if (!isTouch && innerWidth >= 1200 && localStorage.getItem('abaddon.chat') !== 'off') document.body.classList.add('hx-chat');
   // the score chip is the old control bar: a tap shows the objective again
   const ctl = hud.querySelector('.ctl') as HTMLElement;
   ctl?.addEventListener('click', () => showObj(true));
@@ -69,7 +90,7 @@ export function buildHud2() {
     b.addEventListener('click', fn);
     btns.appendChild(b);
   };
-  extra('hxChat', 'Chat & feed', () => document.body.classList.toggle('hx-chat'));
+  extra('hxChat', 'Chat & feed', () => localStorage.setItem('abaddon.chat', document.body.classList.toggle('hx-chat') ? 'on' : 'off'));
   extra('hxBig', 'Map', () => $('mini').classList.toggle('big'));
   const close = () => {
     btns.classList.remove('open');
@@ -105,6 +126,45 @@ export function hxFeed(text: string, side = '') {
   ul.appendChild(li);
   while (ul.children.length > 3) ul.firstElementChild!.remove();
   setTimeout(() => li.remove(), 5600);
+}
+
+/** A small × that closes a temporary card (every card that appears by itself can be dismissed). */
+export function addClose(el: HTMLElement | null, onClose?: () => void) {
+  if (!el || el.querySelector(':scope > .hx-x')) return;
+  const x = document.createElement('button');
+  x.type = 'button';
+  x.className = 'hx-x';
+  x.setAttribute('aria-label', 'Close');
+  x.textContent = '×';
+  x.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (onClose) onClose();
+    else el.hidden = true;
+  });
+  el.appendChild(x);
+}
+let briefT = 0;
+let briefed = '';
+/** The mission card: shown when the player reaches a mission's place (not when it is given), closes itself. */
+export function hxBrief(title: string, text: string, side = '') {
+  let b = document.getElementById('hxBrief');
+  if (!b) {
+    b = document.createElement('div');
+    b.id = 'hxBrief';
+    b.className = 'hx-brief';
+    b.innerHTML = '<small>Mission</small><b id="hxBriefT"></b><p id="hxBriefM"></p>';
+    document.getElementById('hud')!.appendChild(b);
+    addClose(b, () => {
+      b!.classList.remove('show');
+      briefT = 0;
+    });
+  }
+  b.className = 'hx-brief ' + side;
+  $('hxBriefT').textContent = dollars(title);
+  $('hxBriefM').textContent = dollars(text);
+  void b.offsetWidth;
+  b.classList.add('show');
+  briefT = 9;
 }
 
 function showObj(force = false) {
@@ -172,9 +232,24 @@ export function updHud2(dt: number) {
   $('hxWant').hidden = !HX.wanted;
   // objective ticker: shows when the objective changes, then gets out of the way
   const key = HX.kind + '|' + HX.objective;
+  // P5: a new objective is a line in the feed and a pin on the map, not a card; the card (the brief) shows when the
+  // player gets to the marked place. A tap on the score chip still shows the objective at any time.
   if (key !== objKey) {
     objKey = key;
-    showObj();
+    briefed = '';
+    if (HX.objective) {
+      const m = MISSION.op || MISSION.job;
+      hxFeed((HX.kind || 'Objective') + (m ? ' · marked on your map' : ': ' + (HX.objective.length > 70 ? HX.objective.slice(0, 68) + '…' : HX.objective)));
+    }
+  }
+  const tgt = MISSION.op || MISSION.job;
+  if (tgt && player && HX.objective) {
+    const k = objKey + '@' + Math.round(tgt.x / 25) + ',' + Math.round(tgt.z / 25);
+    if (k !== briefed && Math.hypot(tgt.x - player.x, tgt.z - player.z) < 30) {
+      briefed = k;
+      hxBrief(HX.kind || tgt.label, HX.objective);
+    }
   }
   if (objT > 0 && (objT -= dt) <= 0) $('hxObj').classList.remove('show');
+  if (briefT > 0 && (briefT -= dt) <= 0) document.getElementById('hxBrief')?.classList.remove('show');
 }

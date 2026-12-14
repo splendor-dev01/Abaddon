@@ -27,6 +27,7 @@ import { isTouch } from '../core/util';
 import { buildBuildings as gameBuildings, disposeGroup } from './buildings';
 import { MergedBlocks, MergedHandle } from './loTiles';
 import { D0, Uw, Vw } from '../data/nyc';
+import { addPosts, removePosts } from './posts';
 
 const CELL = 150;
 type Cell = {
@@ -56,7 +57,16 @@ export const DIST = {
   scene: null as T.Scene | null,
   rig: null as LightRig | null,
   lights: [] as Lights,
-  stats: { detail: 0, built: 0, ms: 0, times: [] as number[], bakeMs: [] as number[], stepMax: 0, showMax: 0, dropMax: 0 },
+  stats: {
+    detail: 0,
+    built: 0,
+    ms: 0,
+    times: [] as number[],
+    bakeMs: [] as number[],
+    stepMax: 0,
+    showMax: 0,
+    dropMax: 0,
+  },
 };
 // how far the district reaches past the game's district rectangle (the data keeps 60 m)
 const MARGIN = 40;
@@ -108,7 +118,20 @@ function cellAt(x: number, z: number) {
   let c = DIST.cells.get(k);
   if (!c) {
     const [i, j] = k.split(',').map(Number);
-    c = { k, cx: (i + 0.5) * CELL, cz: (j + 0.5) * CELL, blds: [], trees: [], hydrants: [], curbs: [], game: [], detail: null, lights: [], hi: null, lo: null };
+    c = {
+      k,
+      cx: (i + 0.5) * CELL,
+      cz: (j + 0.5) * CELL,
+      blds: [],
+      trees: [],
+      hydrants: [],
+      curbs: [],
+      game: [],
+      detail: null,
+      lights: [],
+      hi: null,
+      lo: null,
+    };
     DIST.cells.set(k, c);
   }
   return c;
@@ -160,7 +183,9 @@ export function claimBuildings(tiles: { list: any[] }[]) {
 }
 
 /** Radius of the detailed blocks around the player (m). */
-const DR = () => (isTouch ? 0.4 : 1) * (ENV.quality === 'low' ? 230 : ENV.quality === 'medium' ? 330 : 450);
+// desktop was 450 m on high: about six times the phone's blocks, so detail streaming ran nearly all the time while
+// moving (3.5 ms of every frame). Beyond this the mid-distance blocks still show every building.
+const DR = () => (isTouch ? 0.4 : 1) * (ENV.quality === 'low' ? 210 : ENV.quality === 'medium' ? 260 : 320);
 
 /** Build the district's ground, the far versions of every block and the detailed blocks around (x, z). */
 export async function buildDistrict(scene: T.Scene, x: number, z: number, step?: () => Promise<void>) {
@@ -170,7 +195,15 @@ export async function buildDistrict(scene: T.Scene, x: number, z: number, step?:
   Object.assign(HERO, { x0, x1, z0, z1 });
   // Midtown towers: full facade detail (windows with reveals, sills, fire escapes) on the lower floors only, the
   // shader facade above. The cap follows the quality setting at load.
-  DETAIL.top = isTouch ? (ENV.quality === 'low' ? 6 : 10) : ENV.quality === 'low' ? 14 : ENV.quality === 'medium' ? 26 : 40;
+  DETAIL.top = isTouch
+    ? ENV.quality === 'low'
+      ? 6
+      : 10
+    : ENV.quality === 'low'
+      ? 12
+      : ENV.quality === 'medium'
+        ? 20
+        : 30;
   FACADE_OPTS.shareMaterials = true;
   FACADE_OPTS.isStreet = (px, pz) => DIST.gi!.isRaised(px, pz) || DIST.gi!.isRoad(px, pz);
   POOL.ppm = 1.5;
@@ -222,8 +255,11 @@ function* detailSteps(c: Cell): Generator<void, void, void> {
   const grp = new T.Group();
   grp.name = 'block ' + c.k;
   if (c.blds.length) grp.add(yield* buildBuildingsSteps({ ...d, buildings: c.blds }, DIST.bi!, lights));
-  if (c.trees.length || c.hydrants.length || c.curbs.length)
-    grp.add(buildCurbProps({ ...d, trees: c.trees, hydrants: c.hydrants, curbs: c.curbs }, DIST.gi!, lights));
+  if (c.trees.length || c.hydrants.length || c.curbs.length) {
+    const props = buildCurbProps({ ...d, trees: c.trees, hydrants: c.hydrants, curbs: c.curbs }, DIST.gi!, lights);
+    grp.add(props);
+    addPosts('block ' + c.k, props.userData.posts || []);
+  }
   DIST.group!.add(grp);
   c.detail = grp;
   c.lights = lights;
@@ -258,7 +294,7 @@ function buildDetail(c: Cell) {
 }
 /** Milliseconds of block building allowed per frame: small enough not to show as a hitch. */
 // the same small slice on every preset (and smaller on phones): a higher preset streams in a little later, never in a hitch
-const BUDGET = () => (isTouch ? 2.5 : 3.5);
+const BUDGET = () => (isTouch ? 2.5 : 2.5);
 function dropDetail(c: Cell) {
   if (!c.detail) return;
   const ts = performance.now();
@@ -269,6 +305,7 @@ function dropDetail(c: Cell) {
   }
 }
 function dropDetail0(c: Cell) {
+  removePosts('block ' + c.k);
   disposeGroup(c.detail); // geometry only: the materials are shared by every block
   c.detail = null;
   c.lights = [];
@@ -311,7 +348,12 @@ function showCells0(x: number, z: number) {
 let poolAt = { x: 1e9, z: 1e9 };
 function bakeAround(x: number, z: number) {
   const h = DR() + 60;
-  Object.assign(POOL_BOX, { x0: Math.round(x - h), x1: Math.round(x + h), z0: Math.round(z - h), z1: Math.round(z + h) });
+  Object.assign(POOL_BOX, {
+    x0: Math.round(x - h),
+    x1: Math.round(x + h),
+    z0: Math.round(z - h),
+    z1: Math.round(z + h),
+  });
   const old = WET.tPool.value;
   const t0 = performance.now();
   bakeLightPool(DIST.lights);

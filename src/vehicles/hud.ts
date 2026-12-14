@@ -126,7 +126,7 @@ export function updVehHud() {
       (isTouch ? '' : 'P · ') +
       `respray ${CFG.respray} credits`;
   else if (!isTouch && S.mode === 'play' && DRIVE.phase === 'foot' && DRIVE.near && !DRIVE.busy()) p = 'F · ' + DRIVE.near.label;
-  else if (!isTouch && on && Math.hypot(DRIVE.car!.st.vx, DRIVE.car!.st.vz) < 0.5 && S.time % 12 < 4) p = 'F get out · V camera · L lights · H horn · Space handbrake · Q/E indicators · X hazards' + (DRIVE.car!.spec.id === 'police' ? ' · G siren' : '');
+  else if (!isTouch && on && keysHintLeft() && Math.hypot(DRIVE.car!.st.vx, DRIVE.car!.st.vz) < 0.5 && S.time % 12 < 4) p = 'F get out · V camera · L lights · H horn · Space handbrake · Q/E indicators · X hazards' + (DRIVE.car!.spec.id === 'police' ? ' · G siren' : '');
   if (p !== lastP) {
     lastP = p;
     prompt.textContent = p;
@@ -134,6 +134,20 @@ export function updVehHud() {
   }
 }
 
+/** The driving keys are shown during the first three drives only (then they are known; Settings lists them). */
+let drivesCounted = false;
+function keysHintLeft() {
+  try {
+    const n = +(localStorage.getItem('abaddon.drivehints') || 0);
+    if (!drivesCounted) {
+      drivesCounted = true;
+      localStorage.setItem('abaddon.drivehints', String(n + 1));
+    }
+    return n < 3;
+  } catch (e) {
+    return true;
+  }
+}
 /** A witness's word for a paint colour (the nearest of the common ones). */
 const COLOURS: [string, number][] = [
   ['black', 0x141414], ['white', 0xeeeeee], ['silver', 0xb8bcc2], ['grey', 0x6e7a86], ['dark blue', 0x1d2a4a], ['blue', 0x2a5bd7],

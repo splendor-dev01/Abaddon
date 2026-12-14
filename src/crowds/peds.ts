@@ -8,6 +8,7 @@ import { camera, scene } from '../core/renderer';
 import { TAU, isTouch, pick, rnd } from '../core/util';
 import { TS } from '../data/nyc';
 import { ENV, QUAL } from '../environment/env';
+import { GOV } from '../core/governor';
 import { _ep } from '../traffic/traffic';
 import { _col, _o } from '../world/furniture';
 import { EDGES, NODES, edgePoint } from '../world/streets';
@@ -411,6 +412,12 @@ const _lat = new T.Vector3();
 /** The passer-by bodies in use: those loaded at start; growCrowd adds the rest when they arrive. */
 let CROWD: string[] = [];
 let PEOPLE_K = 0;
+/** How many of the full-body people may be shown (the frame governor lowers it on slow machines). */
+let PEOPLE_CAP = 1e9;
+GOV.setCrowd = (share) => {
+  PEOPLE_CAP = share >= 1 ? 1e9 : Math.round(PEOPLE.length * share);
+  peopleT = 0;
+};
 function initPeople(k) {
   PEOPLE_K = k;
   PEOPLE_RANGE = QUAL[ENV.quality].peopleR || 70;
@@ -475,7 +482,13 @@ function assignPeople() {
     (near[p.base] = near[p.base] || []).push([s, i]);
   });
   for (const b of CROWD) {
-    const slots = PEOPLE.filter((s) => s.base === b);
+    const slots = PEOPLE.filter((s, i) => s.base === b && i < PEOPLE_CAP);
+    PEOPLE.forEach((s, i) => {
+      if (i >= PEOPLE_CAP && s.ped >= 0) {
+        s.ped = -1;
+        s.h.root.visible = false;
+      }
+    });
     const list = (near[b] || [])
       .sort((a, c) => a[0] - c[0])
       .slice(0, slots.length)
