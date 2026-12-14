@@ -359,3 +359,14 @@ taken from map data). They follow the designs in the owner's key art and contain
 
 The composition (centred wordmark between the two sides' figures, quiet legal line) takes inspiration from large mobile
 sports titles; no assets, logos or colours were copied.
+
+## Prison life: Block D (mess hall, dayroom, the big yard) and the inmates
+
+- Geometry is procedural (`src/conflict/prison.ts`, `buildMessAndYard`): mess tables, benches, trays, serving counter,
+  card tables, TV, chairs, payphones, the painted basketball court, hoop, bleachers and pull-up bar are three.js
+  primitives and canvas textures drawn at runtime. The court lines and the TV picture are canvas drawings, not images.
+  Wall and floor materials reuse the Poly Haven CC0 textures already listed for the prison.
+- The layout is invented for the game, not a survey of a real facility.
+- The 14 inmates reuse the MakeHuman CC0 bodies in the orange jumpsuit (see the uniforms section). Their daily schedule
+  (`src/conflict/yard.ts`) and their poses (`src/characters/acts.ts`: eating, cards, TV, talking, cheering, curls,
+  phone, serving, shadow-boxing, squaring up, knocked down) are original to this project. There is no mocap in them.

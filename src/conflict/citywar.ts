@@ -27,6 +27,7 @@ import { CFG, EXTRACTS, GUARD_PATHS, INCIDENT_TYPES, PRECINCT, PRISON, SITES, Si
 import { Link, LocalLink, NetLink } from './link';
 import { cwServerUrl } from '../net/account';
 import { PRISON_O, PRISON_STATE, buildPrison, inPrisonArea, prisonSlide, updPrison } from './prison';
+import { syncInmates } from './inmates';
 import { initGunplay, updGunplay, gunResult, nearItem } from './gunplay';
 import { gunFired, holdWeapon, sfxCtx } from '../combat/guns';
 import { CHAT, buildCwUi, chatPush, cwBanner, cwToast, updCwUi, updSkirmishHud } from './cwui';
@@ -496,7 +497,7 @@ function syncFighters(v: View, dt: number) {
         f.target = null;
         if (f === player) {
           camSnap();
-          cwBanner('Midtown Detention Center', 'Serve your sentence, bribe the guard, or find a way out.', 'v');
+          cwBanner('Midtown Detention Center', 'Chow, yard, dayroom. Serve your time, bribe the guard or dig out, and know that anyone you hit hits back.', 'v');
         }
       }
       f.dead = 0;
@@ -508,6 +509,7 @@ function syncFighters(v: View, dt: number) {
   }
   syncOfficers(v);
   syncGuards(v);
+  syncInmates(v, guards);
 }
 /** Inmates wear the orange jumpsuit for as long as they are serving (their own clothes are kept and put back). */
 function dressInmate(f, on: boolean) {

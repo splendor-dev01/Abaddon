@@ -44,6 +44,10 @@ export const CW_HOOK = {
 };
 export function hostile(a, b) {
   if (b === a || !b.active || b.dead > 0 || b.type === 'civ') return false;
+  // inside the prison a prisoner can swing at anyone: the other inmates and the guards (the authority answers back)
+  if (a.inPrison && a.type === 'player') return (b.side === 'i' || b.side === 'g') && !!b.cw;
+  // inmates and guards never pick fights on their own (their blows are the authority's)
+  if (a.side === 'i' || b.side === 'i') return false;
   // police fight only the Destroyers; prison guards fight no one
   if (a.side === 'g' || b.side === 'g') return false;
   if (b.side === 'p') return a.side === 'v';

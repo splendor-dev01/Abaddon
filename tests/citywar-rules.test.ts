@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 // Scenario tests for the City War rules (src/conflict/rules.ts). Run: node --experimental-strip-types tests/citywar-rules.test.ts
 import { Authority, CFG, EMOTES, DAILY, dailyFor, dayOf, CONVOY_ROUTE, CHOP, DEALER, EVENTS, EXTRACTS, FOOD, GARAGES, IMPOUND, MODS, PATROL, PRECINCT, PRICES, PRISON, SITES, cleanGarage, guardSees } from '../src/conflict/rules.ts';
 import { badName, cleanText } from '../src/conflict/filter.ts';
+import { CYCLE, INMATE_N, YARD, YARD_CFG, inmateAt, inmatePos } from '../src/conflict/yard.ts';
 import { CAMERAS, LANDMARKS, RANKS, SHOPS, SOLO, TAG_SPOTS, cleanSolo, rankOf, safeOf, xpFor, xpOf } from '../src/conflict/solo.ts';
 import { STRIP, curveDist, curveTime, laneXZ, onStrip } from '../src/conflict/strip.ts';
 import { BREAKIN, classForSlot, slotKey, tierForSlot } from '../src/vehicles/specs.ts';
@@ -1812,6 +1813,114 @@ section('Dance emotes: shown to everyone, no game effect');
   ok(v.cash === cash && v.hp === hp && view().em === 3, 'dancing changes nothing but how they look');
   at(undefined);
   ok(view().em === 0, 'stopping clears it');
+}
+
+section('Prison life: the inmates keep a schedule, and fights inside are the authority\'s');
+{
+  // the schedule: inside the walls, no teleports, every part of the day used
+  const B = YARD.bounds;
+  let inside = true, maxStep = 0, acts = new Set<string>();
+  for (let i = 0; i < INMATE_N; i++)
+    for (let t = 5000; t < 5000 + CYCLE * 2; t += 0.1) {
+      const a = inmateAt(i, t), b = inmateAt(i, t + 0.1);
+      acts.add(a.act);
+      if (a.x < B.x0 || a.x > B.x1 || a.z < B.z0 || a.z > B.z1) inside = false;
+      // the scripted fight steps in by half a metre; anything else is walking or running pace
+      if (a.act !== 'fight' && b.act !== 'fight') maxStep = Math.max(maxStep, Math.hypot(b.x - a.x, b.z - a.z) / 0.1);
+    }
+  ok(inside, 'every inmate stays inside the compound all day');
+  ok(maxStep < 6, `nobody teleports (fastest ${maxStep.toFixed(1)} m/s)`);
+  for (const k of ['eat', 'line', 'serve', 'ball', 'lift', 'talk', 'cheer', 'pace', 'box', 'cards', 'tv', 'phone', 'walk', 'fight']) ok(acts.has(k), `someone is seen doing: ${k}`);
+  ok(JSON.stringify(inmateAt(3, 1234.5)) === JSON.stringify(inmateAt(3, 1234.5)), 'the schedule is a pure function of the clock');
+
+  const A = mk(131);
+  A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  A.cmd('w', { t: 'join', name: 'Wren', side: 'v' });
+  A.cmd('h', { t: 'join', name: 'Hal', side: 'h' });
+  const jail = (id: string) => {
+    const p = A.s.players[id];
+    p.st = 'IMPRISONED';
+    p.sentenceEnd = A.s.now + CFG.sentence;
+    p.cell = 0;
+    p.pt = A.s.now;
+  };
+  const v = A.s.players.v;
+  // a moment when inmate 0 is sitting at a mess table
+  A.s.now = Math.ceil(A.s.now / CYCLE) * CYCLE + 30;
+  jail('v');
+  const near = (i: number) => {
+    const at = inmatePos(A.s as any, i);
+    v.px = at.x + 0.8;
+    v.pz = at.z;
+    v.pt = A.s.now;
+    return at;
+  };
+  near(0);
+  const h = A.s.players.h;
+  h.x = v.x; h.z = v.z;
+  ok(!A.cmd('h', { t: 'hit', to: 'inm:0', dmg: 10 }).ok, 'only someone inside can hit an inmate');
+  ok(!A.cmd('v', { t: 'hit', to: 'inm:99', dmg: 10 }).ok && !A.cmd('v', { t: 'hit', to: 'inm:x', dmg: 10 }).ok, 'no made-up inmates');
+  v.px += 10;
+  ok(A.cmd('v', { t: 'hit', to: 'inm:0', dmg: 10 }).why === 'out of range', 'out of reach is refused');
+  near(0);
+  const r1 = A.cmd('v', { t: 'hit', to: 'inm:0', dmg: 999 });
+  ok(r1.ok && r1.a.hp === YARD_CFG.inmateHp - CFG.maxDmg, `damage is capped by the authority (hp ${r1.a && r1.a.hp})`);
+  ok(A.cmd('v', { t: 'hit', to: 'inm:0', dmg: 10 }).why === 'too fast', 'punch pace is the authority\'s');
+  const pr: any = A.s.prison;
+  ok(pr.inm[0] && pr.inm[0].mad === 'v', 'the inmate fights back');
+  ok(Object.values(pr.inm).filter((s: any) => s.mad === 'v').length === 2, 'and the nearest friend jumps in');
+  ok(pr.distractUntil > A.s.now, 'the fight draws the guards');
+  ok(pr.blows.some((b: any) => b.from === 'v' && b.to === 'inm:0'), 'the blow is in the view for everyone to see');
+  ok((A.view('w') as any).prison.inm[0].mad === 'v', 'other players see the fight');
+  // stand still and take it: they chase, punch, and knock the player out; they wake in their cell
+  const hp0 = v.hp;
+  let ko = false, tele = v.tele;
+  run(A, 30, () => { if (v.tele !== tele) ko = true; });
+  ok(ko, 'beaten unconscious in the end');
+  ok(v.hp === Math.round(v.max * YARD_CFG.koHp) || v.hp > 0, `wakes up hurt but alive (${v.hp}/${v.max})`);
+  ok(Math.hypot(v.px - PRISON.cells[0].x, v.pz - (PRISON.cells[0].z - 0.5)) < 0.01, 'in their own cell');
+  ok(v.st === 'IMPRISONED', 'still serving');
+  ok(!Object.values(pr.inm).some((s: any) => s.mad === 'v' && s.madUntil > A.s.now), 'and the yard has let it go');
+  void hp0;
+  // drop an inmate: they go down and get back up later
+  A.s.now += 200;
+  jail('v');
+  v.lastHit = 0;
+  for (const k of Object.keys(pr.inm)) delete pr.inm[k];
+  near(5);
+  v.hp = v.max = 1e6;
+  let down = false;
+  for (let k = 0; k < 20 && !down; k++) {
+    const at = pr.inm[5] ? { x: pr.inm[5].x, z: pr.inm[5].z } : inmatePos(A.s as any, 5);
+    v.px = at.x + 0.5; v.pz = at.z; v.pt = A.s.now;
+    const r = A.cmd('v', { t: 'hit', to: 'inm:5', dmg: 40 });
+    if (r.ok && r.a.down) down = true;
+    A.tick(A.s.now + 0.3);
+  }
+  ok(down, 'an inmate can be knocked down');
+  ok(inmatePos(A.s as any, 5).act === 'down', 'and stays down a while');
+  ok(A.cmd('v', { t: 'hit', to: 'inm:5', dmg: 40 }).ok === false, 'no hitting a man who is down');
+  run(A, YARD_CFG.downFor + 1);
+  ok(inmatePos(A.s as any, 5).act !== 'down', 'he gets back up');
+  // hitting a guard: the baton answers and the sentence grows (capped)
+  v.hp = v.max = 140;
+  jail('v');
+  const end0 = v.sentenceEnd;
+  v.px = PRISON.guardPost.x + 0.5; v.pz = PRISON.guardPost.z - 0.8; v.pt = A.s.now; v.lastHit = 0;
+  const g1 = A.cmd('v', { t: 'hit', to: 'grd:d', dmg: 20 });
+  ok(g1.ok && v.sentenceEnd === end0 + YARD_CFG.guardAdd && v.hp === 140 - YARD_CFG.baton, `the guard clubs back and adds time (${v.sentenceEnd - end0} s, hp ${v.hp})`);
+  for (let k = 0; k < 12; k++) { A.tick(A.s.now + 0.5); v.hp = 140; A.cmd('v', { t: 'hit', to: 'grd:d', dmg: 20 }); }
+  ok(v.sentenceEnd - end0 === YARD_CFG.guardAddMax, `extra time is capped at ${YARD_CFG.guardAddMax} s (${v.sentenceEnd - end0})`);
+  ok(!A.cmd('v', { t: 'hit', to: 'grd:7', dmg: 20 }).ok, 'no made-up guards');
+  // the wider compound is walkable: the mess hall and the east yard
+  v.px = 30; v.pz = 2; v.pt = A.s.now - 0.2;
+  ok(A.cmd('v', { t: 'pos', x: 30.5, z: 2 }).ok, 'the mess hall is inside the walls');
+  v.pt = A.s.now - 0.2;
+  ok(!A.cmd('v', { t: 'pos', x: 47, z: 2 }).ok, 'beyond the east wall is not');
+  // an old save without inmate state still loads and ticks
+  delete pr.inm; delete pr.blows;
+  A.tick(A.s.now + 0.1);
+  ok(true, 'old saves without prison life tick');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

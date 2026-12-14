@@ -12,6 +12,7 @@ import {
   type Loadout, type Zone,
 } from './arms.ts';
 import { soloCmd, soloMove, tickSolo, tagsView, type TagState } from './solo.ts';
+import { tickYard, yardHit, YARD } from './yard.ts';
 import { stripGo, stripJoin, stripLeave, stripOpen, stripView, tickStrip, type StripRace } from './strip.ts';
 
 export type Side = 'h' | 'v';
@@ -519,7 +520,7 @@ export type WorldState = {
   players: Record<string, Player>;
   incidents: Record<string, Incident>;
   officers: Record<string, Officer>;
-  prison: { tunnel: number; tunnelOpenUntil: number; distractUntil: number; distractStart: number; distractCool: number; toolsTaken: number[] };
+  prison: { tunnel: number; tunnelOpenUntil: number; distractUntil: number; distractStart: number; distractCool: number; toolsTaken: number[]; inm?: Record<string, any>; blows?: { from: string; to: string; t: number }[]; added?: Record<string, number> };
   siteCool: Record<string, number>;
   events: GameEvent[];
   /** Weapons and ammunition lying in the street (dropped, or left by someone who went down). */
@@ -915,14 +916,14 @@ export class Authority {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return { ok: false, why: 'bad position' };
     const s = this.s;
     // purely visual (which move the player is swinging); damage still goes through hit()
-    if (p.st === 'ACTIVE' && Number.isInteger(a) && a >= 0 && a < 1e8) p.atk = a;
+    if ((p.st === 'ACTIVE' || p.st === 'IMPRISONED') && Number.isInteger(a) && a >= 0 && a < 1e8) p.atk = a;
     // purely visual too: the dance they are doing, on foot, free or in the prison yard
     p.em = (p.st === 'ACTIVE' || p.st === 'IMPRISONED') && !p.veh && Number.isInteger(em) && em! > 0 && em! <= EMOTES ? em : 0;
     if (p.st === 'IMPRISONED') {
       // inside the prison, local coordinates; the walls are the bounds
       const dt = Math.max(0.05, s.now - p.pt);
       const back = { ok: false, why: 'rejected', a: { x: p.px, z: p.pz } };
-      if (x < -27 || x > 15.6 || z < -29.6 || z > 10.5 || dist(x, z, p.px, p.pz) > CFG.maxSpeed * dt + 2) return back;
+      if (x < YARD.bounds.x0 || x > YARD.bounds.x1 || z < YARD.bounds.z0 || z > YARD.bounds.z1 || dist(x, z, p.px, p.pz) > CFG.maxSpeed * dt + 2) return back;
       // the back corridor (west of the office door) is only open after a successful bribe
       if (x < -15.5 && (s.now >= p.backdoorUntil || Math.abs(z) > 1.8)) return { ...back, why: 'The back door is locked.' };
       p.px = x;
@@ -2197,6 +2198,9 @@ export class Authority {
   }
   hit(a: Player, to: string, dmg: number, k?: string, ry?: number): Result {
     const s = this.s;
+    // inside the prison: another inmate or a guard (checked against the prison's own clock and layout)
+    if (a.st === 'IMPRISONED' && (to.startsWith('inm:') || to.startsWith('grd:')))
+      return yardHit(this as any, a, to, dmg, guardAt, PRISON.guardPost, PRISON.cells, CFG.hitGap, CFG.maxDmg);
     if (a.st !== 'ACTIVE') return { ok: false, why: 'not active' };
     if (a.veh) return { ok: false, why: 'driving' };
     if (!(dmg > 0)) return { ok: false, why: 'bad damage' };
@@ -2655,6 +2659,7 @@ export class Authority {
     this.tickPullOver(dt);
     this.tickConvoy(dt);
     tickStrip(this as any, dt);
+    tickYard(this as any, dt, PRISON.cells);
     tickSolo(this as any);
     this.tickPulse();
     this.tickBurn();
@@ -2722,6 +2727,9 @@ export class Authority {
       if (s.now - p.arrestAt >= CFG.transport) {
         p.st = 'IMPRISONED';
         p.sentenceEnd = s.now + CFG.sentence;
+        if (s.prison.added) delete s.prison.added[p.id];
+        // processed through the infirmary at intake: they were brought in incapacitated
+        p.hp = p.max;
         const used = new Set(Object.values(s.players).filter((q) => q.st === 'IMPRISONED' && q !== p).map((q) => q.cell));
         p.cell = [0, 1, 2, 3, 4, 5].find((c) => !used.has(c)) ?? 0;
         p.px = PRISON.cells[p.cell].x;
