@@ -45,6 +45,7 @@ import { CTL } from '../ui/controls';
 import { healResult } from '../ui/activities';
 import { lifeEvent, lifeResult, updLifeline } from '../ui/lifeline';
 import { ouchEvent, shieldResult, updShieldUi } from '../ui/shield-ui';
+import { fragResult, updFragUi } from '../ui/frag-ui';
 
 const params = new URLSearchParams(location.search);
 export const CW = {
@@ -257,6 +258,7 @@ function onResult(c, r) {
   if (c.t === 'eat' || c.t === 'medkit') return healResult(c, r);
   if (c.t === 'life') return lifeResult(c, r);
   if (c.t === 'shield') return shieldResult(c, r);
+  if (c.t === 'throw') return fragResult(c, r);
   if (c.t === 'strip') return void (!r.ok && r.why && cwToast(r.why));
   if (c.t === 'shop') {
     const why = shopResult(c, r);
@@ -350,6 +352,7 @@ export function updCityWar(dt: number) {
   setPlay(v, L.me);
   updLifeline(v, me, dt);
   updShieldUi(v, me);
+  updFragUi(me);
   setPulse(v, L.me);
   tradeClock(v.now);
   // the authority took the car away (pulled over and impounded, or arrested): out of it
@@ -716,7 +719,7 @@ function events(v: View) {
     if (e.k === 'blast') {
       const x = (e as any).x,
         z = (e as any).z;
-      blastEvent(x, z);
+      blastEvent(x, z, (e as any).a && (e as any).a.k);
       if (player && Math.hypot(player.x - x, player.z - z) < 120 && (e as any).by !== me) feedLine('An explosion nearby.', 'v');
       continue;
     }

@@ -7,6 +7,7 @@ import { TAU, clamp } from '../core/util';
 import { groundAt } from '../world/district';
 import { poseGun, restoreGunPose } from '../combat/guns';
 import { shieldPose } from '../combat/shields-fx';
+import { throwPose } from '../combat/throw-fx';
 import { danceOverlay, restoreDance } from './dances';
 export const ease = (t) => t * t * (3 - 2 * t);
 const ATTACK_CLIP = {
@@ -374,6 +375,8 @@ export function pose(f, dt) {
   else if (dancing && f.gs && f.gs.held) f.gs.held.root.visible = false;
   // W4: the arm that holds a raised shield; an attacker hurt by a combat shield clutching the hand or foot
   if (f.dead <= 0 && !dancing && (f.shRaise > 0.01 || f.ouchT > 0)) shieldPose(h, f, _x);
+  // W5: throwing a grenade
+  if (f.throwT > 0) f.dead <= 0 && !dancing ? throwPose(h, f, _x, dt) : (f.throwT = 0);
   if (r.cape) {
     const a = 0.12 + Math.min(f.speed / 9, 1) * 0.85 + Math.sin(T0 * 3 + f.id) * 0.04 + (air ? 0.4 : 0);
     h.addWorldRot('Cape', _x, a);

@@ -5,7 +5,7 @@ import * as T from 'three';
 import { scene } from '../core/renderer';
 import { S, player } from '../core/state';
 import { DIST, groundAt } from '../world/district';
-import { HOMES, LOOKS, SNACKS, STORE, STORES, TIX_TABLE, W_PRICED, homePrice, type StoreKind } from '../conflict/stores';
+import { FRAG, HOMES, LOOKS, SNACKS, STORE, STORES, TIX_TABLE, W_PRICED, homePrice, type StoreKind } from '../conflict/stores';
 import { WEAPONS, ARMORS } from '../conflict/arms';
 import { DRIVE } from '../vehicles/drive';
 import { MINI_EXTRA } from './minimap';
@@ -250,6 +250,10 @@ function render() {
             own = (rec.guns || []).includes(g);
           return `<div class="it"><span>${esc(w.name)}<small>${own ? 'Yours: choose it in your loadout' : esc(w.blurb)}</small></span>${own ? btn('loadout', 'Owned', false, '', '', 'go alt') : btn('gun', `$${fmt(w.price)}`, cash < w.price, id, g)}</div>`;
         }).join('') +
+        (() => {
+          const n = Math.max(0, Math.floor(Number(me.frag) || 0));
+          return `<div class="it"><span>Frag grenade<small>${n}/${FRAG.max} carried · throw with M (or the grenade button) · bursts 2.4 s after it leaves your hand</small></span>${btn('frag', `$${fmt(FRAG.price)}`, n >= FRAG.max || cash < FRAG.price, id)}</div>`;
+        })() +
         `</div>` +
         btn('loadout', 'Change loadout', false, '', '', 'go alt');
     } else if (st.kind === 'bodega') {
@@ -328,7 +332,7 @@ export function storeRows(
   const home = myHome();
   if (home && on(home)) row(`Home: ${home.name}`, `${fmtD(dist(home.x, home.z))} · rest, change loadout, lie low`, () => pin(home.x, home.z, 'Home', 'home'), 'act-go');
   const lines: [StoreKind, string, string][] = [
-    ['gun', 'Gun store', `ammunition $${STORE.ammo} · armour repair $${STORE.armor} · GL-40 $${fmt(WEAPONS.gl.price)} · loadouts`],
+    ['gun', 'Gun store', `ammunition $${STORE.ammo} · armour repair $${STORE.armor} · GL-40 $${fmt(WEAPONS.gl.price)} · RK-9 rocket $${fmt(WEAPONS.rpg.price)} · HX-60 machine gun $${fmt(WEAPONS.lmg.price)} · grenades $${FRAG.price} · loadouts`],
     ['bodega', 'Bodega', `snacks from $${Math.min(...SNACKS.map((q) => q.price))} · scratch tickets $${STORE.tixCost}`],
     ['clothes', 'Clothing store', `${LOOKS.filter((l) => !l.star && !rec.looks.includes(l.id)).length} new looks from $${fmt(Math.min(...LOOKS.filter((l) => !l.star).map((l) => l.price)))}`],
     ['realty', 'Realty office', `apartments from $${fmt(HOMES[0].price)}${rec.homes.length ? ` · you own ${rec.homes.length}` : ''}`],

@@ -15,7 +15,7 @@ import {
 import { atStoreArmory, ownsGun, shopCmd } from './stores.ts';
 import { playCmd, playEvent, tickPlay } from './comeback.ts';
 import { bankAct, bankView } from './econ.ts';
-import { havocCmd, havocView, launch, tickHavoc, type HavocState } from './havoc.ts';
+import { havocCmd, havocView, launch, throwFrag, tickHavoc, type HavocState } from './havoc.ts';
 import { soloCmd, soloMove, tickSolo, tagsView, type TagState } from './solo.ts';
 import { tickYard, yardHit, YARD } from './yard.ts';
 import { COPS, chaseClock, chaseSpot, hurtUnit, ramUnit, tickCops } from './cops.ts';
@@ -351,7 +351,7 @@ export type Stats = { captures: number; arrested: number; escapes: number; won: 
    * the record (landmarks, camera bests, shops) */
   tags?: number; marks?: number; camPb?: number; bizBought?: number; rk?: number; solo?: import('./solo.ts').SoloRec;
   tix?: number; homes?: number; hvD?: number; hvN?: number; wrecked?: number; rebuilt?: number; shop?: import('./stores.ts').ShopRec;
-  meals?: number; kitsUsed?: number; refills?: number; lives?: number; shd?: string; streak?: number; lastDay?: number; days?: number; stars?: number; cb?: import('./comeback.ts').CbRec;
+  meals?: number; kitsUsed?: number; refills?: number; lives?: number; shd?: string; frag?: number; streak?: number; lastDay?: number; days?: number; stars?: number; cb?: import('./comeback.ts').CbRec;
   /** N18: only in the saved account row (server/hub.ts progress), never kept in stats while playing */
   bank?: number; led?: import('./econ.ts').Tx[]; dly?: { day: number; base: Record<string, number>; done: string[] } };
 /** Launch: three contracts a day, the same for everyone, drawn from this pool by the day's number. Progress is counted
@@ -648,6 +648,7 @@ export type Cmd =
   | { t: 'eat' | 'medkit'; k?: 'buy' | 'use'; n?: number }
   | { t: 'life'; k: 'refill' | 'buy'; n?: number }
   | { t: 'shield'; k: 'buy' | 'up' | 'down'; w: 'g' | 'c'; n?: number }
+  | { t: 'throw'; x?: number; z?: number; ry?: number; n?: number }
   | { t: 'strip'; k: 'open' | 'join' | 'leave' | 'go'; stake?: number; bots?: number; n?: number }
   | { t: 'solo'; k: 'tag' | 'buy' | 'collect'; id: string; n?: number }
   | { t: 'shop'; k: string; id?: string; item?: string; n?: number }
@@ -779,6 +780,8 @@ export class Authority {
         return this.eat(p);
       case 'medkit':
         return c.k === 'buy' ? this.buyKit(p) : this.useKit(p);
+      case 'throw':
+        return throwFrag(this as any, p, Number(c.x), Number(c.z), Number(c.ry));
       case 'shield':
         return shieldCmd(this as any, p, c.k, c.w);
       case 'life':
@@ -2647,7 +2650,7 @@ export class Authority {
     if (p.side === 'v') p.wantedUntil = Math.max(p.wantedUntil, s.now + 30);
     // N7: a launcher round is a shell in flight, burst by the authority where it lands (havoc.ts)
     if (w.cls === 'launcher') {
-      const r = launch(this as any, p, Number(ax), Number(az), ry);
+      const r = launch(this as any, p, Number(ax), Number(az), ry, id === 'rpg' ? 'rpg' : 'gl');
       return { ok: true, a: { m: a.m, hits: 0, ...r.a } };
     }
     if (!to) return { ok: true, a: { m: a.m, hits: 0 } };
@@ -3248,6 +3251,7 @@ export class Authority {
           ? {
               kits: p.kits || 0,
               lives: p.stats.lives || 0,
+              frag: p.stats.frag || 0,
               refAt: p.refAt ?? -1e9,
               kit: {
                 w: k.w,

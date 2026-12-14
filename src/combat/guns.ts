@@ -6,6 +6,7 @@
 import { initGunSound, playAt } from './gunsound';
 import { bulletImpact } from './impacts';
 import { ricochetAt } from './shields-fx';
+import { emit } from '../vehicles/fx';
 import { buildingAt } from '../world/collision';
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -57,6 +58,7 @@ export type Held = {
   mag?: T.Object3D;
   slide?: T.Object3D; // pistol slide, SMG/rifle/sniper bolt, shotgun pump
   shell?: T.Object3D; // the shotgun shell the support hand loads
+  war?: T.Object3D; // W5: the RK-9's warhead in the muzzle
   muzzle: T.Object3D;
   fore: T.Object3D;
   eject: T.Object3D;
@@ -137,8 +139,90 @@ function makeLauncher(): Held {
     rest: new Map(),
   };
 }
+/* W5: two more weapons built from primitives in the same frame (barrel -Z, up +Y, origin at the grip). */
+function kit(name: string) {
+  const c = new T.Group();
+  c.name = name;
+  const add = (geo: T.BufferGeometry, m: T.Material, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) => {
+    const o = new T.Mesh(geo, m);
+    o.position.set(x, y, z);
+    o.rotation.set(rx, ry, rz);
+    o.castShadow = true;
+    c.add(o);
+    return o;
+  };
+  const sock = (n: string, x: number, y: number, z: number) => {
+    const o = new T.Object3D();
+    o.name = n;
+    o.position.set(x, y, z);
+    c.add(o);
+    return o;
+  };
+  const tube = (r0: number, r1: number, len: number, seg = 20, open = false) => new T.CylinderGeometry(r0, r1, len, seg, 1, open).rotateX(Math.PI / 2);
+  return { c, add, sock, tube };
+}
+const W5_MAT = {
+  olive: new T.MeshStandardMaterial({ color: 0x4a5330, roughness: 0.78, metalness: 0.05 }),
+  head: new T.MeshStandardMaterial({ color: 0x353a26, roughness: 0.55, metalness: 0.35 }),
+  tip: new T.MeshStandardMaterial({ color: 0x8a5a2b, roughness: 0.4, metalness: 0.7 }),
+  parked: new T.MeshStandardMaterial({ color: 0x23262a, roughness: 0.45, metalness: 0.75 }),
+};
+/** RK-9: a reusable shoulder tube with a flared back-blast cone, pistol grip, fore grip, optic and the warhead in the muzzle. */
+function makeRocket(): Held {
+  const { c, add, sock, tube } = kit('rpg');
+  add(tube(0.042, 0.042, 1.0, 24), W5_MAT.olive, 0, 0.09, -0.08);
+  add(tube(0.06, 0.044, 0.16, 24, true), GL_MAT.steel, 0, 0.09, 0.48);
+  add(tube(0.047, 0.047, 0.04, 24), GL_MAT.rubber, 0, 0.09, -0.56);
+  add(tube(0.047, 0.047, 0.05, 24), GL_MAT.rubber, 0, 0.09, 0.08);
+  // the warhead: a finned body in the tube, an olive cone and a copper fuse tip out of the front
+  const war = new T.Group();
+  const wo = (geo: T.BufferGeometry, m: T.Material, z: number) => {
+    const o = new T.Mesh(geo, m);
+    o.position.set(0, 0.09, z);
+    o.castShadow = true;
+    war.add(o);
+  };
+  wo(tube(0.04, 0.071, 0.2, 18), W5_MAT.head, -0.68);
+  wo(tube(0.071, 0.071, 0.07, 18), W5_MAT.head, -0.6);
+  wo(tube(0.012, 0.04, 0.12, 12), W5_MAT.tip, -0.84);
+  c.add(war);
+  // pistol grip, trigger guard; fore grip under the tube; a reflex optic on the left of the tube
+  add(new T.BoxGeometry(0.032, 0.11, 0.046), GL_MAT.poly, 0, -0.01, 0.0, 0.25);
+  add(new T.TorusGeometry(0.024, 0.004, 6, 16, Math.PI).rotateY(Math.PI / 2), GL_MAT.poly, 0, 0.04, -0.05, Math.PI);
+  add(new T.BoxGeometry(0.03, 0.1, 0.042), GL_MAT.poly, 0, 0.0, -0.33, -0.1);
+  add(new T.BoxGeometry(0.02, 0.05, 0.08), GL_MAT.sight, -0.05, 0.14, -0.12);
+  add(new T.BoxGeometry(0.034, 0.034, 0.012), GL_MAT.rubber, -0.05, 0.17, -0.07);
+  add(new T.BoxGeometry(0.012, 0.04, 0.12), GL_MAT.poly, 0.0, 0.14, 0.22);
+  const root = new T.Group();
+  root.add(c);
+  return { id: 'rpg', root, war, muzzle: sock('muzzle', 0, 0.09, -0.6), fore: sock('fore', 0, -0.02, -0.33), eject: sock('eject', 0, 0.09, 0.56), rest: new Map() };
+}
+/** HX-60: a belt-fed machine gun: receiver with a feed cover, a ventilated barrel shroud, carry handle, a 100-round box,
+ *  the belt into the feed tray, folded bipod, pistol grip and a fixed stock. */
+function makeMg(): Held {
+  const { c, add, sock, tube } = kit('lmg');
+  add(new T.BoxGeometry(0.066, 0.1, 0.34), W5_MAT.parked, 0, 0.06, -0.06);
+  add(new T.BoxGeometry(0.07, 0.022, 0.2), GL_MAT.steel, 0, 0.118, -0.08);
+  add(tube(0.03, 0.03, 0.32, 16), GL_MAT.steel, 0, 0.07, -0.38);
+  for (let i = 0; i < 6; i++) add(new T.BoxGeometry(0.062, 0.012, 0.022), GL_MAT.rubber, 0, 0.07, -0.26 - i * 0.045);
+  add(tube(0.012, 0.012, 0.3, 12), GL_MAT.steel, 0, 0.07, -0.66);
+  add(tube(0.02, 0.016, 0.07, 12), GL_MAT.sight, 0, 0.07, -0.83);
+  add(new T.BoxGeometry(0.014, 0.05, 0.016), GL_MAT.sight, 0, 0.11, -0.8);
+  add(new T.TorusGeometry(0.04, 0.008, 6, 14, Math.PI).rotateY(Math.PI / 2), GL_MAT.poly, 0, 0.13, -0.24);
+  const box = add(new T.BoxGeometry(0.1, 0.11, 0.12), W5_MAT.olive, -0.07, -0.0, -0.1);
+  add(new T.BoxGeometry(0.03, 0.03, 0.05), GL_MAT.steel, -0.03, 0.08, -0.1, 0, 0, 0.5);
+  for (const s of [-1, 1]) add(new T.BoxGeometry(0.008, 0.008, 0.36), GL_MAT.steel, s * 0.018, 0.035, -0.6, 0.03);
+  add(new T.BoxGeometry(0.032, 0.105, 0.046), GL_MAT.poly, 0, -0.03, 0.012, 0.28);
+  add(new T.TorusGeometry(0.026, 0.004, 6, 16, Math.PI).rotateY(Math.PI / 2), GL_MAT.poly, 0, 0.022, -0.04, Math.PI);
+  add(new T.BoxGeometry(0.05, 0.08, 0.26), GL_MAT.poly, 0, 0.04, 0.24);
+  add(new T.BoxGeometry(0.05, 0.12, 0.03), GL_MAT.rubber, 0, 0.03, 0.38);
+  const root = new T.Group();
+  root.add(c);
+  return { id: 'lmg', root, mag: box, muzzle: sock('muzzle', 0, 0.07, -0.87), fore: sock('fore', 0, 0.035, -0.32), eject: sock('eject', 0.04, 0.06, -0.06), rest: new Map([[box, box.position.clone()]]) };
+}
+const PROC: Record<string, () => Held> = { gl: makeLauncher, rpg: makeRocket, lmg: makeMg };
 export function makeHeld(id: string): Held | null {
-  if (id === 'gl') return makeLauncher();
+  if (PROC[id]) return PROC[id]();
   const src = lib && lib.getObjectByName(id);
   if (!src) return null;
   const c = src.clone(true);
@@ -196,6 +280,8 @@ const STANCE: Record<string, Stance> = {
   shotgun: { aim: [0.26, 0.05, 0.0], low: [0.24, 0.06, -0.2], lowPitch: 0.65, lowYaw: 0.4, kick: 0.06, climb: 0.2 },
   sniper: { aim: [0.24, 0.05, 0.0], low: [0.22, 0.06, -0.22], lowPitch: 0.7, lowYaw: 0.4, kick: 0.05, climb: 0.14 },
   gl: { aim: [0.26, 0.06, 0.0], low: [0.24, 0.06, -0.2], lowPitch: 0.65, lowYaw: 0.4, kick: 0.07, climb: 0.22 },
+  rpg: { aim: [0.24, 0.08, 0.07], low: [0.2, 0.06, -0.12], lowPitch: 0.5, lowYaw: 0.3, kick: 0.09, climb: 0.16 },
+  lmg: { aim: [0.27, 0.05, 0.0], low: [0.24, 0.07, -0.24], lowPitch: 0.6, lowYaw: 0.4, kick: 0.016, climb: 0.035 },
 };
 
 /* ---------------------------------------------------------------- IK */
@@ -290,7 +376,7 @@ export function holdWeapon(f, id: string) {
   g.rel = null;
   g.cyc = 0;
   if (!id || !WEAPONS[id]) return;
-  if (!lib && id !== 'gl') {
+  if (!lib && !PROC[id]) {
     loadWeapons();
     return;
   }
@@ -612,8 +698,15 @@ export function gunFired(f, to: T.Vector3 | null, hit: boolean, rico = false) {
   const vis = g.held.root.visible;
   if (vis) {
     flash(_mz, g.id);
-    if (g.id === 'gl') {
+    if (g.id === 'gl' || g.id === 'rpg') {
       shotSound(g.id, f);
+      // W5: the warhead leaves the tube; a fresh one is in by the end of the reload
+      if (g.id === 'rpg' && g.held.war) {
+        const war = g.held.war;
+        war.visible = false;
+        backBlast(g.held);
+        setTimeout(() => (war.visible = true), w.reload * 1000);
+      }
       return;
     }
     if (to) _to.copy(to);
@@ -853,7 +946,19 @@ const VOICE: Record<string, { crack: Burst; body: [number, number, number, numbe
   sniper: { crack: { dur: 0.2, hp: 600, lp: 10000, gain: 0.9, decay: 0.2 }, body: [85, 28, 1, 0.3], tail: 1.3 },
   // a 40 mm launcher: a deep hollow "thunk", little crack
   gl: { crack: { dur: 0.1, hp: 180, lp: 1800, gain: 0.5, decay: 0.12 }, body: [70, 30, 1.1, 0.22], tail: 0.6 },
+  // W5: the rocket's roar off the shoulder; the machine gun is a rifle round, heavier
+  lmg: { crack: { dur: 0.12, hp: 1200, lp: 9000, gain: 0.6, decay: 0.11 }, body: [130, 45, 0.55, 0.14], tail: 0.7 },
+  rpg: { crack: { dur: 0.5, hp: 90, lp: 2200, gain: 0.7, decay: 0.45 }, body: [55, 25, 1.2, 0.4], tail: 1.1 },
 };
+/** W5: the RK-9's back-blast: a cone of grey smoke and dust out of the back of the tube. */
+function backBlast(h: Held) {
+  h.eject.getWorldPosition(_e);
+  _rt.set(0, 0, 1).applyQuaternion(h.root.quaternion);
+  for (let i = 0; i < 26; i++) {
+    const sp = 4 + Math.random() * 7;
+    emit(_e.x, _e.y, _e.z, _rt.x * sp + (Math.random() - 0.5) * 2.5, _rt.y * sp + Math.random() * 1.2, _rt.z * sp + (Math.random() - 0.5) * 2.5, 0.25, 1.6, 1.4 + Math.random(), 0.5, 0.75);
+  }
+}
 let lastShotAt = 0;
 function shotSound(id: string, f) {
   const c = sfxCtx();

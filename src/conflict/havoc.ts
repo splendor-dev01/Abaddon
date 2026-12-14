@@ -82,7 +82,16 @@ export const FIREHOUSES = [
 
 export type SiteSt = 'ok' | 'hit' | 'fire' | 'ruin';
 export type HSite = { hp: number; st: SiteSt; t: number; fireT?: number; spreadT?: number; by?: string; out?: number };
-export type Shell = { id: string; x0: number; z0: number; x: number; z: number; t0: number; t1: number; by: string; side: 'h' | 'v' };
+export type Shell = { id: string; x0: number; z0: number; x: number; z: number; t0: number; t1: number; by: string; side: 'h' | 'v'; k?: BlastKind };
+/** W5: what each explosive does: blast radius and damage to people, cars and storefronts; how far and fast it flies. */
+export type BlastKind = 'gl' | 'rpg' | 'frag';
+export const BLAST: Record<BlastKind, { r: number; dmg: number; unit: number; site: number; siteR: number; range: number; spd: number }> = {
+  gl: { r: 7, dmg: 120, unit: 150, site: 70, siteR: 18, range: 95, spd: 45 },
+  rpg: { r: 10, dmg: 190, unit: 280, site: 135, siteR: 24, range: 150, spd: 80 },
+  frag: { r: 6, dmg: 105, unit: 80, site: 30, siteR: 12, range: 30, spd: 15 },
+};
+/** a thrown grenade bursts on its fuse, never sooner */
+export const FUSE = 2.4;
 export type Engine = { id: string; x: number; z: number; hd: number; st: 'go' | 'spray' | 'back'; site: string; fh: string; until?: number };
 export type HavocState = { sites: Record<string, HSite>; shells: Shell[]; engines: Record<string, Engine> };
 
@@ -118,19 +127,20 @@ function payOnce(A: Host, p: any, amt: number, k: string, d: string) {
 }
 
 /** A launcher round leaves (rules.ts shoot already took the round and checked the weapon and fire rate). */
-export function launch(A: Host, p: any, ax: number, az: number, ry: number): R {
+export function launch(A: Host, p: any, ax: number, az: number, ry: number, kind: BlastKind = 'gl'): R {
   const s = A.s;
   const h = havocOf(s);
+  const B = BLAST[kind] || BLAST.gl;
   // where it goes: the aim point, or straight ahead, never past the range
   let dx = Number(ax) - p.x,
     dz = Number(az) - p.z;
   if (!Number.isFinite(dx) || !Number.isFinite(dz) || Math.hypot(dx, dz) < 1) {
     const yaw = Number.isFinite(ry) ? ry : p.ry || 0;
-    dx = Math.sin(yaw) * HAVOC.range;
-    dz = Math.cos(yaw) * HAVOC.range;
+    dx = Math.sin(yaw) * B.range;
+    dz = Math.cos(yaw) * B.range;
   }
   let d = Math.hypot(dx, dz);
-  if (d > HAVOC.range) ((dx *= HAVOC.range / d), (dz *= HAVOC.range / d), (d = HAVOC.range));
+  if (d > B.range) ((dx *= B.range / d), (dz *= B.range / d), (d = B.range));
   // the first building in the way stops it (2 m steps along the line)
   if (A.walls)
     for (let f = 2; f < d; f += 2) {
@@ -143,55 +153,71 @@ export function launch(A: Host, p: any, ax: number, az: number, ry: number): R {
         break;
       }
     }
-  const sh: Shell = { id: A.id('sh'), x0: p.x, z0: p.z, x: p.x + dx, z: p.z + dz, t0: s.now, t1: s.now + Math.max(0.1, d / HAVOC.shellSpd), by: p.id, side: p.side };
+  const fly = Math.max(0.1, d / B.spd);
+  const sh: Shell = { id: A.id('sh'), x0: p.x, z0: p.z, x: p.x + dx, z: p.z + dz, t0: s.now, t1: s.now + (kind === 'frag' ? Math.max(FUSE, fly) : fly), by: p.id, side: p.side, ...(kind !== 'gl' ? { k: kind } : {}) };
   h.shells.push(sh);
   A.addHeat(p, HAVOC.offence);
-  return { ok: true, a: { shell: sh.id, x: Math.round(sh.x * 10) / 10, z: Math.round(sh.z * 10) / 10, t: Math.round((sh.t1 - s.now) * 100) / 100 } };
+  return { ok: true, a: { shell: sh.id, k: kind, x: Math.round(sh.x * 10) / 10, z: Math.round(sh.z * 10) / 10, t: Math.round((sh.t1 - s.now) * 100) / 100 } };
+}
+/** W5: throw a frag grenade (one of those carried): it arcs to the aim point (at most 30 m) and bursts on its fuse. */
+export function throwFrag(A: Host, p: any, ax: number, az: number, ry: number): R {
+  const s = A.s;
+  if (p.st !== 'ACTIVE') return { ok: false, why: 'You are not able to act.' };
+  if (p.veh) return { ok: false, why: 'Not from a car.' };
+  // solo bots carry two each, without buying them
+  const n = Math.max(0, Math.floor(p.bot && p.stats.frag === undefined ? 2 : Number(p.stats.frag) || 0));
+  if (!n) return { ok: false, why: 'No grenades. Gun stores sell them.' };
+  if (s.now - (p.thrAt || -1e9) < 1.1) return { ok: false, why: 'too fast' };
+  p.thrAt = s.now;
+  p.stats.frag = n - 1;
+  const r = launch(A, p, ax, az, ry, 'frag');
+  return { ok: true, a: { ...r.a, frag: n - 1 } };
 }
 
 function burst(A: Host, sh: Shell) {
   const s = A.s;
+  const B = BLAST[sh.k || 'gl'] || BLAST.gl;
   const by = s.players[sh.by];
   const f = (dd: number, r: number) => Math.max(0, 1 - dd / r);
   let hurt = 0;
   // people: the other side, and the shooter if they stood in it
   for (const t of Object.values<any>(s.players)) {
     if (t.st !== 'ACTIVE') continue;
-    const k = f(d2(t.x, t.z, sh.x, sh.z), HAVOC.blastR);
+    const k = f(d2(t.x, t.z, sh.x, sh.z), B.r);
     if (k <= 0) continue;
-    if (t.id === sh.by) A.damage(t, HAVOC.blastDmg * k * HAVOC.selfK, sh.by, 'torso');
+    if (t.id === sh.by) A.damage(t, B.dmg * k * HAVOC.selfK, sh.by, 'torso');
     else if (t.side !== sh.side) {
-      A.damage(t, HAVOC.blastDmg * k, sh.by, 'torso');
+      A.damage(t, B.dmg * k, sh.by, 'torso');
       hurt++;
     }
   }
   // police officers on foot (an incident) and cruisers
   for (const o of Object.values<any>(s.officers || {})) {
     if (o.st === 'down' || o.st === 'gone') continue;
-    const k = f(d2(o.x, o.z, sh.x, sh.z), HAVOC.blastR);
+    const k = f(d2(o.x, o.z, sh.x, sh.z), B.r);
     if (k <= 0) continue;
-    o.hp -= HAVOC.blastDmg * k;
+    o.hp -= B.dmg * k;
     hurt++;
     if (o.hp <= 0 && by) A.officerDown(o, by);
   }
   if (by)
     for (const u of Object.values<any>(s.units || {})) {
       if (u.st === 'wreck') continue;
-      const k = f(d2(u.x, u.z, sh.x, sh.z), HAVOC.blastR + 2);
-      if (k > 0) (hurtUnit(A as any, u, HAVOC.unitDmg * k, by), hurt++);
+      const k = f(d2(u.x, u.z, sh.x, sh.z), B.r + 2);
+      if (k > 0) (hurtUnit(A as any, u, B.unit * k, by), hurt++);
     }
   // storefronts
   const h = havocOf(s);
   for (const q of HSITES) {
     const dd = d2(q.x, q.z, sh.x, sh.z);
-    if (dd > HAVOC.siteR) continue;
+    if (dd > B.siteR) continue;
     const st = h.sites[q.id];
     if (st.st === 'ruin') continue;
-    st.hp = Math.max(0, st.hp - HAVOC.siteDmg * (1 - (dd / HAVOC.siteR) * 0.6));
+    st.hp = Math.max(0, st.hp - B.site * (1 - (dd / B.siteR) * 0.6));
     st.by = sh.by;
     setState(A, q, st);
   }
-  A.ev('blast', '', { x: Math.round(sh.x * 10) / 10, z: Math.round(sh.z * 10) / 10, by: sh.by, a: { sh: sh.id, n: hurt } });
+  A.ev('blast', '', { x: Math.round(sh.x * 10) / 10, z: Math.round(sh.z * 10) / 10, by: sh.by, a: { sh: sh.id, n: hurt, k: sh.k || 'gl' } });
 }
 /** Move a storefront to the state its condition calls for (never back up: only a rebuild does that). */
 function setState(A: Host, q: (typeof HSITES)[number], st: HSite) {
@@ -355,7 +381,7 @@ export function havocView(s: any) {
   for (const [id, st] of Object.entries(h.sites)) if (st.st !== 'ok') sites[id] = { st: st.st, hp: Math.round(st.hp), t: st.t, ...(st.fireT ? { fireT: st.fireT } : {}) };
   return {
     sites,
-    shells: h.shells.map((q) => ({ id: q.id, x0: q.x0, z0: q.z0, x: q.x, z: q.z, t0: q.t0, t1: q.t1, by: q.by })),
+    shells: h.shells.map((q) => ({ id: q.id, x0: q.x0, z0: q.z0, x: q.x, z: q.z, t0: q.t0, t1: q.t1, by: q.by, ...(q.k ? { k: q.k } : {}) })),
     engines: Object.values(h.engines).map((e) => ({ id: e.id, x: Math.round(e.x * 10) / 10, z: Math.round(e.z * 10) / 10, hd: Math.round(e.hd * 100) / 100, st: e.st, site: e.site })),
   };
 }

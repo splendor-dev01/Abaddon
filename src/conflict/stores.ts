@@ -125,7 +125,9 @@ export function homeOf(p: any) {
   return best;
 }
 /** Weapons sold at gun stores (a price in arms.ts); owned once bought. */
-export const W_PRICED = ['gl'];
+export const W_PRICED = ['gl', 'rpg', 'lmg'];
+/** W5: frag grenades, sold at gun stores; carried up to FRAG.max (kept with progress). */
+export const FRAG = { price: 250, max: 4 };
 export const ownsGun = (p: any, id: string) => !!(p.stats && p.stats.shop && Array.isArray(p.stats.shop.guns) && p.stats.shop.guns.includes(id));
 /** Standing in a gun store or at home counts as an armory (rules.ts atArmory). */
 export function atStoreArmory(p: any) {
@@ -223,6 +225,16 @@ export function shopCmd(A: StoreHost, p: any, c: { k?: string; id?: string; item
     rec.guns.push(id);
     A.ev('solo', `${w.name} bought. Choose it in your loadout (primary slot).`, { to: p.id });
     return { ok: true, a: { id } };
+  }
+  if (st.kind === 'gun' && k === 'frag') {
+    const have = Math.max(0, Math.floor(Number(p.stats.frag) || 0));
+    if (have >= FRAG.max) return { ok: false, why: `You carry ${FRAG.max} grenades already.` };
+    const no = need(FRAG.price);
+    if (no) return no;
+    charge(A, p, FRAG.price, 'shop', `Frag grenade at ${st.name}`);
+    p.stats.frag = have + 1;
+    A.ev('solo', `Frag grenade bought (${have + 1}/${FRAG.max}). Throw it with M or the grenade button.`, { to: p.id });
+    return { ok: true, a: { frag: have + 1 } };
   }
   if (st.kind === 'gun' && (k === 'ammo' || k === 'armor')) {
     if (k === 'ammo') {

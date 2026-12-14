@@ -434,6 +434,12 @@ async function main() {
     ok(!rb.ok, 'only the two shields exist');
   }
 
+  // W5: the server takes grenade throws, and counts them (none carried: refused, nothing in the air)
+  {
+    const rt = await H2.send({ t: 'throw', x: H2.p.x + 10, z: H2.p.z, ry: 0 });
+    ok(!rt.ok && /No grenades/.test(rt.why || ''), 'a grenade not bought cannot be thrown on the server');
+  }
+
   section('incident 1: bodega robbery, Heroes respond and capture both Destroyers');
   const walked = await Promise.all([V1.walk(SITE.bodega44.x, SITE.bodega44.z), V2.walk(SITE.bodega44.x + 3, SITE.bodega44.z)]);
   if (!walked.every((w) => w.ok)) console.log('        walk:', JSON.stringify(walked));

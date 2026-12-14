@@ -6,11 +6,11 @@ import { badName, cleanText } from '../src/conflict/filter.ts';
 import { COPS } from '../src/conflict/cops.ts';
 import { CYCLE, INMATE_N, YARD, YARD_CFG, inmateAt, inmatePos } from '../src/conflict/yard.ts';
 import { CAMERAS, LANDMARKS, RANKS, SHOPS, SOLO, TAG_SPOTS, cleanSolo, rankOf, safeOf, xpFor, xpOf } from '../src/conflict/solo.ts';
-import { HOMES, LOOKS, SNACKS, STORE, STORES, TIX_TABLE, cleanShop, homePrice } from '../src/conflict/stores.ts';
+import { FRAG, HOMES, LOOKS, SNACKS, STORE, STORES, TIX_TABLE, cleanShop, homePrice } from '../src/conflict/stores.ts';
 import { WEAPONS, ARMORS } from '../src/conflict/arms.ts';
 import { ECON, ATMS, BANKS, bankView, cleanBank, econ } from '../src/conflict/econ.ts';
 import { CB, LADDER, PLAYS, cleanCb, featuredFor, needOf, playDef, playEvent, sideId, starsFor } from '../src/conflict/comeback.ts';
-import { FIREHOUSES, HAVOC, HSITES, havocOf } from '../src/conflict/havoc.ts';
+import { BLAST, FIREHOUSES, FUSE, HAVOC, HSITES, havocOf } from '../src/conflict/havoc.ts';
 import { STRIP, curveDist, curveTime, laneXZ, onStrip } from '../src/conflict/strip.ts';
 import { BREAKIN, classForSlot, slotKey, tierForSlot } from '../src/vehicles/specs.ts';
 import { AVE_T, ST_S, fromGrid, nextWaypoint, roadName, snapRoad, toGrid } from '../src/vehicles/grid.ts';
@@ -2587,6 +2587,115 @@ section('W4: gun shield and combat shield: owned, timed, front only; the authori
   ok(vv.players.v.shd && vv.players.v.shd.own === 'gc' && !hv.players.v.shd, 'only the owner sees what they own and the clock');
   ok(cleanShd('ccxxg') === 'gc' && cleanShd(null) === '', 'a saved record keeps only the two letters');
   ok(!S('h', { k: 'up', w: 'g' }).ok, 'someone who never bought one has none');
+}
+
+section('W5: heavy weapons: the RK-9 rocket, the HX-60 machine gun, frag grenades; the authority counts, flies and bursts them');
+{
+  const A = mk(515);
+  {
+    const fs = await import('node:fs');
+    const { makeWalls } = await import('../src/conflict/walls.ts');
+    A.walls = makeWalls(JSON.parse(fs.readFileSync(new URL('../public/data/nyc-midtown.json', import.meta.url), 'utf8')));
+  }
+  A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  A.cmd('h', { t: 'join', name: 'Hal', side: 'h' });
+  const v = A.s.players.v, h = A.s.players.h;
+  run(A, 0.3);
+  const tp = (p: any, x: number, z: number) => { p.x = x; p.z = z; p.pt = A.s.now; };
+  ok(WEAPONS.rpg.cls === 'launcher' && WEAPONS.rpg.price > WEAPONS.gl.price, 'the RK-9 is a launcher, dearer than the GL-40');
+  ok(WEAPONS.lmg.auto && WEAPONS.lmg.mag === 100, 'the HX-60 is automatic with a 100-round box');
+  ok(BLAST.rpg.r > BLAST.gl.r && BLAST.rpg.dmg > BLAST.gl.dmg && BLAST.rpg.site > BLAST.gl.site, 'a rocket hits harder and wider than a 40 mm round');
+  const gun = STORES.find((s) => s.kind === 'gun')!;
+  tp(v, gun.x, gun.z);
+  ok(!A.cmd('v', { t: 'loadout', w: ['knife', 'pistol', 'rpg'], a: [] }).ok, 'the RK-9 is not in a loadout before it is bought');
+  v.cash = 20000;
+  ok(A.cmd('v', { t: 'shop', k: 'gun', id: gun.id, item: 'rpg' }).ok && v.cash === 20000 - WEAPONS.rpg.price, `the RK-9 is sold for $${WEAPONS.rpg.price}`);
+  ok(A.cmd('v', { t: 'shop', k: 'gun', id: gun.id, item: 'lmg' }).ok && v.cash === 20000 - WEAPONS.rpg.price - WEAPONS.lmg.price, `the HX-60 for $${WEAPONS.lmg.price}`);
+  ok(cleanShop({ guns: ['rpg', 'lmg', 'rpg', 'bazooka'] }).guns.join() === 'rpg,lmg', 'saved: both, once each, nothing made up');
+  v.lastHurt = -1e9;
+  ok(A.cmd('v', { t: 'loadout', w: ['knife', 'pistol', 'rpg'], a: [] }).ok && A.kit(v).w[2] === 'rpg', 'the RK-9 in the primary slot');
+  // a clear spot 40 m from a storefront
+  const site = HSITES[1] || HSITES[0];
+  let sx = 0, sz = 0;
+  for (let a = 0; a < 64 && !sx; a++) for (const rr of [40, 34, 28]) {
+    const x = site.x + Math.cos(a / 10) * rr, z = site.z + Math.sin(a / 10) * rr;
+    if (A.walls!.depth(x, z) === 0 && A.walls!.clear(x, z, site.x, site.z, 0)) { sx = x; sz = z; break; }
+  }
+  ok(!!sx, 'a clear firing spot');
+  tp(v, sx, sz);
+  tp(h, site.x + 1.5, site.z);
+  const k = A.kit(v);
+  k.sel = 2; k.ready = 0; k.rel = 0;
+  const h0 = h.hp, hp1 = havocOf(A.s).sites[site.id] ? havocOf(A.s).sites[site.id].hp : 100;
+  let r: any = A.cmd('v', { t: 'shoot', ry: Math.atan2(site.x - sx, site.z - sz), x: site.x, z: site.z });
+  ok(r.ok && r.a.k === 'rpg' && k.ammo.rpg.m === 0, 'the rocket is away (the tube holds one)');
+  const sh = (A.view('h') as any).havoc.shells.find((q: any) => q.id === r.a.shell);
+  ok(sh && sh.k === 'rpg', 'everyone sees it is a rocket in flight');
+  ok(r.a.t < 40 / BLAST.gl.spd, `it flies faster than a 40 mm round (${r.a.t} s for ~40 m)`);
+  ok(h.hp === h0, 'nothing before it arrives');
+  run(A, 1);
+  ok(h0 - h.hp > 90, `the warhead hurts a Hero 1.5 m away badly (${Math.round(h0)} -> ${Math.round(h.hp)})`);
+  const st = havocOf(A.s).sites[site.id];
+  ok(st && st.hp <= hp1 - BLAST.rpg.site * 0.5, `the storefront takes a rocket's damage (${st && Math.round(st.hp)})`);
+  ok(A.s.events.some((e: any) => e.k === 'blast' && e.a && e.a.k === 'rpg'), 'the blast is announced as a rocket');
+  k.ammo.rpg.m = 1; k.rel = 0; k.ready = 0; k.bud = 2;
+  r = A.cmd('v', { t: 'shoot', ry: 0, x: sx + 5000, z: sz });
+  ok(r.ok && Math.hypot(r.a.x - sx, r.a.z - sz) <= BLAST.rpg.range + 0.5, `never past ${BLAST.rpg.range} m`);
+  run(A, 3);
+  // the machine gun: a hundred rounds, real damage, through the normal rules
+  v.lastHurt = -1e9;
+  ok(A.cmd('v', { t: 'loadout', w: ['knife', 'pistol', 'lmg'], a: [] }).ok, 'the HX-60 in the primary slot');
+  const k2 = A.kit(v);
+  k2.sel = 2; k2.ready = 0; k2.rel = 0;
+  h.hp = h.max; h.st = 'ACTIVE';
+  let ang = 0;
+  for (let a = 0; a < 32; a++) {
+    const x = v.x + Math.sin(a / 5) * 12, z = v.z + Math.cos(a / 5) * 12;
+    if (A.walls!.depth(x, z) === 0 && A.walls!.clear(v.x, v.z, x, z, 0)) { ang = a / 5; break; }
+  }
+  tp(h, v.x + Math.sin(ang) * 12, v.z + Math.cos(ang) * 12);
+  let hits = 0, lastWhy = '';
+  for (let i = 0; i < 20; i++) {
+    run(A, WEAPONS.lmg.rate + 0.01);
+    const q: any = A.cmd('v', { t: 'shoot', to: 'h', ry: ang, aim: true });
+    if (q.ok && q.a && q.a.hits) hits++;
+    else lastWhy = JSON.stringify(q);
+  }
+  ok(hits > 0 && k2.ammo.lmg.m <= 80, `it fires and hits (${hits} hits, ${k2.ammo.lmg.m} left in the box) ${hits ? '' : lastWhy}`);
+  // frag grenades
+  run(A, 2);
+  h.hp = h.max; h.st = 'ACTIVE';
+  ok(!(A.cmd('v', { t: 'throw', x: v.x + 10, z: v.z }) as any).ok, 'no grenade to throw before buying one');
+  tp(v, gun.x, gun.z);
+  v.cash = 2000;
+  for (let i = 0; i < FRAG.max; i++) A.cmd('v', { t: 'shop', k: 'frag', id: gun.id });
+  ok(v.stats.frag === FRAG.max && v.cash === 2000 - FRAG.max * FRAG.price, `${FRAG.max} grenades at $${FRAG.price}`);
+  ok(!A.cmd('v', { t: 'shop', k: 'frag', id: gun.id }).ok && v.cash === 2000 - FRAG.max * FRAG.price, `no more than ${FRAG.max} carried`);
+  ok((A.view('v') as any).players.v.frag === FRAG.max && (A.view('h') as any).players.v.frag === undefined, 'the count is the owner’s alone');
+  tp(v, sx, sz); tp(h, sx + 14, sz);
+  if (!A.walls!.clear(sx, sz, sx + 14, sz, 0) || A.walls!.depth(sx + 14, sz) !== 0) tp(h, sx, sz + 14);
+  const hx = h.x, hz = h.z;
+  const h2 = h.hp;
+  r = A.cmd('v', { t: 'throw', x: hx, z: hz, ry: 0 });
+  ok(r.ok && r.a.k === 'frag' && v.stats.frag === FRAG.max - 1, 'thrown: one fewer carried');
+  ok(r.a.t >= FUSE - 0.01, `it goes off on its ${FUSE} s fuse, not when it lands`);
+  ok(!(A.cmd('v', { t: 'throw', x: hx, z: hz, ry: 0 }) as any).ok, 'not two in the same second');
+  run(A, FUSE - 0.4);
+  ok(h.hp === h2, 'nothing before the fuse burns down');
+  run(A, 0.6);
+  ok(h.hp < h2 - 40, `it bursts at the Hero's feet (${Math.round(h2)} -> ${Math.round(h.hp)})`);
+  run(A, 1.2);
+  r = A.cmd('v', { t: 'throw', x: v.x + 500, z: v.z, ry: Math.PI / 2 });
+  ok(r.ok && Math.hypot(r.a.x - v.x, r.a.z - v.z) <= BLAST.frag.range + 0.5, `a throw goes ${BLAST.frag.range} m at most`);
+  run(A, 3);
+  // bots carry two, without buying
+  A.cmd('b1', { t: 'join', name: 'Bot', side: 'v' });
+  const b = A.s.players.b1;
+  (b as any).bot = true; tp(b, sx, sz); run(A, 0.2);
+  const t1: any = A.cmd('b1', { t: 'throw', x: sx + 10, z: sz }); run(A, 1.2);
+  const t2: any = A.cmd('b1', { t: 'throw', x: sx + 10, z: sz }); run(A, 1.2);
+  const t3: any = A.cmd('b1', { t: 'throw', x: sx + 10, z: sz });
+  ok(t1.ok && t2.ok && !t3.ok, 'a solo bot has two grenades');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -11,7 +11,7 @@ import { scene } from '../core/renderer';
 import { S, player } from '../core/state';
 import { isTouch } from '../core/util';
 import { DIST, groundAt } from '../world/district';
-import { FIREHOUSES, HAVOC, HSITES } from '../conflict/havoc';
+import { BLAST, FIREHOUSES, FUSE, HAVOC, HSITES, type BlastKind } from '../conflict/havoc';
 import { WEAPONS } from '../conflict/arms';
 import { DRIVE } from '../vehicles/drive';
 import { emit } from '../vehicles/fx';
@@ -29,7 +29,7 @@ type EngV = { id: string; x: number; z: number; hd: number; st: 'go' | 'spray' |
 export const HV = {
   sites: {} as Record<string, SiteV>,
   engines: [] as EngV[],
-  shells: [] as { id: string; x0: number; z0: number; x: number; z: number; t0: number; t1: number; by: string }[],
+  shells: [] as { id: string; x0: number; z0: number; x: number; z: number; t0: number; t1: number; by: string; k?: BlastKind }[],
   me: '',
 };
 export function setHavoc(v: any, me: string) {
@@ -41,26 +41,59 @@ export function setHavoc(v: any, me: string) {
 }
 
 /* ---------------------------------------------------------------- shells in flight */
-type Fly = { id: string; x0: number; y0: number; z0: number; x: number; z: number; t: number; dur: number; mesh: T.Group };
+type Fly = { id: string; x0: number; y0: number; z0: number; x: number; z: number; t: number; dur: number; fly: number; k: BlastKind; mesh: T.Group };
 const FLY: Fly[] = [];
 const shellGeo = new T.CylinderGeometry(0.04, 0.04, 0.11, 10).rotateX(Math.PI / 2);
 const shellMat = new T.MeshStandardMaterial({ color: 0x4a4f32, roughness: 0.6, metalness: 0.3 });
 const glowMat = new T.SpriteMaterial({ color: 0xffb35a, blending: T.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.9, toneMapped: false });
-function flyMesh() {
+// W5: the RK-9's rocket (olive body, warhead, four tail fins, a white-hot motor) and the frag grenade (a ridged egg,
+// spoon and pin ring)
+const rkBody = new T.CylinderGeometry(0.04, 0.04, 0.5, 12).rotateX(Math.PI / 2);
+const rkHead = new T.ConeGeometry(0.07, 0.24, 14).rotateX(-Math.PI / 2).translate(0, 0, 0.36);
+const rkFin = new T.BoxGeometry(0.005, 0.12, 0.09);
+const rkMat = new T.MeshStandardMaterial({ color: 0x4a5330, roughness: 0.7, metalness: 0.15 });
+const motorMat = new T.SpriteMaterial({ color: 0xfff1c8, blending: T.AdditiveBlending, depthWrite: false, transparent: true, opacity: 1, toneMapped: false });
+const fragGeo = new T.SphereGeometry(0.045, 12, 10).scale(1, 1.25, 1);
+const fragMat = new T.MeshStandardMaterial({ color: 0x3d4a2c, roughness: 0.65, metalness: 0.2 });
+const spoonGeo = new T.BoxGeometry(0.012, 0.07, 0.006);
+const spoonMat = new T.MeshStandardMaterial({ color: 0x9a9a92, roughness: 0.4, metalness: 0.8 });
+function flyMesh(k: BlastKind = 'gl') {
   const g = new T.Group();
-  g.add(new T.Mesh(shellGeo, shellMat));
-  const s = new T.Sprite(glowMat);
-  s.scale.setScalar(0.5);
-  g.add(s);
+  if (k === 'rpg') {
+    g.add(new T.Mesh(rkBody, rkMat), new T.Mesh(rkHead, rkMat));
+    for (let i = 0; i < 4; i++) {
+      const f = new T.Mesh(rkFin, rkMat);
+      f.position.set(Math.cos((i * Math.PI) / 2) * 0.06, Math.sin((i * Math.PI) / 2) * 0.06, -0.22);
+      f.rotation.z = (i * Math.PI) / 2;
+      g.add(f);
+    }
+    const m = new T.Sprite(motorMat);
+    m.scale.setScalar(0.9);
+    m.position.z = -0.3;
+    g.add(m);
+  } else if (k === 'frag') {
+    const b = new T.Mesh(fragGeo, fragMat);
+    b.castShadow = true;
+    const sp = new T.Mesh(spoonGeo, spoonMat);
+    sp.position.set(0.045, 0.02, 0);
+    g.add(b, sp);
+  } else {
+    g.add(new T.Mesh(shellGeo, shellMat));
+    const s = new T.Sprite(glowMat);
+    s.scale.setScalar(0.5);
+    g.add(s);
+  }
   scene.add(g);
   return g;
 }
-/** The local player just fired (gunplay.ts): draw the round now, from the muzzle to the aim point. */
-export function launchFx(from: T.Vector3, to: T.Vector3) {
+/** The local player just fired or threw (gunplay.ts): draw the round now, from the hand or muzzle to the aim point. */
+export function launchFx(from: T.Vector3, to: T.Vector3, kind: BlastKind = 'gl') {
+  const B = BLAST[kind];
   const d = Math.hypot(to.x - from.x, to.z - from.z);
-  const dd = Math.min(d, HAVOC.range);
+  const dd = Math.min(d, B.range);
   const k = d > 0 ? dd / d : 0;
-  FLY.push({ id: 'local', x0: from.x, y0: from.y, z0: from.z, x: from.x + (to.x - from.x) * k, z: from.z + (to.z - from.z) * k, t: 0, dur: Math.max(0.1, dd / HAVOC.shellSpd), mesh: flyMesh() });
+  const fly = Math.max(0.1, dd / B.spd);
+  FLY.push({ id: 'local', x0: from.x, y0: from.y, z0: from.z, x: from.x + (to.x - from.x) * k, z: from.z + (to.z - from.z) * k, t: 0, dur: kind === 'frag' ? Math.max(FUSE, fly) : fly, fly, k: kind, mesh: flyMesh(kind) });
 }
 const seen = new Set<string>();
 function updShells(dt: number) {
@@ -71,33 +104,70 @@ function updShells(dt: number) {
     seen.add(q.id);
     if (player && Math.hypot(player.x - q.x, player.z - q.z) > 400) continue;
     const el = Math.max(0, t - q.t0);
-    FLY.push({ id: q.id, x0: q.x0, y0: groundAt(q.x0, q.z0) + 1.4, z0: q.z0, x: q.x, z: q.z, t: el, dur: Math.max(0.1, q.t1 - q.t0), mesh: flyMesh() });
+    const k = q.k || 'gl';
+    const fly = Math.max(0.1, Math.hypot(q.x - q.x0, q.z - q.z0) / BLAST[k].spd);
+    FLY.push({ id: q.id, x0: q.x0, y0: groundAt(q.x0, q.z0) + 1.4, z0: q.z0, x: q.x, z: q.z, t: el, dur: Math.max(0.1, q.t1 - q.t0), fly, k, mesh: flyMesh(k) });
   }
   if (seen.size > 200) seen.clear();
   for (let i = FLY.length - 1; i >= 0; i--) {
     const f = FLY[i];
     f.t += dt;
-    const u = Math.min(1, f.t / f.dur);
+    const u = Math.min(1, f.t / f.fly);
     const d = Math.hypot(f.x - f.x0, f.z - f.z0);
-    const y1 = groundAt(f.x, f.z) + 0.6;
-    const arc = Math.min(5, d * 0.05) * 4 * u * (1 - u);
-    const x = f.x0 + (f.x - f.x0) * u,
+    const frag = f.k === 'frag';
+    const y1 = groundAt(f.x, f.z) + (frag ? 0.05 : 0.6);
+    // a rocket flies nearly flat; a grenade goes up in a lob; the GL-40's round between
+    const arc = (f.k === 'rpg' ? Math.min(0.8, d * 0.006) : frag ? Math.min(7, 1 + d * 0.28) : Math.min(5, d * 0.05)) * 4 * u * (1 - u);
+    let x = f.x0 + (f.x - f.x0) * u,
       z = f.z0 + (f.z - f.z0) * u,
       y = f.y0 + (y1 - f.y0) * u + arc;
-    f.mesh.position.set(x, y, z);
-    f.mesh.lookAt(f.x, y1, f.z);
-    if (Math.random() < dt * (isTouch ? 30 : 60)) emit(x, y, z, 0, 0.2, 0, 0.12, 0.7, 1.2, 0.35, 0.82);
-    if (u >= 1) {
+    if (frag) {
+      // it lands, skips once and rolls a little before it goes off
+      const r = f.t - f.fly;
+      if (r > 0) {
+        const roll = Math.min(1, r / 0.6);
+        const ux = d > 0 ? (f.x - f.x0) / d : 0,
+          uz = d > 0 ? (f.z - f.z0) / d : 0;
+        const s = 0.9 * (1 - (1 - roll) * (1 - roll));
+        x = f.x + ux * s;
+        z = f.z + uz * s;
+        y = groundAt(x, z) + 0.05 + Math.max(0, Math.sin(Math.min(1, r / 0.3) * Math.PI)) * 0.25;
+        f.mesh.rotation.x += dt * 9 * (1 - roll);
+      } else ((f.mesh.rotation.x += dt * 14), (f.mesh.rotation.z += dt * 6));
+      f.mesh.position.set(x, y, z);
+    } else {
+      f.mesh.position.set(x, y, z);
+      f.mesh.lookAt(f.x, y1, f.z);
+    }
+    if (f.k === 'rpg') {
+      // the motor's thick white trail, hanging in the air
+      for (let n = 0; n < (isTouch ? 2 : 4); n++) emit(x, y, z, (Math.random() - 0.5) * 0.4, 0.15 + Math.random() * 0.2, (Math.random() - 0.5) * 0.4, 0.2, 1.1, 2.2, 0.45, 0.9);
+    } else if (!frag && Math.random() < dt * (isTouch ? 30 : 60)) emit(x, y, z, 0, 0.2, 0, 0.12, 0.7, 1.2, 0.35, 0.82);
+    if (f.t >= f.dur) {
       scene.remove(f.mesh);
       FLY.splice(i, 1);
     }
   }
 }
 /** The authority says a round burst here (citywar.ts 'blast' event). */
-export function blastEvent(x: number, z: number) {
+export function blastEvent(x: number, z: number, k: BlastKind = 'gl') {
   blastAt(x, z);
+  const d = player ? Math.hypot(player.x - x, player.z - z) : 1e9;
+  // W5: a rocket's warhead is a bigger ball, with a second burst off the side; dust and debris thrown wide
+  if (k === 'rpg') {
+    const a = Math.random() * Math.PI * 2;
+    setTimeout(() => blastAt(x + Math.cos(a) * 2.2, z + Math.sin(a) * 2.2), 90);
+    if (d < 300) for (let i = 0; i < (isTouch ? 30 : 60); i++) {
+      const b = Math.random() * Math.PI * 2,
+        sp = 5 + Math.random() * 12;
+      emit(x, groundAt(x, z) + 0.4, z, Math.cos(b) * sp, 3 + Math.random() * 7, Math.sin(b) * sp, 0.18, 1.4, 1.6 + Math.random() * 1.4, 0.55, 0.6);
+    }
+  }
+  // the ground shakes for whoever is near
+  const B = BLAST[k] || BLAST.gl;
+  if (d < B.r * 5) S.shake = Math.max(S.shake, (k === 'rpg' ? 0.5 : k === 'frag' ? 0.25 : 0.3) * (1 - d / (B.r * 5)));
   // scorch the road where it burst (a decal that fades over a minute)
-  if (player && Math.hypot(player.x - x, player.z - z) < 300) addScorch(x, z, 2.4, 60);
+  if (d < 300) addScorch(x, z, k === 'rpg' ? 3.8 : k === 'frag' ? 1.7 : 2.4, 60);
 }
 
 /* ---------------------------------------------------------------- decals: scorch marks */

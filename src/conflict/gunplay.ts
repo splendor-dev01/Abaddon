@@ -15,6 +15,7 @@ import { BOT_HOOK, turn } from '../combat/ai';
 import { DRIVE } from '../vehicles/drive';
 import { GUN_IN, MOVE_MUL } from '../combat/gunInput';
 import { launchFx } from '../ui/havoc-ui';
+import { THROW_DUR } from '../combat/throw-fx';
 import { SOLOV } from '../ui/solo-ui';
 import { gunDry, gunFired, gunFiredSoon, gunReload, gunState, holdWeapon, loadWeapons, makeHeld, sfx, updGunFx, weaponsReady } from '../combat/guns';
 import { fighterLook } from '../characters/skins';
@@ -363,10 +364,48 @@ function lob(f, w: any) {
   G.pred.sentAt = performance.now() / 1000;
   G.link!.send({ t: 'shoot', ry: +ry.toFixed(3), x: +_mt.x.toFixed(1), z: +_mt.z.toFixed(1) });
   gunFiredSoon(f, _mt, false);
-  launchFx(_mf.set(f.x + Math.sin(ry) * 0.6, groundAt(f.x, f.z) + 1.45, f.z + Math.cos(ry) * 0.6), _mt);
-  alarm(f.x, f.z, 70, 12);
+  const rk = w.id === 'rpg';
+  launchFx(_mf.set(f.x + Math.sin(ry) * (rk ? 0.9 : 0.6), groundAt(f.x, f.z) + (rk ? 1.6 : 1.45), f.z + Math.cos(ry) * (rk ? 0.9 : 0.6)), _mt, rk ? 'rpg' : 'gl');
+  alarm(f.x, f.z, rk ? 90 : 70, 12);
   cam.pitch = clamp(cam.pitch - w.recoil, 0.05, 1.1);
-  S.shake = Math.max(S.shake, 0.12);
+  S.shake = Math.max(S.shake, rk ? 0.22 : 0.12);
+}
+/** W5: throw a frag grenade at the point under the crosshair (at most 30 m). The authority counts the grenades, flies
+ *  it and bursts it on its fuse; this sends the throw and plays it. Returns why not, '' when thrown, null when the
+ *  authority refused (its answer is shown by frag-ui.ts's fragResult). */
+let thrAt = -9;
+export function throwGrenade(): string | null {
+  const f = player;
+  const L = G.link;
+  if (!L || !f || S.mode !== 'play' || DRIVE.phase !== 'foot' || f.dead > 0) return 'You cannot throw now.';
+  const t = performance.now() / 1000;
+  if (t - thrAt < 1.1) return '';
+  aimPoint(_mt, 30);
+  let dx = _mt.x - f.x,
+    dz = _mt.z - f.z;
+  const d = Math.hypot(dx, dz);
+  // too close (aiming at one's own feet): out to a safe 8 m ahead
+  if (d < 8) {
+    const yaw = cam.yaw + Math.PI;
+    ((dx = Math.sin(yaw) * 8), (dz = Math.cos(yaw) * 8));
+  } else if (d > 30) ((dx *= 30 / d), (dz *= 30 / d));
+  const x = f.x + dx,
+    z = f.z + dz;
+  const ry = Math.atan2(dx, dz);
+  const r: any = L.send({ t: 'throw', x: +x.toFixed(1), z: +z.toFixed(1), ry: +ry.toFixed(3) });
+  if (r && !r.ok) return null;
+  thrAt = t;
+  f.yaw = f.tyaw = ry;
+  G.faceT = 0.9;
+  f.throwT = THROW_DUR;
+  // it leaves the hand at the top of the swing
+  const to = new T.Vector3(x, groundAt(x, z), z);
+  setTimeout(() => {
+    if (!player) return;
+    launchFx(new T.Vector3(player.x + Math.sin(ry) * 0.4, groundAt(player.x, player.z) + 2.0, player.z + Math.cos(ry) * 0.4), to, 'frag');
+  }, 260);
+  alarm(f.x, f.z, 40, 8);
+  return '';
 }
 /** The authority's answer to one of the player's weapon commands. */
 export function gunResult(c: any, r: any) {
@@ -466,6 +505,15 @@ function botGun(f, g, d: number, dt: number): boolean {
     if (!h || A.s.now >= h.rd) {
       if (d < 2.8 && g.atk && Math.random() < 0.45) A.cmd(f.cw, { t: 'shield', k: 'up', w: 'c' });
       else if (d > 4 && (g.gunRaiseT || 0) > 0 && p.hp < p.max * 0.85 && Math.random() < 0.3) A.cmd(f.cw, { t: 'shield', k: 'up', w: 'g' });
+    }
+  }
+  // W5: a grenade at someone 9-24 m away now and then (two each; the authority counts them)
+  f.fragCk = (f.fragCk ?? 4 + Math.random() * 6) - dt;
+  if (f.fragCk <= 0 && p.st === 'ACTIVE') {
+    f.fragCk = 10 + Math.random() * 8;
+    if (d > 9 && d < 24 && Math.random() < 0.3) {
+      const r = A.cmd(f.cw, { t: 'throw', x: +(g.x + (Math.random() - 0.5) * 3).toFixed(1), z: +(g.z + (Math.random() - 0.5) * 3).toFixed(1), ry: Math.atan2(g.x - f.x, g.z - f.z) });
+      if (r && r.ok) ((f.throwT = THROW_DUR), (f.yaw = f.tyaw = Math.atan2(g.x - f.x, g.z - f.z)));
     }
   }
   // draw the primary (or the sidearm) when a fight starts at range; close in with the melee weapon or fists
