@@ -3,6 +3,7 @@
 // street, supply depots, bots that shoot, armour drawn on every character. The authority (rules.ts) decides every shot,
 // hit, round and piece of armour: this file asks and draws.
 import { copTargets } from '../vehicles/puppets';
+import { buildGunHud, drawGunHud, drawReticle } from '../ui/gunhud';
 import * as T from 'three';
 import { S, cam, player } from '../core/state';
 import { camera, scene } from '../core/renderer';
@@ -560,8 +561,7 @@ function depots(v: View, me: any) {
 }
 
 /* ---------------------------------------------------------------- HUD */
-let hudEl: HTMLElement, slotsEl: HTMLElement, magEl: HTMLElement, resEl: HTMLElement, nameEl: HTMLElement, relEl: HTMLElement;
-let armEl: HTMLElement, xhair: HTMLElement, scopeEl: HTMLElement, loadBtn: HTMLButtonElement, lpanel: HTMLElement;
+let scopeEl: HTMLElement, lpanel: HTMLElement;
 function el(tag: string, id: string, parent: HTMLElement, cls = ''): HTMLElement {
   const e = document.createElement(tag);
   if (id) e.id = id;
@@ -570,95 +570,68 @@ function el(tag: string, id: string, parent: HTMLElement, cls = ''): HTMLElement
   return e;
 }
 function buildHud() {
-  hudEl = el('div', 'gunHud', document.body);
-  hudEl.hidden = true;
-  slotsEl = el('div', 'ghSlots', hudEl);
-  const ammo = el('div', 'ghAmmo', hudEl);
-  magEl = el('b', 'ghMag', ammo);
-  resEl = el('span', 'ghRes', ammo);
-  nameEl = el('div', 'ghName', hudEl);
-  relEl = el('div', 'ghRel', hudEl);
-  el('i', '', relEl);
-  armEl = el('div', 'ghArmor', hudEl);
-  loadBtn = el('button', 'ghLoad', hudEl) as HTMLButtonElement;
-  loadBtn.type = 'button';
-  loadBtn.textContent = 'Loadout';
-  loadBtn.addEventListener('click', (e) => {
-    e.preventDefault();
-    toggleLoadout();
-  });
-  slotsEl.addEventListener('pointerdown', (e) => {
-    const b = (e.target as HTMLElement).closest('[data-s]') as HTMLElement;
-    if (!b) return;
-    e.preventDefault();
-    e.stopPropagation();
-    onKey('slot', Number(b.dataset.s));
-  });
-  xhair = el('div', 'xhair', document.body);
-  xhair.hidden = true;
-  for (let i = 0; i < 4; i++) el('i', '', xhair);
+  buildGunHud(
+    (s) => onKey('slot', s),
+    () => toggleLoadout(),
+  );
   scopeEl = el('div', 'scope', document.body);
   scopeEl.hidden = true;
   lpanel = el('div', 'loadout', document.body, 'lpanel');
   lpanel.hidden = true;
 }
-let hudKey = '';
+const NAMES: Record<string, string> = {},
+  CLS: Record<string, string> = {};
+let tgtT = 0,
+  onTgt = false;
 function hud(v: View, me: any, dt: number) {
   const k = me && me.kit;
   const show = !!k && S.mode === 'play' && me.st === 'ACTIVE' && !(player && player.inPrison) && DRIVE.phase === 'foot';
-  hudEl.hidden = !show;
   const id = inHandOf(k);
   const w = WEAPONS[id];
-  xhair.hidden = !(show && w && w.mag);
-  if (!show) return;
-  // slots
-  const sk = k.w.join(',') + '|' + k.sel;
-  if (sk !== hudKey) {
-    hudKey = sk;
-    const chips = [-1, 0, 1, 2]
-      .filter((s) => s < 0 || k.w[s])
-      .map((s) => `<button type="button" data-s="${s}" class="${s === k.sel ? 'on' : ''}">${s < 0 ? 'Fists' : WEAPONS[k.w[s]].name.split(' ')[0]}</button>`);
-    slotsEl.innerHTML = chips.join('');
+  if (!show) {
+    drawGunHud(false, null);
+    drawReticle(false, '', 0, false, false, false, false);
+    return;
   }
-  if (w && w.mag) {
-    const a = k.ammo[id] || { m: 0, r: 0 };
-    const m = G.pred.id === id ? Math.min(a.m, Math.max(0, G.pred.m)) : a.m;
-    magEl.textContent = String(m);
-    resEl.textContent = ' / ' + a.r;
-    magEl.classList.toggle('low', m <= Math.ceil(w.mag * 0.25));
-  } else {
-    magEl.textContent = '';
-    resEl.textContent = w ? '' : '';
-  }
-  nameEl.textContent = w ? w.name : 'Fists';
+  for (const s of k.w) if (s && !NAMES[s] && WEAPONS[s]) (NAMES[s] = WEAPONS[s].name), (CLS[s] = WEAPONS[s].cls);
+  const a = (w && w.mag && k.ammo[id]) || { m: 0, r: 0 };
+  const m = w && w.mag ? (G.pred.id === id ? Math.min(a.m, Math.max(0, G.pred.m)) : a.m) : 0;
   const g = player && player.gs;
-  const rel = g && g.rel ? g.rel.t / g.rel.dur : 0;
-  relEl.style.visibility = rel > 0 ? 'visible' : 'hidden';
-  (relEl.firstChild as HTMLElement).style.width = Math.round(rel * 100) + '%';
-  // armour: each piece worn, its durability left
   const worn = k.worn || {};
-  armEl.innerHTML = Object.keys(worn)
-    .map((a) => {
-      const A = ARMORS[a];
-      if (!A) return '';
-      const p = Math.max(0, worn[a]) / A.dur;
-      return `<span title="${A.name}" class="${p <= 0 ? 'gone' : ''}"><em>${A.slot}</em><i style="width:${Math.round(p * 100)}%"></i></span>`;
-    })
-    .join('');
-  const canLoad = k.win > v.now || k.armory;
-  loadBtn.disabled = !canLoad;
-  loadBtn.textContent = k.armory ? 'Loadout (armory)' : k.win > v.now ? `Loadout ${Math.ceil(k.win - v.now)} s` : 'Loadout';
-  // crosshair: spread, hit marker
+  drawGunHud(true, {
+    sel: k.sel,
+    slots: k.w,
+    names: NAMES,
+    cls: CLS,
+    id: w ? id : '',
+    name: w ? w.name : 'Fists',
+    mag: w && w.mag ? w.mag : 0,
+    m,
+    r: a.r,
+    rel: g && g.rel ? Math.min(1, g.rel.t / g.rel.dur) : 0,
+    armor: Object.keys(worn)
+      .filter((x) => ARMORS[x])
+      .map((x) => ({ slot: ARMORS[x].slot, name: ARMORS[x].name, p: Math.max(0, worn[x]) / ARMORS[x].dur })),
+    load: {
+      ok: k.win > v.now || !!k.armory,
+      armory: !!k.armory,
+      label: !k.armory && k.win > v.now ? Math.ceil(k.win - v.now) + 's' : '',
+    },
+    touch: isTouch,
+  });
+  // reticle: spread, the target the aim assist would take (checked a few times a second), hit and kill flashes
   G.hitT -= dt;
   G.killT -= dt;
   if (w && w.mag) {
     const moving = player && player.speed > 1.2;
     const spread = w.spread * (GUN_IN.ads ? w.aimMul : 1) + (moving ? w.moveSpread || 0.02 : 0);
-    const px = clamp(8 + spread * 420, 8, 60);
-    xhair.style.setProperty('--gap', px + 'px');
-    xhair.classList.toggle('hit', G.hitT > 0);
-    xhair.classList.toggle('kill', G.killT > 0);
-  }
+    tgtT -= dt;
+    if (tgtT <= 0) {
+      tgtT = 0.1;
+      onTgt = !!pickTarget(w);
+    }
+    drawReticle(true, w.cls, clamp(7 + spread * 420, 6, 60), onTgt, G.hitT > 0, G.killT > 0, !!GUN_IN.ads);
+  } else drawReticle(false, '', 0, false, false, false, false);
   if (!lpanel.hidden) renderLoadoutStatus(k, v);
 }
 

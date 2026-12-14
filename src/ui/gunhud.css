@@ -1,0 +1,116 @@
+/* Weapon HUD and reticle (src/ui/gunhud.ts). ABADDON look: dark glass, an angled corner, a purple edge, the
+   faction's colour for what is "yours" (blue Heroes, red Destroyers), condensed display numerals. */
+.wh{--wh-acc:#8fc8ff;--wh-edge:#8f6bff;--wh-glass:rgba(7,9,16,.72);
+  position:fixed;z-index:5;right:calc(18px + var(--sr,0px));bottom:16px;display:flex;flex-direction:column;align-items:flex-end;gap:8px;
+  color:var(--bone);pointer-events:none;font-family:var(--body);-webkit-user-select:none;user-select:none}
+body.vil .wh{--wh-acc:#ff6b78}
+.wh[hidden]{display:none}
+.wh svg{display:block;width:100%;height:100%;fill:currentColor}
+
+/* ---- slots: round icon buttons with their key */
+.wh-slots{display:flex;gap:8px;align-items:center;pointer-events:auto}
+.wh-slot{position:relative;width:46px;height:46px;padding:9px 6px;border-radius:50%;border:1.5px solid rgba(255,255,255,.18);
+  background:radial-gradient(circle at 50% 35%,rgba(40,46,66,.85),rgba(8,10,16,.78));color:rgba(233,238,248,.72);touch-action:none;
+  transition:transform .14s var(--hx-ease,ease-out),border-color .14s,color .14s,box-shadow .14s}
+.wh-slot svg{width:38px;height:15px;margin:5px auto 0;margin-left:-2px}
+.wh-slot em{position:absolute;right:-2px;top:-3px;min-width:16px;height:16px;padding:0 3px;border-radius:8px;background:#141a28;border:1px solid rgba(255,255,255,.2);
+  font:700 10px/14px var(--display);font-style:normal;color:var(--dim);text-align:center}
+.wh-slot.on{border-color:var(--wh-acc);color:#fff;box-shadow:0 0 0 3px color-mix(in srgb,var(--wh-acc) 22%,transparent),0 0 16px color-mix(in srgb,var(--wh-acc) 35%,transparent);transform:scale(1.08)}
+.wh-slot.on em{background:var(--wh-acc);color:#06080e;border-color:transparent}
+.wh-slot:active{transform:scale(.94)}
+.wh-load{position:relative;width:38px;height:38px;padding:10px;border-radius:12px;border:1.5px solid rgba(255,255,255,.18);background:var(--wh-glass);color:var(--bone);margin-left:4px}
+.wh-load b{position:absolute;left:50%;bottom:-7px;transform:translateX(-50%);padding:0 4px;border-radius:6px;background:var(--wh-edge);color:#fff;font:700 10px/13px var(--display);white-space:nowrap}
+.wh-load b:empty{display:none}
+.wh-load.armory{border-color:#ffcf3f;color:#ffcf3f}
+.wh-load:disabled{opacity:.35}
+
+/* ---- the card: angled glass, weapon silhouette, count, pips, name, armour */
+.wh-card{position:relative;display:grid;grid-template-columns:auto 1fr;grid-template-areas:"icon ammo" "name name" "pips pips" "arm arm";
+  column-gap:14px;row-gap:5px;min-width:272px;padding:10px 16px 10px 22px;background:linear-gradient(100deg,rgba(14,16,28,.82),var(--wh-glass));
+  clip-path:polygon(16px 0,100% 0,100% 100%,0 100%,0 16px)}
+.wh-card::before{content:'';position:absolute;left:0;top:16px;bottom:0;width:3px;background:linear-gradient(var(--wh-edge),var(--wh-acc))}
+.wh-card::after{content:'';position:absolute;left:0;top:0;width:23px;height:23px;background:linear-gradient(135deg,var(--wh-edge) 0 50%,transparent 50%);clip-path:polygon(16px 0,23px 0,0 23px,0 16px)}
+.wh-icon{grid-area:icon;width:104px;height:39px;align-self:center;color:#fff;filter:drop-shadow(0 0 6px color-mix(in srgb,var(--wh-acc) 45%,transparent))}
+.wh-ammo{grid-area:ammo;justify-self:end;display:flex;align-items:baseline;gap:3px;font-family:var(--display);font-variant-numeric:tabular-nums;line-height:.9;white-space:nowrap}
+.wh-ammo b{font-size:46px;font-weight:800;letter-spacing:.5px;color:#fff;text-shadow:0 2px 8px rgba(0,0,0,.5)}
+.wh-ammo span{font-size:20px;font-weight:700;color:var(--dim)}
+.wh-name{grid-area:name;font:700 11px/1 var(--display);letter-spacing:.16em;text-transform:uppercase;color:var(--dim);white-space:nowrap}
+.wh-pips{grid-area:pips;display:flex;gap:2px;height:8px;align-items:stretch}
+.wh-pips i{flex:1;max-width:9px;border-radius:1px;background:rgba(255,255,255,.14);transform:skewX(-18deg)}
+.wh-pips i.f{background:var(--wh-acc)}
+.wh-pips.bar{background:rgba(255,255,255,.14);border-radius:2px;height:6px;margin-top:1px}
+.wh-pips.bar i{max-width:none;flex:none;transform:none;border-radius:2px}
+.wh-rel{grid-area:pips;display:none;align-items:center;gap:8px;height:8px;font:700 10px/1 var(--display);letter-spacing:.16em;text-transform:uppercase;color:var(--wh-acc)}
+.wh-rel i{flex:1;height:4px;border-radius:2px;background:var(--wh-acc);max-width:100%;box-shadow:0 0 8px var(--wh-acc)}
+.wh-rel::after{content:'';position:absolute}
+.wh-card.reloading .wh-pips{visibility:hidden}
+.wh-card.reloading .wh-rel{display:flex}
+.wh-card.reloading .wh-ammo b{opacity:.45}
+.wh-hint{grid-area:pips;align-self:center;font:800 11px/1 var(--display);letter-spacing:.14em;text-transform:uppercase;color:#ff5a5a;white-space:nowrap}
+.wh-hint:empty{display:none}
+.wh-card.low .wh-ammo b{color:#ffb547}
+.wh-card.low .wh-pips i.f{background:#ffb547}
+.wh-card.empty .wh-ammo b{color:#ff5a5a;animation:whPulse .9s ease-in-out infinite}
+.wh-card.empty:not(.reloading) .wh-pips{display:none}
+.wh-card.melee{grid-template-areas:"icon ammo" "name name" "arm arm";min-width:220px}
+.wh-card.melee .wh-pips{display:none}
+.wh-arm{grid-area:arm;display:flex;gap:10px;padding-top:4px;border-top:1px solid rgba(255,255,255,.08)}
+.wh-arm:empty{display:none}
+.wh-arm span{display:flex;flex-direction:column;align-items:center;gap:3px;width:22px;color:rgba(233,238,248,.8)}
+.wh-arm svg{width:15px;height:15px}
+.wh-arm i{align-self:stretch;height:2px;border-radius:1px;background:var(--wh-acc);max-width:100%}
+.wh-arm span.weak{color:#ffb547}.wh-arm span.weak i{background:#ffb547}
+.wh-arm span.gone{opacity:.3}
+.wh-card.swap{animation:whSwap .26s var(--hx-ease,ease-out)}
+@keyframes whSwap{from{opacity:.4;transform:translateX(12px)}to{opacity:1;transform:none}}
+@keyframes whPulse{50%{opacity:.45}}
+
+/* ---- phones: one compact row at the bottom, between the stick and the thumb buttons */
+.wh.touch{right:auto;left:calc(50% - 24px);bottom:calc(6px + var(--sb,0px));transform:translateX(-50%);flex-direction:row;align-items:flex-end;gap:10px}
+.wh.touch .wh-slots{gap:6px;padding-bottom:2px}
+.wh.touch .wh-slot{width:40px;height:40px;padding:8px 5px}
+.wh.touch .wh-slot svg{width:32px;height:13px;margin-top:4px}
+.wh.touch .wh-slot.on{transform:scale(1.06)}
+.wh.touch .wh-load{width:34px;height:34px;padding:8px;border-radius:11px}
+.wh.touch .wh-card{min-width:0;grid-template-columns:auto auto;grid-template-areas:"icon ammo" "pips pips";row-gap:4px;column-gap:10px;padding:7px 12px 7px 18px;clip-path:polygon(12px 0,100% 0,100% 100%,0 100%,0 12px)}
+.wh.touch .wh-card::before{top:12px}
+.wh.touch .wh-card::after{width:18px;height:18px;clip-path:polygon(12px 0,18px 0,0 18px,0 12px)}
+.wh.touch .wh-icon{width:62px;height:23px}
+.wh.touch .wh-ammo b{font-size:30px}
+.wh.touch .wh-ammo span{font-size:14px}
+.wh.touch .wh-name,.wh.touch .wh-arm{display:none}
+.wh.touch .wh-pips{height:6px;min-width:120px}
+.wh.touch .wh-rel{height:6px}
+.wh.touch .wh-hint{font-size:10px}
+.wh.touch .wh-slot em{display:none}
+.wh.touch .wh-card.melee .wh-pips{display:none}
+.wh.touch .wh-card.melee{grid-template-areas:"icon";grid-template-columns:auto}
+.wh.touch .wh-card.melee .wh-ammo{display:none}
+
+/* ---- reticle */
+.rt{--gap:10px;--rc:#fff;position:fixed;left:50%;top:50%;width:0;height:0;z-index:4;pointer-events:none}
+.rt[hidden]{display:none}
+.rt.tgt{--rc:#ff4d5e}
+.rt-t{position:absolute;background:var(--rc);box-shadow:0 0 0 1px rgba(0,0,0,.55);border-radius:1px;transition:background .1s}
+.rt-t:nth-child(1),.rt-t:nth-child(2){width:2px;height:8px;left:-1px}
+.rt-t:nth-child(3),.rt-t:nth-child(4){height:2px;width:8px;top:-1px}
+.rt-t:nth-child(1){top:calc(-1 * var(--gap) - 8px)}
+.rt-t:nth-child(2){top:var(--gap)}
+.rt-t:nth-child(3){left:calc(-1 * var(--gap) - 8px)}
+.rt-t:nth-child(4){left:var(--gap)}
+.rt-dot{position:absolute;left:-2px;top:-2px;width:4px;height:4px;border-radius:50%;background:var(--rc);box-shadow:0 0 0 1px rgba(0,0,0,.55)}
+.rt-ring{position:absolute;display:none;left:calc(-1 * var(--gap) - 6px);top:calc(-1 * var(--gap) - 6px);width:calc(2 * var(--gap) + 12px);height:calc(2 * var(--gap) + 12px);
+  border-radius:50%;border:1.5px solid var(--rc);box-shadow:0 0 0 1px rgba(0,0,0,.35),inset 0 0 0 1px rgba(0,0,0,.35);opacity:.85}
+/* the pistol: ticks and a dot; SMG and rifle: ticks and a dot, tighter; shotgun: the spread ring and a dot */
+.rt[data-c="shotgun"] .rt-t{display:none}
+.rt[data-c="shotgun"] .rt-ring{display:block}
+.rt[data-c="smg"] .rt-t:nth-child(1){display:none}
+.rt.ads .rt-t{opacity:.7}
+.rt-x{position:absolute;left:0;top:0;opacity:0;transform:rotate(45deg) scale(1.3)}
+.rt-x i{position:absolute;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.5)}
+.rt-x i:nth-child(1),.rt-x i:nth-child(2){width:2px;height:7px;left:-1px}
+.rt-x i:nth-child(3),.rt-x i:nth-child(4){height:2px;width:7px;top:-1px}
+.rt-x i:nth-child(1){top:-14px}.rt-x i:nth-child(2){top:7px}.rt-x i:nth-child(3){left:-14px}.rt-x i:nth-child(4){left:7px}
+.rt-x.hit,.rt-x.kill{opacity:1;transform:rotate(45deg) scale(1);transition:transform .09s ease-out}
+.rt-x.kill i{background:#ff3348;box-shadow:0 0 6px #ff3348}
+@media (prefers-reduced-motion:reduce){.wh-card.swap,.wh-card.empty .wh-ammo b{animation:none}.wh-slot,.rt-x.hit,.rt-x.kill{transition:none}}

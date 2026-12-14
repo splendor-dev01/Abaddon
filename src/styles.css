@@ -249,35 +249,8 @@ body.vil .go2{background:var(--vill)}
 #custom[hidden],.seg[hidden]{display:none}
 
 /* ---- weapons and armour HUD (src/conflict/gunplay.ts) */
-#gunHud{position:fixed;right:calc(18px + env(safe-area-inset-right));bottom:18px;z-index:5;display:flex;flex-direction:column;align-items:flex-end;gap:4px;color:var(--bone);font:600 12px/1.2 system-ui,sans-serif;text-shadow:0 1px 2px #000;pointer-events:none}
-#gunHud[hidden],#xhair[hidden],#scope[hidden],.lpanel[hidden]{display:none}
-#ghSlots{display:flex;gap:4px;pointer-events:auto}
-#ghSlots button{font:600 11px system-ui;padding:5px 9px;border-radius:12px;border:1px solid rgba(255,255,255,.25);background:rgba(10,16,30,.55);color:var(--bone);touch-action:none}
-#ghSlots button.on{border-color:#fff;background:rgba(255,255,255,.2)}
-#ghAmmo b{font-size:30px;font-weight:800;letter-spacing:.5px}
-#ghAmmo b.low{color:#ff8a5c}
-#ghAmmo span{font-size:14px;opacity:.8}
-#ghName{opacity:.85;font-size:12px}
-#ghRel{width:120px;height:4px;background:rgba(255,255,255,.18);border-radius:2px;overflow:hidden}
-#ghRel i{display:block;height:100%;background:#fff;width:0}
-#ghArmor{display:flex;gap:4px}
-#ghArmor span{display:flex;flex-direction:column;gap:2px;width:38px}
-#ghArmor em{font-style:normal;font-size:9px;text-transform:uppercase;opacity:.75}
-#ghArmor span i{display:block;height:3px;background:#9fd3ff;border-radius:2px}
-body.vil #ghArmor span i{background:#ff7a7a}
-#ghArmor span.gone em{text-decoration:line-through;opacity:.4}
-#ghLoad{pointer-events:auto;font:600 11px system-ui;padding:5px 10px;border-radius:12px;border:1px solid rgba(255,255,255,.3);background:rgba(10,16,30,.6);color:var(--bone)}
-#ghLoad:disabled{opacity:.45}
-#xhair{--gap:10px;position:fixed;left:50%;top:50%;width:0;height:0;z-index:4;pointer-events:none}
-#xhair i{position:absolute;background:rgba(255,255,255,.9);box-shadow:0 0 2px #000}
-#xhair i:nth-child(1),#xhair i:nth-child(2){width:2px;height:9px;left:-1px}
-#xhair i:nth-child(3),#xhair i:nth-child(4){height:2px;width:9px;top:-1px}
-#xhair i:nth-child(1){top:calc(-1 * var(--gap) - 9px)}
-#xhair i:nth-child(2){top:var(--gap)}
-#xhair i:nth-child(3){left:calc(-1 * var(--gap) - 9px)}
-#xhair i:nth-child(4){left:var(--gap)}
-#xhair.hit i{background:#ffd0a0}
-#xhair.kill i{background:#ff5050}
+#scope[hidden],.lpanel[hidden]{display:none}
+/* weapon HUD and reticle: src/ui/gunhud.css */
 #scope{position:fixed;inset:0;z-index:3;pointer-events:none;background:radial-gradient(circle at 50% 50%,transparent 0,transparent 34vmin,rgba(0,0,0,.92) 35vmin);}
 #scope::before,#scope::after{content:'';position:absolute;background:rgba(0,0,0,.75)}
 #scope::before{left:50%;top:15vh;bottom:15vh;width:1px}
@@ -307,14 +280,7 @@ body.vil #ghArmor span i{background:#ff7a7a}
 .lfoot button.prim{background:#35d46a;color:#05070d;border-color:#35d46a}
 .lfoot button:disabled{opacity:.4}
 @media (max-width:900px){.lgrid{grid-template-columns:repeat(2,1fr)}}
-/* phones: the weapon HUD sits top right under the status panels, clear of the thumb buttons */
-@media (pointer:coarse){
-#gunHud{bottom:auto;top:calc(36px + env(safe-area-inset-top));right:calc(126px + env(safe-area-inset-right));gap:2px}
-#gunHud #ghName{display:none}
-#ghAmmo b{font-size:20px}#ghAmmo span{font-size:11px}
-#ghSlots button,#ghLoad{padding:3px 7px;font-size:10px}
-#ghArmor span{width:24px}#ghArmor em{display:none}
-#ghRel{width:80px}}
+
 
 /* ---- touch controls (src/ui/controls.ts): one layout per activity, translucent round buttons, safe-area aware */
 #touch{--u:56px;--sr:env(safe-area-inset-right,0px);--sl:env(safe-area-inset-left,0px);--sb:env(safe-area-inset-bottom,0px)}

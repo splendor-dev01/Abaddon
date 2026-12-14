@@ -118,12 +118,7 @@ body.hud2 .cw-people{top:calc(196px + var(--st))}
   body.hud2 .mm .btns.hx-sheet .sbtn{min-height:40px;line-height:40px}
   body.hud2 .cw-op{top:calc(150px + var(--st));transform:scale(.8);transform-origin:top right}
   body.hud2.hx-chat .abaddon-hud .hud-bl{top:calc(84px + var(--st))!important}
-  /* weapons: bottom centre, between the stick and the thumb buttons, in one row */
-  body.hud2 #gunHud{top:auto;right:auto;left:50%;bottom:calc(8px + var(--sb,0px));transform:translateX(-50%);flex-direction:row;align-items:center;gap:10px;
-    padding:4px 10px;border-radius:12px;background:rgba(8,10,16,.45)}
-  body.hud2 #gunHud #ghArmor{display:none}
 }
-body.hud2 #ghLoad:disabled{display:none}
 
 @keyframes hxDrop{from{opacity:0;transform:translateY(-10px)}to{opacity:1;transform:none}}
 body.hud2 .ctl{animation-name:hxDropC}
