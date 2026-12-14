@@ -10,6 +10,8 @@ import { WARV, ago, fetchWar, fmtN, heroShare } from '../conflict/warfront';
 import { cwServerUrl, signedIn } from '../net/account';
 import { CW } from '../conflict/citywar';
 import { renderHome, wireHome } from './play-ui';
+import { GFX } from '../globe/globe';
+import './cine';
 export function showChoose() {
   S.mode = 'choose';
   $('intro').hidden = true;
@@ -49,9 +51,9 @@ export function openCommand() {
 }
 export function renderCommand() {
   document.body.classList.toggle('vil', S.side === 'v');
-  $('cFaction').textContent = S.side === 'h' ? 'Save the World' : 'Destroy the World';
+  $('cFaction').textContent = S.side === 'h' ? 'Save' : 'Destroy';
   $('cFaction').className = 'cfac ' + S.side;
-  $('cName').textContent = S.name ? 'Callsign ' + S.name : 'No callsign yet';
+  $('cName').textContent = S.name || '';
   renderWar();
   const box = $('cCities');
   box.textContent = '';
@@ -68,12 +70,12 @@ export function renderCommand() {
     const nm = document.createElement('b');
     nm.textContent = C[0];
     const st = document.createElement('span');
-    st.textContent = C[3] === 'battle' ? 'Midtown Manhattan · playable now' : 'Planned expansion';
+    st.textContent = C[3] === 'battle' ? 'Live' : 'Soon';
     row.appendChild(nm);
     row.appendChild(st);
     box.appendChild(row);
   }
-  $('cPlay').textContent = S.entered ? 'Resume the fight' : 'Enter New York';
+  $('cPlay').textContent = S.entered ? 'Resume' : 'Free roam';
   renderHome();
 }
 wireHome(() => $('cPlay').click());
@@ -105,6 +107,7 @@ function renderWar() {
   $('cWarH').textContent = w ? fmtN(w.h) : '–';
   $('cWarV').textContent = w ? fmtN(w.v) : '–';
   $('cBattleBar').style.width = Math.round(heroShare(w) * 100) + '%';
+  if (w) GFX.doom = 1 - heroShare(w); // the planet cracks as far as the Destroyers are winning
   // Midtown, the one district in play: from the server's own state when connected, else the war summary
   const v = CW.link && CW.link.kind === 'server' ? CW.link.v : null;
   const mid = v ? (v.city.control >= 30 ? 'held by the Heroes' : v.city.control <= -30 ? 'held by the Destroyers' : 'contested') : '';
@@ -140,10 +143,10 @@ function renderWar() {
     ol.appendChild(li);
   }
   $('cAcct').textContent = !cwServerUrl()
-    ? 'Online play is off in this build: nothing is saved beyond this device.'
+    ? 'Offline build: progress stays on this device.'
     : signedIn()
-      ? 'Signed in: your money and stats are saved to your account and follow you to any device.'
-      : 'You play as a guest: your points count for your side right away. Create an account from the menu (before entering) to keep your money and stats on any device; this browser’s guest progress moves to the account.';
+      ? 'Signed in. Progress follows you to any device.'
+      : 'Guest. Your points count now. Create an account from the menu to keep progress on any device.';
 }
 WARV.listeners.push(() => {
   if (!$('command').hidden) renderWar();

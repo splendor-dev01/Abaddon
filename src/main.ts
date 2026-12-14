@@ -13,6 +13,7 @@ import { FOOD } from './conflict/rules';
 import { CLIPS, clipFrame, clipNow, updClips } from './share/clips';
 import './styles.css';
 import './ui/hud2.css';
+import './ui/cine.css';
 import './core/util';
 import './core/renderer';
 import './core/geom';

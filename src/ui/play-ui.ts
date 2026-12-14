@@ -63,22 +63,22 @@ export function renderHome() {
   const f = nx ? Math.max(0, Math.min(1, (total - prevAt) / Math.max(1, nx.at - prevAt))) : 1;
   const sess = PL.sess && SOLOV.me ? { st: (Number(SOLOV.me.stats.stars) || 0) - PL.sess.stars, cash: (SOLOV.me.cash || 0) - PL.sess.cash, n: ((SOLOV.me.stats.cb && SOLOV.me.stats.cb.n) || 0) - PL.sess.n } : null;
   box.innerHTML =
-    `<button class="pl-go" id="cQuickGo" type="button"><b>PLAY</b><span>${esc(first.name)} · ${Math.round(first.secs / 60)} min · featured, double stars</span></button>` +
+    `<button class="pl-go" id="cQuickGo" type="button"><b>PLAY</b><span>${esc(first.name)} · ${Math.round(first.secs / 60)} min · 2× ${STAR}</span></button>` +
     `<div class="pl-feat">${feat
       .map(
         (q) =>
-          `<button type="button" class="pl-f" data-id="${q.id}"><b>${esc(q.name)}</b>${stars(todayStars(sn, q.id))}<small>${esc(q.how)}</small></button>`,
+          `<button type="button" class="pl-f" data-id="${q.id}" title="${esc(q.how)}"><b>${esc(q.name)}</b>${stars(todayStars(sn, q.id))}<small>${esc(q.how)}</small></button>`,
       )
       .join('')}</div>` +
     `<div class="pl-lad"><div class="pl-lt"><b>${STAR} ${fmt(total)}</b><span>${
-      nx ? `${nx.at - total} more star${nx.at - total === 1 ? '' : 's'} to <em>${esc(nx.name)}</em>` : 'Every unlock is yours.'
+      nx ? `${nx.at - total} to <em>${esc(nx.name)}</em>` : 'All unlocked'
     }</span></div><div class="pl-bar"><i style="width:${Math.round(f * 100)}%"></i></div>${
       sn && sn.u.some((u) => TITLES[u]) ? `<small>Title: ${esc(TITLES[[...sn.u].reverse().find((u) => TITLES[u])!])}</small>` : ''
     }</div>` +
     (sess && (sess.n > 0 || sess.st > 0 || sess.cash !== 0)
       ? `<p class="pl-sess"><b>This session</b> ${sess.n} play${sess.n === 1 ? '' : 's'} · +${sess.st} ${STAR} · cash ${sess.cash >= 0 ? '+' : '-'}$${fmt(Math.abs(sess.cash))}${nx ? ` · ${nx.at - total} ${STAR} to ${esc(nx.name)}` : ''}</p>`
       : !sn
-        ? `<p class="pl-sess">Stars and unlocks show here after your first play.</p>`
+        ? ``
         : '');
 }
 /** command.ts: the Play buttons on the home screen. enter() leaves the home screen for the city. */
