@@ -21,6 +21,7 @@ import { camFlash, setSolo, soloResult } from '../ui/solo-ui';
 import { shopResult } from '../ui/stores-ui';
 import { blastEvent, havocResult, setHavoc } from '../ui/havoc-ui';
 import { playEvent, setPlay } from '../ui/play-ui';
+import { bankResult } from '../ui/phone-ui';
 import { MINI_HOOK } from '../ui/minimap';
 import { feedLine } from '../ui/hud';
 import { astar, nearestNode } from '../navigation/nav';
@@ -258,6 +259,7 @@ function onResult(c, r) {
     return void (why && cwToast(why));
   }
   if (c.t === 'play') return void (!r.ok && r.why && cwToast(r.why));
+  if (c.t === 'bank') return bankResult(c, r);
   if (c.t === 'havoc') {
     const why = havocResult(c, r);
     return void (why && cwToast(why));
@@ -723,6 +725,7 @@ function events(v: View) {
     if (e.k === 'daily' && e.to === me) cwToast(e.m);
     // N16: plays (start, result) and unlocks
     if (e.k === 'play' && e.to === me && !playEvent(e)) cwToast(e.m);
+    if (e.k === 'bank' && e.to === me) cwToast(e.m);
     if (e.k === 'unlock' && e.to === me) cwBanner('Unlocked', e.m.replace(/^Unlocked with /, 'With '), mine ? mine.side : 'h');
     if (e.k === 'strip' && e.to === me) cwToast(e.m);
     // solo activities (solo-ui.ts): camera readings, landmarks, ranks, takings
@@ -747,7 +750,7 @@ function events(v: View) {
       if (e.k === 'alarm') alarmAt((e as any).x, (e as any).z, 20);
       else DANGER.push({ x: (e as any).x, z: (e as any).z, r: 22, until: S.time + 10 });
     }
-    if (e.to && e.to !== me && ['bribe', 'tool', 'caught', 'repair', 'offence', 'roadblock', 'busted', 'job', 'event', 'trade', 'strip', 'cam', 'mark', 'rank', 'solo'].includes(e.k)) continue;
+    if (e.to && e.to !== me && ['bribe', 'tool', 'caught', 'repair', 'offence', 'roadblock', 'busted', 'job', 'event', 'trade', 'strip', 'cam', 'mark', 'rank', 'solo', 'bank', 'play', 'unlock', 'daily', 'heal'].includes(e.k)) continue;
     const side = (e.side || '') as string;
     const big = ['incident', 'alert', 'outcome', 'overwhelmed'].includes(e.k) || (e.to === me && ['arrest', 'jailed', 'escaped', 'released', 'bribe', 'caught', 'tunnel', 'busted', 'roadblock'].includes(e.k));
     if (e.k === 'alert' && mine && mine.side === 'v') {

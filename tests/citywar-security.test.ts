@@ -279,6 +279,9 @@ hub.markSaved(rows);
 ok(hub.progress().length === 0, 'nothing is reported again until something changes (no needless writes)');
 hub.A.s.players[pid].cash = 800;
 ok(hub.progress().length === 1, 'a new change is reported');
+// N18: the bank balance and its history are saved with the account
+hub.A.s.players[pid].econ = { ...(hub.A.s.players[pid].econ || {}), bank: 1234, led: [{ id: 1, t: 1, a: 1234, w: 'b', k: 'test', d: 'Saved' }] };
+ok(hub.progress().length === 1 && hub.progress()[0].stats.bank === 1234 && hub.progress()[0].stats.led.length === 1, 'the bank balance and history go into the saved row');
 for (const r of hub.progress()) progressStore[r.user_id] = { cash: r.cash, stats: r.stats };
 // a different server (new city, or this one after cleanup) restores the account from saved progress
 const hub2 = mkHub();
@@ -288,6 +291,7 @@ ok(
   p2 && p2.cash === 800 && p2.stats.captures === 5,
   'a new city restores the account’s credits and stats from Supabase',
 );
+ok(p2.econ && p2.econ.bank === 1234 && p2.econ.led[0].d === 'Saved' && !('bank' in p2.stats), 'and its bank balance and history, kept out of the stats');
 // a restart from the snapshot keeps accounts mapped to the same player
 const snap = JSON.parse(JSON.stringify(hub.snapshot()));
 const hub3 = mkHub(snap);

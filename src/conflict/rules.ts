@@ -13,6 +13,7 @@ import {
 } from './arms.ts';
 import { atStoreArmory, ownsGun, shopCmd } from './stores.ts';
 import { playCmd, playEvent, tickPlay } from './comeback.ts';
+import { bankAct, bankView } from './econ.ts';
 import { havocCmd, havocView, launch, tickHavoc, type HavocState } from './havoc.ts';
 import { soloCmd, soloMove, tickSolo, tagsView, type TagState } from './solo.ts';
 import { tickYard, yardHit, YARD } from './yard.ts';
@@ -337,7 +338,9 @@ export type Stats = { captures: number; arrested: number; escapes: number; won: 
    * the record (landmarks, camera bests, shops) */
   tags?: number; marks?: number; camPb?: number; bizBought?: number; rk?: number; solo?: import('./solo.ts').SoloRec;
   tix?: number; homes?: number; hvD?: number; hvN?: number; wrecked?: number; rebuilt?: number; shop?: import('./stores.ts').ShopRec;
-  meals?: number; kitsUsed?: number; streak?: number; lastDay?: number; days?: number; stars?: number; cb?: import('./comeback.ts').CbRec; dly?: { day: number; base: Record<string, number>; done: string[] } };
+  meals?: number; kitsUsed?: number; streak?: number; lastDay?: number; days?: number; stars?: number; cb?: import('./comeback.ts').CbRec;
+  /** N18: only in the saved account row (server/hub.ts progress), never kept in stats while playing */
+  bank?: number; led?: import('./econ.ts').Tx[]; dly?: { day: number; base: Record<string, number>; done: string[] } };
 /** Launch: three contracts a day, the same for everyone, drawn from this pool by the day's number. Progress is counted
  * from the authority's own stats, so only things the authority decided count. */
 export const DAILY = [
@@ -515,6 +518,8 @@ export type Incident = {
   severity: number;
   load?: number;
 };
+/** N18: events meant for one player only (money, rewards, progress): the view for anyone else leaves them out. */
+export const PRIVATE_EVENTS = new Set(['bank', 'play', 'unlock', 'daily', 'heal', 'rank', 'mark', 'cam', 'solo', 'strip', 'job', 'trade', 'event']);
 export type GameEvent = { n: number; t: number; k: string; m: string; side?: Side | ''; to?: string; inc?: string; a?: any };
 export type City = {
   id: string;
@@ -650,6 +655,7 @@ export type Cmd =
   | { t: 'shoot'; to?: string; ry: number; aim?: boolean; n?: number; x?: number; z?: number }
   | { t: 'havoc'; k: string; id?: string; n?: number }
   | { t: 'play'; k: 'go' | 'quit'; id?: string; not?: string; n?: number }
+  | { t: 'bank'; k: 'deposit' | 'withdraw' | 'send'; amt?: number; to?: string; rid?: string; n?: number }
   | { t: 'drop'; n?: number }
   | { t: 'pickup'; id: string; n?: number };
 export type Result = { ok: boolean; why?: string; a?: any };
@@ -784,6 +790,8 @@ export class Authority {
         return havocCmd(this as any, p, c);
       case 'play':
         return playCmd(this as any, p, c);
+      case 'bank':
+        return bankAct(this as any, p, { k: c.k, n: c.amt, to: c.to, rid: c.rid });
       case 'shop':
         return shopCmd(this as any, p, c, WEAPONS, ARMORS);
       case 'quit':
@@ -3198,6 +3206,8 @@ export class Authority {
               jobCar: p.job?.car && s.cars?.[p.job.car] ? (({ id, cls, color, x, z }) => ({ id, cls, color, x, z }))(s.cars[p.job.car]) : undefined,
               run: p.run,
               best: p.best || {},
+              // N18: the banking app (balances, ledger, the money point here)
+              bank: p.bot ? undefined : bankView(this, p),
               play: p.play ? { id: p.play.id, t0: p.play.t0, until: p.play.until, m: p.play.m, feat: p.play.feat } : undefined,
             }
           : {}),
@@ -3206,7 +3216,7 @@ export class Authority {
     const taken: string[] = [];
     if (s.taken) for (const k in s.taken) if (s.taken[k] > s.now && taken.length < 200) taken.push(k);
     return {
-      now: s.now, seq: s.seq, city: s.city, incidents: s.incidents, officers: s.officers, prison: s.prison, siteCool: s.siteCool, players, events: s.events, items: s.items || {}, taken,
+      now: s.now, seq: s.seq, city: s.city, incidents: s.incidents, officers: s.officers, prison: s.prison, siteCool: s.siteCool, players, events: forId ? s.events.filter((e) => !e.to || e.to === forId || !PRIVATE_EVENTS.has(e.k)) : s.events, items: s.items || {}, taken,
       units: s.units || {}, blocks: s.blocks || {}, board: s.board || {}, convoy: s.convoy || null, strip: stripView(s.strip), tags: tagsView(s.tags), havoc: havocView(s), pulse: s.pulse && s.pulse.st !== 'done' ? s.pulse : null,
       // players' own cars parked in the street (everyone sees them; only the owner can open them)
       parked: Object.values(s.cars || {})

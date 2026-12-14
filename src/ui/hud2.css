@@ -349,3 +349,51 @@ body.hud2 .abaddon-hud .hud-bl>.hx-x{pointer-events:auto}
 #plCard .pl-btns .go{flex:1}
 #plCard .go.alt{background:rgba(255,255,255,.08);color:#eef1f7;border:1px solid rgba(255,255,255,.2);margin-top:0}
 body.incmd #plStrip,body.incmd #plCard,body.incmd #pulsePill,body.incmd #pad,body.incmd #steer,body.incmd #gunHud{display:none!important}
+
+/* N18: the phone (ui/phone-ui.ts) */
+#phone{position:fixed;right:max(14px,env(safe-area-inset-right));top:50%;transform:translateY(-50%);z-index:46;width:min(340px,calc(100vw - 28px));max-height:min(640px,calc(100vh - 24px));overflow:auto;
+  padding:12px 14px 16px;border-radius:28px;background:linear-gradient(180deg,#141821,#0b0e14);border:2px solid #2b3040;box-shadow:0 20px 60px rgba(0,0,0,.55),inset 0 0 0 1px rgba(255,255,255,.04);color:#eef1f7;font:500 13px/1.35 var(--body)}
+#phone[hidden]{display:none}
+#phone:before{content:'';display:block;width:64px;height:5px;border-radius:3px;background:#2b3040;margin:0 auto 10px}
+.ph-top{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.ph-top b{flex:1;text-align:center;font:800 15px/1 var(--body);letter-spacing:.02em}
+.ph-top button,.ph-top span{width:30px;height:30px;border-radius:50%;border:0;background:rgba(255,255,255,.08);color:#eef1f7;font-size:18px;line-height:1;cursor:pointer}
+.ph-top span{background:none}
+.ph-bal{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.ph-bal div{padding:10px;border-radius:14px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08)}
+.ph-bal small{display:block;font-size:11px;color:#9aa3b5}
+.ph-bal b{display:block;margin-top:3px;font:900 20px/1 var(--display);color:#ffd75a;font-variant-numeric:tabular-nums}
+.ph-apps{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:6px 0}
+.ph-app{display:flex;flex-direction:column;align-items:center;gap:6px;border:0;background:none;color:#eef1f7;font:600 11.5px/1.2 var(--body);cursor:pointer;padding:6px 0}
+.ph-app i{width:52px;height:52px;border-radius:14px;display:block;background-position:center;background-repeat:no-repeat;background-size:26px;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+.ph-app i.bank{background-color:#1f6f4a;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'%3E%3Cpath d='M12 2 2 7v2h20V7zM4 11h3v7H4zm6.5 0h3v7h-3zM17 11h3v7h-3zM2 20h20v2H2z'/%3E%3C/svg%3E")}
+.ph-app i.send{background-color:#2f5fd0;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'%3E%3Cpath d='M2 21 23 12 2 3v7l15 2-15 2z'/%3E%3C/svg%3E")}
+.ph-app i.hist{background-color:#6b4bd0;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'%3E%3Cpath d='M4 5h16v2H4zm0 6h16v2H4zm0 6h10v2H4z'/%3E%3C/svg%3E")}
+.ph-note{font-size:12px;color:#9aa3b5;margin:8px 2px}
+.ph-at{margin:0 0 8px;padding:9px 11px;border-radius:12px;background:rgba(61,220,132,.1);border:1px solid rgba(61,220,132,.35)}
+.ph-at.off{background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.1);color:#c9cfdb}
+.ph-at small{color:#9aa3b5}
+.ph-l{display:block;margin:8px 0 4px;font-size:11px;color:#9aa3b5}
+.ph-l input,.ph-l select{display:block;width:100%;margin-top:4px;padding:10px 12px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:#fff;font:700 16px/1.2 var(--body)}
+.ph-l select option{color:#111}
+.ph-chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+.ph-chips button{border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);color:#eef1f7;border-radius:999px;padding:6px 10px;font:600 12px/1 var(--body);cursor:pointer}
+.ph-two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ph-go{width:100%;min-height:44px;border:0;border-radius:12px;background:linear-gradient(180deg,#ffd75a,#e09a12);color:#1d1404;font:900 14px/1 var(--display);letter-spacing:.05em;cursor:pointer}
+.ph-go:disabled{opacity:.4;cursor:default}
+.ph-go.alt{background:rgba(255,255,255,.08);color:#eef1f7;border:1px solid rgba(255,255,255,.18);margin-bottom:6px;font-family:var(--body);letter-spacing:0}
+.ph-go.warn{background:linear-gradient(180deg,#ff9b5a,#e0561a)}
+.ph-msg{margin:10px 0 0;padding:8px 10px;border-radius:10px;font-weight:700}
+.ph-msg.ok{background:rgba(61,220,132,.14);color:#8ff0bb}
+.ph-msg.no{background:rgba(255,80,80,.14);color:#ffaaaa}
+.ph-led{list-style:none;margin:0;padding:0}
+.ph-led li{display:flex;align-items:center;gap:8px;padding:8px 2px;border-bottom:1px solid rgba(255,255,255,.06)}
+.ph-led li span{flex:1;min-width:0}
+.ph-led li b{display:block;font-size:13px}
+.ph-led li small{display:block;font-size:11px;color:#9aa3b5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ph-led em{font-style:normal;font-weight:800;font-variant-numeric:tabular-nums}
+.ph-led em.pos{color:#7fe3a8}.ph-led em.neg{color:#ff9f9f}
+@media (max-height:500px){#phone{top:max(6px,env(safe-area-inset-top));transform:none;max-height:calc(100vh - 12px);border-radius:20px;padding:8px 12px 12px}#phone:before{display:none}.ph-bal b{font-size:17px}}
+body.incmd #phone{display:none!important}
+/* the phone takes the right side: the other side cards wait behind it until it is put away */
+body.phone-open #shopCard,body.phone-open #soloCard,body.phone-open #hvCard,body.phone-open #stripCard,body.phone-open #plCard,body.phone-open #actSheet{display:none!important}

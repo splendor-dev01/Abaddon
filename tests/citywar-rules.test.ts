@@ -7,6 +7,7 @@ import { CYCLE, INMATE_N, YARD, YARD_CFG, inmateAt, inmatePos } from '../src/con
 import { CAMERAS, LANDMARKS, RANKS, SHOPS, SOLO, TAG_SPOTS, cleanSolo, rankOf, safeOf, xpFor, xpOf } from '../src/conflict/solo.ts';
 import { HOMES, LOOKS, SNACKS, STORE, STORES, TIX_TABLE, cleanShop, homePrice } from '../src/conflict/stores.ts';
 import { WEAPONS, ARMORS } from '../src/conflict/arms.ts';
+import { ECON, ATMS, BANKS, bankView, cleanBank, econ } from '../src/conflict/econ.ts';
 import { CB, LADDER, PLAYS, cleanCb, featuredFor, needOf, playDef, playEvent, sideId, starsFor } from '../src/conflict/comeback.ts';
 import { FIREHOUSES, HAVOC, HSITES, havocOf } from '../src/conflict/havoc.ts';
 import { STRIP, curveDist, curveTime, laneXZ, onStrip } from '../src/conflict/strip.ts';
@@ -2382,6 +2383,73 @@ section('N16: the come-back loop (plays, stars, the ladder, featured days)');
   ok(vw.players.v.play && vw.players.v.play.id === 'jobs', 'the owner sees the play and its clock');
   A.cmd('h', { t: 'join', name: 'Ace', side: 'h' });
   ok(!(A.view('h') as any).players.v.play, 'other players do not');
+}
+
+section('N18: the banking app (deposit, withdraw, transfers; idempotent, never negative)');
+{
+  const A = mk(18);
+  A.cmd('h', { t: 'join', name: 'Ace', side: 'h' });
+  A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  run(A, 1);
+  const h = A.s.players.h, v = A.s.players.v;
+  const tp = (q: any, x: number, z: number) => { q.x = x; q.z = z; q.pt = A.s.now; };
+  let n = 0;
+  const rid = () => 'r' + (++n).toString().padStart(6, '0');
+  const B = (id: string, c: any) => A.cmd(id, { t: 'bank', ...c }) as any;
+  h.cash = 500;
+  // deposits and withdrawals need a bank or an ATM
+  tp(h, BANKS[0].x + 40, BANKS[0].z);
+  ok(!B('h', { k: 'deposit', amt: 100, rid: rid() }).ok, 'no deposit away from a bank or ATM');
+  ok(!B('h', { k: 'deposit', amt: 100 }).ok && !B('h', { k: 'deposit', amt: 100, rid: 'x' }).ok, 'a request without a proper request id is refused');
+  tp(h, BANKS[0].x, BANKS[0].z);
+  const r1 = rid();
+  const d1 = B('h', { k: 'deposit', amt: 300, rid: r1 });
+  ok(d1.ok && h.cash === 200 && econ(A, h).bank === 300, 'deposit at a bank: $300 moved, no fee');
+  // the same request again (a retried tap, a resent message): the same answer, nothing moves twice
+  const d2 = B('h', { k: 'deposit', amt: 300, rid: r1 });
+  ok(d2.ok && d2.again && h.cash === 200 && econ(A, h).bank === 300, 'the same request id twice moves the money once');
+  ok(!B('h', { k: 'deposit', amt: 201, rid: rid() }).ok && h.cash === 200, 'cannot deposit more than you carry');
+  ok(!B('h', { k: 'withdraw', amt: 301, rid: rid() }).ok && econ(A, h).bank === 300, 'cannot withdraw more than the balance');
+  ok(!B('h', { k: 'deposit', amt: -50, rid: rid() }).ok && !B('h', { k: 'deposit', amt: 'lots', rid: rid() }).ok && !B('h', { k: 'withdraw', amt: 0, rid: rid() }).ok, 'negative, zero and junk amounts refused');
+  ok(B('h', { k: 'withdraw', amt: 50, rid: rid() }).ok && h.cash === 250 && econ(A, h).bank === 250, 'withdraw at a bank');
+  // an ATM charges its fee
+  tp(h, ATMS[0].x, ATMS[0].z);
+  ok(B('h', { k: 'withdraw', amt: 50, rid: rid() }).ok && econ(A, h).bank === 250 - 50 - ECON.atmFee, `an ATM charges $${ECON.atmFee}`);
+  // transfers: bank to bank, from anywhere
+  tp(h, 0, 0);
+  const hb = econ(A, h).bank, vb = econ(A, v).bank;
+  const r2 = rid();
+  const s1 = B('h', { k: 'send', amt: 100, to: 'v', rid: r2 });
+  ok(s1.ok && econ(A, h).bank === hb - 100 && econ(A, v).bank === vb + 100, 'a transfer moves $100 from one bank to the other');
+  ok(B('h', { k: 'send', amt: 100, to: 'v', rid: r2 }).again && econ(A, h).bank === hb - 100 && econ(A, v).bank === vb + 100, 'a resent transfer does not pay twice');
+  ok(econ(A, h).led[0].k === 'send' && econ(A, h).led[0].a === -100 && econ(A, v).led[0].k === 'recv' && econ(A, v).led[0].a === 100, 'both ledgers record it');
+  ok(A.s.events.some((e: any) => e.k === 'bank' && e.to === 'v'), 'the receiver is told');
+  ok((A.view('v') as any).events.some((e: any) => e.k === 'bank') && !(A.view('h') as any).events.some((e: any) => e.k === 'bank' && e.to === 'v'), 'only the receiver\u2019s view carries it');
+  ok(!B('h', { k: 'send', amt: econ(A, h).bank + 1, to: 'v', rid: rid() }).ok, 'cannot send more than the balance');
+  ok(!B('h', { k: 'send', amt: 5, to: 'h', rid: rid() }).ok, 'cannot send to yourself');
+  ok(!B('h', { k: 'send', amt: 5, to: 'nobody', rid: rid() }).ok, 'cannot send to someone who is not there');
+  const bot = Object.values(A.s.players).find((q: any) => q.bot) as any;
+  if (bot) ok(!B('h', { k: 'send', amt: 5, to: bot.id, rid: rid() }).ok, 'cannot send to a bot');
+  ok(!B('h', { k: 'send', amt: ECON.sendMax + 1, to: 'v', rid: rid() }).ok, 'a single transfer is capped');
+  // the daily cap
+  econ(A, h).bank = 100000;
+  let sent = 100;
+  while (sent + ECON.sendMax <= ECON.sendDay) { B('h', { k: 'send', amt: ECON.sendMax, to: 'v', rid: rid() }); sent += ECON.sendMax; }
+  const room = ECON.sendDay - sent;
+  ok(!B('h', { k: 'send', amt: room + 1, to: 'v', rid: rid() }).ok && B('h', { k: 'send', amt: room, to: 'v', rid: rid() }).ok, `at most $${ECON.sendDay} a day`);
+  A.tick(A.s.now + 86400);
+  ok(B('h', { k: 'send', amt: 10, to: 'v', rid: rid() }).ok, 'the daily room comes back the next day');
+  // no balance ever goes below zero, whatever is asked
+  ok(econ(A, h).bank >= 0 && econ(A, v).bank >= 0 && h.cash >= 0, 'no negative balances');
+  // the view: own balances and ledger only
+  const vw = A.view('h') as any;
+  ok(vw.players.h.bank && vw.players.h.bank.bank === econ(A, h).bank && Array.isArray(vw.players.h.bank.led), 'the owner sees their bank');
+  ok(!vw.players.v.bank, 'nobody sees another player’s bank');
+  ok(bankView(A, h).at === null, 'away from a money point, the app says so');
+  // a saved record is cleaned on load
+  const cl = cleanBank(-5, [{ id: 1, t: 2, a: 10, w: 'b', k: 'x'.repeat(40), d: 'ok' }, { id: 'no' }, null]);
+  ok(cl.bank === 0 && cl.led.length === 1 && cl.led[0].k.length === 16, 'a saved bank keeps only sane numbers and short strings');
+  ok(cleanBank(1e12, []).bank === 1e9, 'and an absurd balance is clamped');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

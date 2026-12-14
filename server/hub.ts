@@ -13,6 +13,7 @@ import { Authority, RULES_VERSION, cleanGarage } from '../src/conflict/rules.ts'
 import { cleanSolo } from '../src/conflict/solo.ts';
 import { cleanShop } from '../src/conflict/stores.ts';
 import { cleanCb } from '../src/conflict/comeback.ts';
+import { cleanBank, econ } from '../src/conflict/econ.ts';
 import type { Cmd, Side, Stats } from '../src/conflict/rules.ts';
 import type { Walls } from '../src/conflict/walls.ts';
 import { War } from './war.ts';
@@ -58,7 +59,7 @@ export type HubOpts = {
 };
 type Client = { sock: Sock; id: string; sub: string; chatAt: number; known: Set<string>; last: number; sent?: Map<string, string> };
 
-const COMMANDS = new Set(['pos', 'start', 'hit', 'arrest', 'bribe', 'dig', 'distract', 'join', 'leave', 'hurt', 'loadout', 'equip', 'reload', 'shoot', 'drop', 'pickup', 'veh', 'vdmg', 'ram', 'repair', 'breakin', 'offence', 'respray', 'buy', 'sell', 'chop', 'insure', 'mod', 'fetch', 'release', 'job', 'race', 'quit', 'use', 'paint', 'eat', 'medkit', 'strip', 'solo', 'shop', 'havoc', 'play']);
+const COMMANDS = new Set(['pos', 'start', 'hit', 'arrest', 'bribe', 'dig', 'distract', 'join', 'leave', 'hurt', 'loadout', 'equip', 'reload', 'shoot', 'drop', 'pickup', 'veh', 'vdmg', 'ram', 'repair', 'breakin', 'offence', 'respray', 'buy', 'sell', 'chop', 'insure', 'mod', 'fetch', 'release', 'job', 'race', 'quit', 'use', 'paint', 'eat', 'medkit', 'strip', 'solo', 'shop', 'havoc', 'play', 'bank']);
 // a player's slow-changing details: sent once a second and to a client that has not had them yet
 const STATIC_KEYS = ['name', 'side', 'bot', 'max', 'stats', 'ar'];
 /** Largest client message the hub reads; hosts should refuse larger frames before they get here. */
@@ -73,6 +74,11 @@ export const MAX_PLAYERS = 80;
 export const STALE_GUEST = 24 * 3600,
   STALE_ACCOUNT = 2 * 3600;
 const real = () => Date.now() / 1000;
+
+/** N18: what of the bank goes into the saved account row (nothing for a player who never had one). */
+function bankRow(A: any, p: any): Record<string, any> {
+  return p.econ ? { bank: Math.floor(p.econ.bank || 0), led: (p.econ.led || []).slice(0, 25) } : {};
+}
 
 export class Hub {
   A: Authority;
@@ -163,7 +169,8 @@ export class Hub {
       const p = this.A.s.players[id];
       if (!p) continue;
       // owned cars (V5) travel with the account inside the stats column
-      const row: Progress = { user_id: sub, name: p.name, side: p.side, cash: Math.round(p.cash), stats: { ...p.stats, cars: p.garage || [] } as Stats };
+      // N18: the bank balance and its history travel with the account too
+      const row: Progress = { user_id: sub, name: p.name, side: p.side, cash: Math.round(p.cash), stats: { ...p.stats, cars: p.garage || [], ...bankRow(this.A, p) } as unknown as Stats };
       if (JSON.stringify(row) !== this.savedProg[id]) out.push(row);
     }
     return out;
@@ -324,6 +331,12 @@ export class Hub {
       if (prog.stats && (prog.stats as any).shop) p.stats.shop = cleanShop((prog.stats as any).shop);
       // N16: today's stars, bests and the unlock ladder
       if (prog.stats && (prog.stats as any).cb) p.stats.cb = cleanCb((prog.stats as any).cb);
+      if (prog.stats && (prog.stats as any).bank !== undefined) {
+        const b = cleanBank((prog.stats as any).bank, (prog.stats as any).led);
+        const e = econ(A, p);
+        e.bank = b.bank;
+        e.led = b.led;
+      }
       // the car in use: only if it is still one of theirs
       const ac = (prog.stats as any)?.activeCar;
       if (typeof ac === 'string' && (p.garage || []).some((o) => o.id === ac)) p.stats.activeCar = ac;
@@ -332,7 +345,7 @@ export class Hub {
         name: p.name,
         side: p.side,
         cash: p.cash,
-        stats: { ...p.stats, cars: p.garage || [] },
+        stats: { ...p.stats, cars: p.garage || [], ...bankRow(A, p) },
       });
     }
     p.lastN = -1; // the client starts counting its commands again
