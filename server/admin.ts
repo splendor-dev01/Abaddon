@@ -186,6 +186,47 @@ export function makeTrackHandler(o: {
 }
 
 /**
+ * POST /api/perf: a minute of frame times from a player's device (core/perfmon.ts), for checking the game's real
+ * smoothness on real phones and PCs. Public and rate-limited; only numbers, the GPU's name and the random device id are
+ * kept (public.perf_add clamps every field; rows older than 30 days are removed).
+ */
+export function makePerfHandler(o: { db: Db | null; ratePerMin?: number; log?: (s: string) => void }) {
+  const rate = o.ratePerMin || 6;
+  const rl = new Map<string, { n: number; t: number }>();
+  const NUM = ['w', 'h', 'dpr', 'scale', 'secs', 'frames', 'fps', 'p50', 'p95', 'p99', 'hitch', 'stall', 'worst'];
+  return {
+    async handle(body: string | null, ip: string): Promise<{ status: number; body?: any }> {
+      const t = Date.now();
+      let r = rl.get(ip);
+      if (!r || t - r.t > 60_000) rl.set(ip, (r = { n: 0, t }));
+      if (++r.n > rate) return { status: 429, body: { error: 'Too many requests.' } };
+      if (rl.size > 5000) rl.clear();
+      let p: any = null;
+      try {
+        p = JSON.parse(String(body || ''));
+      } catch (e) {}
+      if (!p || typeof p !== 'object' || !DEVICE_RE.test(String(p.device || ''))) return { status: 400, body: { error: 'bad report' } };
+      const out: any = { device: p.device, gpu: String(p.gpu || '').slice(0, 120), touch: !!p.touch, q: String(p.q || '').slice(0, 12), build: String(p.build || '').slice(0, 40) };
+      for (const k of NUM) {
+        const v = Number(p[k]);
+        if (!Number.isFinite(v) || v < 0) return { status: 400, body: { error: 'bad ' + k } };
+        out[k] = v;
+      }
+      if (out.secs < 5 || out.frames < 30) return { status: 400, body: { error: 'too short' } };
+      if (!o.db) return { status: 503, body: { error: 'Not configured.' } };
+      try {
+        const res = await o.db('rpc/perf_add', { method: 'POST', body: JSON.stringify({ p: out }) });
+        if (!res || !res.ok) throw new Error('perf_add answered ' + (res && res.status));
+        return { status: 204 };
+      } catch (e) {
+        o.log && o.log('perf failed: ' + ((e as Error).message || e));
+        return { status: 503, body: { error: 'unavailable' } };
+      }
+    },
+  };
+}
+
+/**
  * The server-side half of the traffic pipeline: after the game server accepts a hello that carried a device
  * id, it reports (device, account-or-blank) exactly once per connection. Fire-and-forget — a failed report
  * never touches gameplay; the next reconnect reports again and the SQL upsert is idempotent.

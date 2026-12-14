@@ -8,6 +8,7 @@
 //  - when it is broken off: the stone gutters out
 import * as T from 'three';
 import { camera, scene } from '../core/renderer';
+import { WARM } from '../core/warmup';
 import { S, player } from '../core/state';
 import { isTouch } from '../core/util';
 import { groundAt } from '../world/district';
@@ -198,7 +199,19 @@ function shaftMat() {
  *  count, which makes three.js recompile every lit material (a multi-second stall); the additive ring and halo light it. */
 type Raise = { by: string; x: number; z: number; t0: number; g: T.Group; stone: T.Mesh; halo: T.Sprite; ring: T.Mesh; shaft: T.Mesh; motes: T.Points; mv: Float32Array; end: number; ok: boolean; snd: any };
 const RAISES = new Map<string, Raise>();
-function makeRaise(by: string, x: number, z: number, t0: number): Raise {
+// the raising and the wave compile behind the loading screen (core/warmup.ts), not on the first raise
+WARM.push(() => {
+  const r = makeRaise('', 0, 0, 0, true);
+  scene.remove(r.g);
+  const pg = new T.BufferGeometry();
+  pg.setAttribute('position', new T.BufferAttribute(new Float32Array(3), 3));
+  return [
+    r.g,
+    new T.Mesh(new T.RingGeometry(0.86, 1, 8, 1), add(new T.MeshBasicMaterial({ color: 0xffb648, opacity: 0.9, side: T.DoubleSide }))),
+    new T.Points(pg, add(new T.PointsMaterial({ map: glow(), color: 0xffc860, size: 2.2, opacity: 1, sizeAttenuation: true }))),
+  ];
+});
+function makeRaise(by: string, x: number, z: number, t0: number, quiet = false): Raise {
   const g = new T.Group();
   const stoneMat = new T.MeshStandardMaterial({ color: 0x8c7451, roughness: 0.85, metalness: 0.05, emissive: 0xffc35a, emissiveMap: runes(), emissiveIntensity: 0 });
   const geo = new T.CylinderGeometry(0.09, 0.13, 0.36, 8, 1);
@@ -225,7 +238,7 @@ function makeRaise(by: string, x: number, z: number, t0: number): Raise {
   }
   g.add(stone, halo, ring, shaft, motes);
   scene.add(g);
-  return { by, x, z, t0, g, stone, halo, ring, shaft, motes, mv, end: 0, ok: false, snd: choir(x, z) };
+  return { by, x, z, t0, g, stone, halo, ring, shaft, motes, mv, end: 0, ok: false, snd: quiet ? null : choir(x, z) };
 }
 function dropRaise(r: Raise) {
   scene.remove(r.g);

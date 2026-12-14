@@ -12,6 +12,7 @@ import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { meshoptDecoder } from '../characters/humans';
 import { camera, scene } from '../core/renderer';
+import { WARM } from '../core/warmup';
 import { clamp } from '../core/util';
 import { groundAt } from '../world/district';
 import { WEAPONS } from '../conflict/arms';
@@ -773,8 +774,10 @@ function flashTex() {
 }
 let flashMat: T.SpriteMaterial | null = null;
 const flashes: { s: T.Sprite; life: number }[] = [];
+const mkFlashMat = () => (flashMat = flashMat || new T.SpriteMaterial({ map: flashTex(), blending: T.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false }));
+WARM.push(() => [new T.Sprite(mkFlashMat())]);
 function flash(p: T.Vector3, id: string) {
-  if (!flashMat) flashMat = new T.SpriteMaterial({ map: flashTex(), blending: T.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false });
+  mkFlashMat();
   let f = flashes.find((x) => x.life <= 0);
   if (!f) {
     if (flashes.length > 16) return;

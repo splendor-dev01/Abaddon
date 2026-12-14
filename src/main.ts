@@ -31,7 +31,8 @@ import './world/furniture';
 import './world/billboards';
 import './world/filler';
 import './traffic/traffic';
-import { warmShaders } from './core/warmup';
+import { WARM_RT, warmShaders } from './core/warmup';
+import { GUARD, guardCompiles } from './core/compileguard';
 import { MergedBlocks } from './world/loTiles';
 import { setPrisonLighting } from './conflict/prison';
 import { updateCull } from './core/cull';
@@ -113,6 +114,7 @@ import { STORES_DEBUG, updStores } from './ui/stores-ui';
 import { HAVOC_DEBUG, updHavoc } from './ui/havoc-ui';
 import { RUIN_DEBUG, updRuin } from './ui/ruin-ui';
 import { RELIC_DEBUG, updRelic } from './ui/relic-ui';
+import { PERF, perfFrame } from './core/perfmon';
 import { DONATE_DEBUG, updDonate } from './ui/donate-ui';
 import { PLAY_DEBUG, updPlay } from './ui/play-ui';
 import { PHONE_DEBUG, updPhone } from './ui/phone-ui';
@@ -269,8 +271,10 @@ async function boot() {
     camera.lookAt(TS.x, 0, TS.z);
     capTextures(scene, 1e12); // phones: shrink what has loaded before the first upload (core/texcap.ts)
     sweepGeometry(scene); // what the warm-up draws gives up its page-memory copy (core/geofree.ts)
+    WARM_RT.get = () => (LOOK.post && ENV.quality !== 'low' ? (LOOK.post as any).renderTarget1 : null);
     const ms = await warmShaders(scene, camera, () => renderCity(S.time), [[gScene, gCam]]);
     console.info('Shaders compiled in ' + Math.round(ms) + ' ms (' + renderer.info.programs!.length + ' programs)');
+    guardCompiles(scene, camera); // from now on, new effects never make a frame wait for a shader (core/compileguard.ts)
   }
   setProg(1, 'Ready');
   camera.position.set(TS.x - BW.x * 200, 140, TS.z - BW.z * 200);
@@ -317,6 +321,7 @@ function frame(now) {
     nextFrame60 = now - nextFrame60 > FRAME_MS ? now + FRAME_MS : nextFrame60 + FRAME_MS;
   }
   govern(now - last);
+  perfFrame(now - last, S.mode === 'play');
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   update(dt);
@@ -581,6 +586,8 @@ window.__fl = {
   RUIN: RUIN_DEBUG,
   RELIC: RELIC_DEBUG,
   DONATE: DONATE_DEBUG,
+  PERF,
+  GUARD,
   FANS: FANS_DEBUG,
   PLAY: PLAY_DEBUG,
   PHONE: PHONE_DEBUG,

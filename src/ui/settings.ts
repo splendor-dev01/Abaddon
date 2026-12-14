@@ -3,6 +3,7 @@ import { HX, setHudClassic } from './hud2';
 import { CLIPS, setClipsOn } from '../share/clips';
 import { renderer, scene, sun } from '../core/renderer';
 import { GOV, SHADOW, pixelRatio } from '../core/governor';
+import { PERF } from '../core/perfmon';
 import { PROFILES, SH, applyShadows, setShadowProfile } from '../environment/shadows';
 import { player } from '../core/state';
 import { $, LITE } from '../core/util';
@@ -157,7 +158,10 @@ export function updStats(_dt) {
     mem +
     '\nQuality ' +
     ENV.quality +
-    (GOV.on ? ' (auto) · resolution ' + Math.round(GOV.scale * 100) + '%' : '');
+    (GOV.on ? ' (auto) · resolution ' + Math.round(GOV.scale * 100) + '%' : '') +
+    (PERF.live
+      ? '\nFrame ms p50 ' + PERF.live.p50 + ' · p99 ' + PERF.live.p99 + '\nStutters ' + PERF.live.hitch + ' · freezes ' + PERF.live.stall + ' (this minute)'
+      : '');
 }
 export let locT = 0;
 export function updLocation(dt) {

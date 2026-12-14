@@ -6,6 +6,7 @@
 // fireball and flames are bright additive sprites that the bloom pass picks up.
 import * as T from 'three';
 import { camera, renderer, scene } from '../core/renderer';
+import { WARM } from '../core/warmup';
 import { S, player } from '../core/state';
 import { isTouch } from '../core/util';
 import { sfxCtx } from '../combat/guns';
@@ -133,6 +134,7 @@ const ringMat = new T.MeshBasicMaterial({ color: 0xff8a2a, transparent: true, op
 const ring = new T.Mesh(new T.RingGeometry(0.9, 1, 64), ringMat);
 ring.rotation.x = -Math.PI / 2;
 ball.visible = ring.visible = false;
+WARM.push(() => [flames, ball, ring]);
 let added = false,
   blastT = -1,
   bx = 0,

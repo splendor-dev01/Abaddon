@@ -22,7 +22,7 @@ import { Hub, basesFromGrid } from '../server/hub.ts';
 import type { Saved, Progress } from '../server/hub.ts';
 import type { HistoryRow, WarTotals } from '../server/war.ts';
 import { makeVerifier } from '../server/auth.ts';
-import { makeSupabaseDb, makeStatisticsHandler, makeTrackHandler, makePlayReporter } from '../server/admin.ts';
+import { makeSupabaseDb, makeStatisticsHandler, makeTrackHandler, makePlayReporter, makePerfHandler } from '../server/admin.ts';
 import { makePresenceSync } from '../server/presence.ts';
 import { makeWalls } from '../src/conflict/walls.ts';
 import { CFG } from '../src/conflict/rules.ts';
@@ -114,6 +114,20 @@ function track(env: Env) {
   return trackHandler;
 }
 
+let perfKey = '';
+let perfHandler: ReturnType<typeof makePerfHandler> | null = null;
+function perf(env: Env) {
+  const k = (env.SUPABASE_URL || '') + '|' + (env.SUPABASE_SERVICE_KEY || '');
+  if (k !== perfKey || !perfHandler) {
+    perfKey = k;
+    perfHandler = makePerfHandler({
+      db: env.SUPABASE_URL && env.SUPABASE_SERVICE_KEY ? makeSupabaseDb(env.SUPABASE_URL, env.SUPABASE_SERVICE_KEY) : null,
+      log: (s) => console.log('[abaddon] ' + s),
+    });
+  }
+  return perfHandler;
+}
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const path = new URL(req.url).pathname;
@@ -122,6 +136,14 @@ export default {
       if (req.method !== 'POST') return new Response(JSON.stringify({ error: 'POST only' }), { status: 405, headers: JSONH });
       const body = await req.text().catch(() => '');
       const r = await track(env).handle(body.length > 1024 ? null : body, req.headers.get('cf-connecting-ip') || 'x');
+      if (r.status === 204) return new Response(null, { status: 204 });
+      return new Response(JSON.stringify(r.body || {}), { status: r.status, headers: JSONH });
+    }
+    // a minute of frame times from a player's device (server/admin.ts makePerfHandler)
+    if (path === '/api/perf') {
+      if (req.method !== 'POST') return new Response(JSON.stringify({ error: 'POST only' }), { status: 405, headers: JSONH });
+      const body = await req.text().catch(() => '');
+      const r = await perf(env).handle(body.length > 1024 ? null : body, req.headers.get('cf-connecting-ip') || 'x');
       if (r.status === 204) return new Response(null, { status: 204 });
       return new Response(JSON.stringify(r.body || {}), { status: r.status, headers: JSONH });
     }

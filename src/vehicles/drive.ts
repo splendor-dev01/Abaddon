@@ -10,6 +10,7 @@ import type { Look } from '../conflict/rules';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { camera, scene } from '../core/renderer';
+import { warmLate } from '../core/warmup';
 import { S, cam, input, player } from '../core/state';
 import { clamp, isTouch } from '../core/util';
 import { ENV, envHooks } from '../environment/env';
@@ -180,7 +181,11 @@ export function loadCarModel(file = 'sedan.glb') {
     loader = loader || new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
     loading[file] = loader
       .loadAsync(import.meta.env.BASE_URL + 'assets/vehicles/' + file)
-      .then((g) => (protos[file] = g.scene));
+      .then((g) => {
+        // compile its paint and glass now, in the background, not on the frame the first car appears
+        warmLate(g.scene, scene, camera);
+        return (protos[file] = g.scene);
+      });
     loading[file].catch((e) => {
       console.warn('vehicle model', file, e);
       delete loading[file]; // try again next time

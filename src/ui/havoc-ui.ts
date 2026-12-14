@@ -8,6 +8,7 @@
 //  - the card at a damaged storefront (Heroes rebuild there), pins on the map, rows in the Activities sheet
 import * as T from 'three';
 import { scene } from '../core/renderer';
+import { WARM } from '../core/warmup';
 import { S, player } from '../core/state';
 import { isTouch } from '../core/util';
 import { DIST, groundAt } from '../world/district';
@@ -479,6 +480,14 @@ const barMats = [
   new T.MeshStandardMaterial({ color: 0x400000, emissive: 0xff1a10, emissiveIntensity: 0.2, toneMapped: false }),
   new T.MeshStandardMaterial({ color: 0x404040, emissive: 0xffffff, emissiveIntensity: 0.2, toneMapped: false }),
 ];
+// every material here first shows mid-fight: compile them behind the loading screen (core/warmup.ts)
+WARM.push(() => {
+  const box = new T.BoxGeometry(0.1, 0.1, 0.1);
+  const out: T.Object3D[] = [shellMat, rkMat, fragMat, spoonMat, ...Object.values(M), ...barMats].map((m) => new T.Mesh(box, m));
+  out.push(new T.Sprite(glowMat), new T.Sprite(motorMat));
+  out.push(new T.Mesh(scorchGeo, new T.MeshBasicMaterial({ map: scorchTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, opacity: 1 })));
+  return out;
+});
 function rigEngine(car: any) {
   if (RIGGED.has(car)) return;
   RIGGED.add(car);

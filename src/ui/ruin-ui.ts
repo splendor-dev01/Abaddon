@@ -6,6 +6,7 @@
 //  - the city's devastation meter under the score, and the alerts when the city burns, falls and stands again
 import * as T from 'three';
 import { camera, renderer, scene } from '../core/renderer';
+import { WARM } from '../core/warmup';
 import { S, player } from '../core/state';
 import { isTouch } from '../core/util';
 import { groundAt } from '../world/district';
@@ -115,6 +116,7 @@ function pools() {
   SMOKE = pool(isTouch ? 260 : 640, false, 1.6);
   scene.add(FIRE.pts, SMOKE.pts);
 }
+WARM.push(() => [pool(4, true, 2.2).pts, pool(4, false, 1.6).pts]);
 
 /* ---------------------------------------------------------------- the high-rises */
 type Tw = { id: string; ok: boolean; x: number; z: number; y0: number; h: number; nx: number; nz: number; tx: number; tz: number; w: number; floors: number[]; st: string; deco: T.Group | null; glow: T.Sprite | null };
