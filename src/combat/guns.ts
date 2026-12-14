@@ -68,7 +68,73 @@ function byPrefix(root: T.Object3D, p: string): T.Object3D | undefined {
   });
   return r;
 }
+/**
+ * N7: the GL-40, built here from primitives (the other weapons come from tools/weapons/build_weapons.py): a 40 mm
+ * single-shot launcher with a polymer receiver and pistol grip, a steel barrel that breaks open to load, a ribbed
+ * foregrip, a leaf sight and a collapsible tube stock. Same frame as the others: barrel -Z, up +Y, origin at the grip.
+ */
+const GL_MAT = {
+  poly: new T.MeshStandardMaterial({ color: 0x3f4434, roughness: 0.72, metalness: 0.05 }),
+  steel: new T.MeshStandardMaterial({ color: 0x2a2c2f, roughness: 0.38, metalness: 0.8 }),
+  rubber: new T.MeshStandardMaterial({ color: 0x151515, roughness: 0.9, metalness: 0 }),
+  sight: new T.MeshStandardMaterial({ color: 0x1c1d1f, roughness: 0.5, metalness: 0.6 }),
+};
+function makeLauncher(): Held {
+  const c = new T.Group();
+  c.name = 'gl';
+  const add = (geo: T.BufferGeometry, m: T.Material, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) => {
+    const o = new T.Mesh(geo, m);
+    o.position.set(x, y, z);
+    o.rotation.set(rx, ry, rz);
+    o.castShadow = true;
+    c.add(o);
+    return o;
+  };
+  const tube = (r0: number, r1: number, len: number, seg = 20, open = false) => new T.CylinderGeometry(r0, r1, len, seg, 1, open).rotateX(Math.PI / 2);
+  // barrel: 40 mm bore in a steel tube, muzzle ring, the bore's dark inside
+  add(tube(0.029, 0.029, 0.34), GL_MAT.steel, 0, 0.072, -0.28);
+  add(tube(0.032, 0.032, 0.03), GL_MAT.steel, 0, 0.072, -0.445);
+  add(tube(0.02, 0.02, 0.02, 16), GL_MAT.rubber, 0, 0.072, -0.458);
+  // receiver and the hinge block the barrel breaks on
+  add(new T.BoxGeometry(0.058, 0.07, 0.17), GL_MAT.poly, 0, 0.058, -0.02);
+  add(tube(0.012, 0.012, 0.064, 12).rotateY(Math.PI / 2), GL_MAT.steel, 0, 0.03, -0.11);
+  // pistol grip with a raked back and finger grooves (three ridges), trigger guard and trigger
+  add(new T.BoxGeometry(0.032, 0.105, 0.046), GL_MAT.poly, 0, -0.03, 0.012, 0.28);
+  for (let i = 0; i < 3; i++) add(new T.BoxGeometry(0.034, 0.008, 0.01), GL_MAT.poly, 0, -0.005 - i * 0.026, -0.016, 0.28);
+  add(new T.TorusGeometry(0.026, 0.004, 6, 16, Math.PI).rotateY(Math.PI / 2), GL_MAT.poly, 0, 0.022, -0.04, Math.PI);
+  add(new T.BoxGeometry(0.006, 0.026, 0.006), GL_MAT.steel, 0, 0.012, -0.035, 0.3);
+  // ribbed foregrip under the barrel
+  add(new T.BoxGeometry(0.05, 0.046, 0.13), GL_MAT.poly, 0, 0.028, -0.29);
+  for (let i = 0; i < 5; i++) add(new T.BoxGeometry(0.052, 0.006, 0.008), GL_MAT.rubber, 0, 0.006, -0.24 - i * 0.024);
+  // leaf sight (folded up) on top of the receiver
+  add(new T.BoxGeometry(0.03, 0.006, 0.04), GL_MAT.sight, 0, 0.096, -0.07);
+  add(new T.BoxGeometry(0.026, 0.05, 0.004), GL_MAT.sight, 0, 0.12, -0.085, -0.15);
+  add(new T.BoxGeometry(0.006, 0.02, 0.006), GL_MAT.sight, 0, 0.11, -0.43);
+  // collapsible tube stock and a rubber butt pad
+  add(tube(0.011, 0.011, 0.24, 10), GL_MAT.steel, 0.016, 0.055, 0.17);
+  add(tube(0.011, 0.011, 0.24, 10), GL_MAT.steel, -0.016, 0.055, 0.17);
+  add(new T.BoxGeometry(0.045, 0.1, 0.03), GL_MAT.rubber, 0, 0.04, 0.3);
+  add(new T.BoxGeometry(0.04, 0.03, 0.06), GL_MAT.poly, 0, 0.06, 0.08);
+  const sock = (name: string, x: number, y: number, z: number) => {
+    const o = new T.Object3D();
+    o.name = name;
+    o.position.set(x, y, z);
+    c.add(o);
+    return o;
+  };
+  const root = new T.Group();
+  root.add(c);
+  return {
+    id: 'gl',
+    root,
+    muzzle: sock('muzzle', 0, 0.072, -0.47),
+    fore: sock('fore', 0, 0.026, -0.29),
+    eject: sock('eject', 0, 0.08, -0.1),
+    rest: new Map(),
+  };
+}
 export function makeHeld(id: string): Held | null {
+  if (id === 'gl') return makeLauncher();
   const src = lib && lib.getObjectByName(id);
   if (!src) return null;
   const c = src.clone(true);
@@ -125,6 +191,7 @@ const STANCE: Record<string, Stance> = {
   rifle: { aim: [0.27, 0.05, 0.01], low: [0.24, 0.06, -0.2], lowPitch: 0.65, lowYaw: 0.4, kick: 0.018, climb: 0.05 },
   shotgun: { aim: [0.26, 0.05, 0.0], low: [0.24, 0.06, -0.2], lowPitch: 0.65, lowYaw: 0.4, kick: 0.06, climb: 0.2 },
   sniper: { aim: [0.24, 0.05, 0.0], low: [0.22, 0.06, -0.22], lowPitch: 0.7, lowYaw: 0.4, kick: 0.05, climb: 0.14 },
+  gl: { aim: [0.26, 0.06, 0.0], low: [0.24, 0.06, -0.2], lowPitch: 0.65, lowYaw: 0.4, kick: 0.07, climb: 0.22 },
 };
 
 /* ---------------------------------------------------------------- IK */
@@ -219,7 +286,7 @@ export function holdWeapon(f, id: string) {
   g.rel = null;
   g.cyc = 0;
   if (!id || !WEAPONS[id]) return;
-  if (!lib) {
+  if (!lib && id !== 'gl') {
     loadWeapons();
     return;
   }
@@ -541,6 +608,10 @@ export function gunFired(f, to: T.Vector3 | null, hit: boolean) {
   const vis = g.held.root.visible;
   if (vis) {
     flash(_mz, g.id);
+    if (g.id === 'gl') {
+      shotSound(g.id, f);
+      return;
+    }
     if (to) _to.copy(to);
     else _to.copy(_mz).addScaledVector(_c.set(0, 0, -1).applyQuaternion(g.held.root.quaternion), w.range);
     const n = g.id === 'shotgun' ? 4 : 1;
@@ -765,6 +836,8 @@ const VOICE: Record<string, { crack: Burst; body: [number, number, number, numbe
   rifle: { crack: { dur: 0.12, hp: 1200, lp: 9000, gain: 0.6, decay: 0.11 }, body: [130, 45, 0.55, 0.14], tail: 0.7 },
   shotgun: { crack: { dur: 0.22, hp: 250, lp: 4200, gain: 0.8, decay: 0.24 }, body: [95, 32, 0.9, 0.25], tail: 0.9 },
   sniper: { crack: { dur: 0.2, hp: 600, lp: 10000, gain: 0.9, decay: 0.2 }, body: [85, 28, 1, 0.3], tail: 1.3 },
+  // a 40 mm launcher: a deep hollow "thunk", little crack
+  gl: { crack: { dur: 0.1, hp: 180, lp: 1800, gain: 0.5, decay: 0.12 }, body: [70, 30, 1.1, 0.22], tail: 0.6 },
 };
 let lastShotAt = 0;
 function shotSound(id: string, f) {

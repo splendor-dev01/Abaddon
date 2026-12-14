@@ -5,7 +5,7 @@ import * as T from 'three';
 import { scene } from '../core/renderer';
 import { S, player } from '../core/state';
 import { DIST, groundAt } from '../world/district';
-import { HOMES, LOOKS, SNACKS, STORE, STORES, TIX_TABLE, type StoreKind } from '../conflict/stores';
+import { HOMES, LOOKS, SNACKS, STORE, STORES, TIX_TABLE, W_PRICED, type StoreKind } from '../conflict/stores';
 import { WEAPONS, ARMORS } from '../conflict/arms';
 import { DRIVE } from '../vehicles/drive';
 import { MINI_EXTRA } from './minimap';
@@ -18,7 +18,7 @@ const now = () => SOLOV.now + (performance.now() / 1000 - SOLOV.at);
 const fmt = (n: number) => n.toLocaleString('en-US');
 const esc = (s: string) =>
   String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-type Rec = { looks: string[]; homes: string[]; tix: { d: number; n: number }; rest: number; snack: number };
+type Rec = { guns?: string[]; looks: string[]; homes: string[]; tix: { d: number; n: number }; rest: number; snack: number };
 export const shopRec = (): Rec =>
   (SOLOV.me && SOLOV.me.stats && SOLOV.me.stats.shop) || { looks: [], homes: [], tix: { d: 0, n: 0 }, rest: -1e9, snack: -1e9 };
 /** Colourways this player bought (the wardrobe lists them with the faction presets). */
@@ -245,6 +245,11 @@ function render() {
         `<div class="rows">` +
         `<div class="it"><span>Ammunition<small>${sh ? 'Every gun you carry back to a full load' : 'You carry a full load'}</small></span>${btn('ammo', `$${STORE.ammo}`, !sh || cash < STORE.ammo, id)}</div>` +
         `<div class="it"><span>Armour repair<small>${!me.kit || !me.kit.lo.a.length ? 'You are not wearing armour' : wo ? 'Every piece you wear back to new' : 'Your armour is like new'}</small></span>${btn('armor', `$${STORE.armor}`, !wo || cash < STORE.armor, id)}</div>` +
+        W_PRICED.map((g) => {
+          const w = WEAPONS[g],
+            own = (rec.guns || []).includes(g);
+          return `<div class="it"><span>${esc(w.name)}<small>${own ? 'Yours: choose it in your loadout' : esc(w.blurb)}</small></span>${own ? btn('loadout', 'Owned', false, '', '', 'go alt') : btn('gun', `$${fmt(w.price)}`, cash < w.price, id, g)}</div>`;
+        }).join('') +
         `</div>` +
         btn('loadout', 'Change loadout', false, '', '', 'go alt');
     } else if (st.kind === 'bodega') {
@@ -320,7 +325,7 @@ export function storeRows(
   const home = myHome();
   if (home && on(home)) row(`Home: ${home.name}`, `${fmtD(dist(home.x, home.z))} · rest, change loadout, lie low`, () => pin(home.x, home.z, 'Home', 'home'), 'act-go');
   const lines: [StoreKind, string, string][] = [
-    ['gun', 'Gun store', `ammunition $${STORE.ammo} · armour repair $${STORE.armor} · loadouts`],
+    ['gun', 'Gun store', `ammunition $${STORE.ammo} · armour repair $${STORE.armor} · GL-40 $${fmt(WEAPONS.gl.price)} · loadouts`],
     ['bodega', 'Bodega', `snacks from $${Math.min(...SNACKS.map((q) => q.price))} · scratch tickets $${STORE.tixCost}`],
     ['clothes', 'Clothing store', `${LOOKS.length - rec.looks.length} new looks from $${fmt(Math.min(...LOOKS.map((l) => l.price)))}`],
     ['realty', 'Realty office', `apartments from $${fmt(HOMES[0].price)}${rec.homes.length ? ` · you own ${rec.homes.length}` : ''}`],

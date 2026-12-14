@@ -140,6 +140,8 @@ export function setPuppets(v: any, me: string) {
   }
   // V6: the armoured convoy's van
   if (v.convoy && v.convoy.st !== 'cracked') PUPPET_IN.push({ id: 'c:' + v.convoy.id, cls: 'van', color: 0x3a3f44, x: v.convoy.x, z: v.convoy.z, hd: v.convoy.hd || 0 });
+  // N7: fire engines out on a call (red vans; havoc-ui.ts adds the light bar, ladder and markings)
+  for (const e of (v.havoc && v.havoc.engines) || []) PUPPET_IN.push({ id: 'f:' + e.id, cls: 'van', color: 0xa3121a, x: e.x, z: e.z, hd: e.hd || 0, parked: e.st === 'spray' });
   for (const b of Object.values<any>(v.blocks || {})) {
     // across the road: cars side by side, each turned square to the road
     const sx = Math.cos(b.hd),

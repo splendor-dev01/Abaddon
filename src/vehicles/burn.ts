@@ -261,6 +261,19 @@ export function boomAt(x: number, z: number, vid?: string) {
   }
   if (!b.blown) blow(b);
 }
+/** A launcher round bursts (N7): the same blast as a car, with nothing left burning afterwards. */
+export function blastAt(x: number, z: number) {
+  if (player && Math.hypot(player.x - x, player.z - z) > 300) return;
+  const b: Burn = { car: null, x, z, t: 0, fuse: 0, blown: 0, local: false };
+  blow(b);
+  b.blown = 44; // past the burning shell: gone in a second
+  BURNS.push(b);
+}
+/** One flame sprite somewhere in the world (a storefront on fire, havoc-ui.ts). */
+export function flameAt(x: number, y: number, z: number, vx: number, vy: number, vz: number, s0: number, g: number, l: number, a: number) {
+  fire(x, y, z, vx, vy, vz, s0, g, l, a);
+  flames.visible = true; // so updBurns runs (and adds the Points) on the next frame
+}
 export function burningCar(c: Burnable | null) {
   return !!c && BURNS.some((b) => b.car === c && !b.blown);
 }

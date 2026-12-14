@@ -13,6 +13,8 @@ import { FIGHTERS } from '../combat/fighters';
 import { BOT_HOOK, turn } from '../combat/ai';
 import { DRIVE } from '../vehicles/drive';
 import { GUN_IN, MOVE_MUL } from '../combat/gunInput';
+import { launchFx } from '../ui/havoc-ui';
+import { SOLOV } from '../ui/solo-ui';
 import { gunDry, gunFired, gunFiredSoon, gunReload, gunState, holdWeapon, loadWeapons, makeHeld, sfx, updGunFx, weaponsReady } from '../combat/guns';
 import { fighterLook } from '../characters/skins';
 import { groundAt } from '../world/district';
@@ -289,6 +291,7 @@ function pickTarget(w: any): any {
 }
 const _cops: { cw: string; x: number; z: number }[] = [];
 function shoot(f, w: any, id: string) {
+  if (w.cls === 'launcher') return lob(f, w);
   const t = pickTarget(w);
   const heading = cam.yaw + Math.PI;
   const ry = t ? Math.atan2(t.x - f.x, t.z - f.z) : heading;
@@ -335,6 +338,22 @@ function shoot(f, w: any, id: string) {
 }
 const _mf = new T.Vector3(),
   _mt = new T.Vector3();
+/** N7: the GL-40 sends the point under the crosshair; the authority flies the round and decides the blast. */
+function lob(f, w: any) {
+  aimPoint(_mt, w.range);
+  const ry = Math.atan2(_mt.x - f.x, _mt.z - f.z);
+  f.yaw = f.tyaw = ry;
+  G.faceT = 0.8;
+  G.cool = w.rate;
+  G.pred.m--;
+  G.pred.sentAt = performance.now() / 1000;
+  G.link!.send({ t: 'shoot', ry: +ry.toFixed(3), x: +_mt.x.toFixed(1), z: +_mt.z.toFixed(1) });
+  gunFiredSoon(f, _mt, false);
+  launchFx(_mf.set(f.x + Math.sin(ry) * 0.6, groundAt(f.x, f.z) + 1.45, f.z + Math.cos(ry) * 0.6), _mt);
+  alarm(f.x, f.z, 70, 12);
+  cam.pitch = clamp(cam.pitch - w.recoil, 0.05, 1.1);
+  S.shake = Math.max(S.shake, 0.12);
+}
 /** The authority's answer to one of the player's weapon commands. */
 export function gunResult(c: any, r: any) {
   if (c.t === 'shoot') {
@@ -676,6 +695,14 @@ function stats(id: string) {
     bar('Handling', w.move || 1)
   );
 }
+/** A weapon bought at a gun store (stores.ts W_PRICED): its price until it is owned. */
+function priced(id: string) {
+  const w = WEAPONS[id];
+  if (!w.price) return '';
+  const me = SOLOV.me;
+  const own = !!(me && me.stats && me.stats.shop && (me.stats.shop.guns || []).includes(id));
+  return `<em class="lprice ${own ? 'own' : ''}">${own ? 'Owned' : `$${w.price.toLocaleString('en-US')} · gun store`}</em>`;
+}
 function renderLoadout(side: 'h' | 'v') {
   if (!draft) return;
   const col = (title: string, slot: number, ids: string[]) =>
@@ -683,7 +710,7 @@ function renderLoadout(side: 'h' | 'v') {
     ids
       .map(
         (id) =>
-          `<button type="button" class="litem ${draft!.w[slot] === id ? 'on' : ''}" data-w="${slot}:${id}"><b>${WEAPONS[id].name}</b><small>${WEAPONS[id].blurb}</small>${stats(id)}</button>`,
+          `<button type="button" class="litem ${draft!.w[slot] === id ? 'on' : ''}" data-w="${slot}:${id}"><b>${WEAPONS[id].name}</b><small>${WEAPONS[id].blurb}</small>${priced(id)}${stats(id)}</button>`,
       )
       .join('') +
     '</div>';

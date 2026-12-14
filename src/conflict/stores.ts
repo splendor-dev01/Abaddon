@@ -84,7 +84,7 @@ export const HOMES = [
   { id: 'pent', name: 'Penthouse, W 56th St', price: 150000, ...X(56, 6), where: '6th Ave & W 56th St' },
 ];
 
-export type ShopRec = { looks: string[]; homes: string[]; tix: { d: number; n: number }; rest: number; snack: number };
+export type ShopRec = { guns: string[]; looks: string[]; homes: string[]; tix: { d: number; n: number }; rest: number; snack: number };
 type R = { ok: boolean; why?: string; a?: any };
 
 const d2 = (ax: number, az: number, bx: number, bz: number) => Math.hypot(ax - bx, az - bz);
@@ -97,9 +97,10 @@ export function shopOf(p: any): ShopRec {
 }
 /** An account's saved record: only known ids and finite numbers (timers do not survive a reload: they are clocks). */
 export function cleanShop(o: any): ShopRec {
-  const out: ShopRec = { looks: [], homes: [], tix: { d: 0, n: 0 }, rest: -1e9, snack: -1e9 };
+  const out: ShopRec = { guns: [], looks: [], homes: [], tix: { d: 0, n: 0 }, rest: -1e9, snack: -1e9 };
   if (!o || typeof o !== 'object') return out;
   if (Array.isArray(o.looks)) for (const id of o.looks) if (LOOKS.some((l) => l.id === id) && !out.looks.includes(id)) out.looks.push(id);
+  if (Array.isArray(o.guns)) for (const id of o.guns) if (W_PRICED.includes(id) && !out.guns.includes(id)) out.guns.push(id);
   if (Array.isArray(o.homes)) for (const id of o.homes) if (HOMES.some((l) => l.id === id) && !out.homes.includes(id)) out.homes.push(id);
   if (o.tix && typeof o.tix === 'object') {
     const d = Number(o.tix.d),
@@ -116,6 +117,9 @@ export function homeOf(p: any) {
   for (const h of HOMES) if (rec.homes.includes(h.id) && (!best || h.price > best.price)) best = h;
   return best;
 }
+/** Weapons sold at gun stores (a price in arms.ts); owned once bought. */
+export const W_PRICED = ['gl'];
+export const ownsGun = (p: any, id: string) => !!(p.stats && p.stats.shop && Array.isArray(p.stats.shop.guns) && p.stats.shop.guns.includes(id));
 /** Standing in a gun store or at home counts as an armory (rules.ts atArmory). */
 export function atStoreArmory(p: any) {
   if (STORES.some((s) => s.kind === 'gun' && d2(p.x, p.z, s.x, s.z) <= STORE.r)) return true;
@@ -200,6 +204,19 @@ export function shopCmd(A: StoreHost, p: any, c: { k?: string; id?: string; item
   if (!st) return { ok: false, why: 'No such store.' };
   if (d2(p.x, p.z, st.x, st.z) > STORE.r) return { ok: false, why: `Go to ${st.name} first (${st.where}).` };
   const need = (n: number) => (p.cash < n ? { ok: false, why: `That is $${n}. You have $${p.cash}.` } : null);
+  if (st.kind === 'gun' && k === 'gun') {
+    const id = String(c.item || '');
+    const w = W[id];
+    if (!w || !W_PRICED.includes(id)) return { ok: false, why: 'They do not sell that.' };
+    if (!rec.guns) rec.guns = [];
+    if (rec.guns.includes(id)) return { ok: false, why: 'You own one already. Put it in your loadout here.' };
+    const no = need(w.price);
+    if (no) return no;
+    charge(A, p, w.price, 'shop', `${w.name} at ${st.name}`);
+    rec.guns.push(id);
+    A.ev('solo', `${w.name} bought. Choose it in your loadout (primary slot).`, { to: p.id });
+    return { ok: true, a: { id } };
+  }
   if (st.kind === 'gun' && (k === 'ammo' || k === 'armor')) {
     if (k === 'ammo') {
       const k2 = A.kit(p);

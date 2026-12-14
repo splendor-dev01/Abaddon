@@ -102,6 +102,7 @@ import { TRADE, updTrade } from './vehicles/trade';
 import { updStrip } from './vehicles/strip-ui';
 import { SOLO_DEBUG, updSolo } from './ui/solo-ui';
 import { STORES_DEBUG, updStores } from './ui/stores-ui';
+import { HAVOC_DEBUG, updHavoc } from './ui/havoc-ui';
 import { DANCE_DEBUG, updDanceUI } from './ui/dance-ui';
 import { renderShowroom, updShowroom } from './showroom/showroom';
 import { updControls } from './ui/controls';
@@ -372,6 +373,7 @@ function update(dt) {
   updStrip(sdt);
   updSolo(sdt);
   updStores(sdt);
+  updHavoc(sdt);
   updDanceUI(sdt);
   updPulse(sdt);
   updActivities(sdt);
@@ -533,6 +535,7 @@ window.__fl = {
   DRIVE_DEBUG,
   SOLO: SOLO_DEBUG,
   STORES: STORES_DEBUG,
+  HAVOC: HAVOC_DEBUG,
   DANCE: DANCE_DEBUG,
   RIGS: { mkFighter, attachRig, FITS },
   EMERG: EMERG_DEBUG,

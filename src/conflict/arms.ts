@@ -12,7 +12,7 @@
 //   6. armour on that zone takes its share (its protection), losing durability by what it stopped; worn-out armour
 //      stops nothing. No armour stops everything: the best plate takes 60% at most, and head shots stay deadly.
 
-export type WClass = 'melee' | 'pistol' | 'smg' | 'rifle' | 'shotgun' | 'sniper';
+export type WClass = 'melee' | 'pistol' | 'smg' | 'rifle' | 'shotgun' | 'sniper' | 'launcher';
 export type Slot = 0 | 1 | 2; // melee, sidearm, primary
 export type Weapon = {
   id: string;
@@ -99,6 +99,14 @@ export const WEAPONS: Record<string, Weapon> = {
     cone: 0.985, draw: 0.9, move: 0.86, headAim: 0.3, kg: 6.2, price: 0,
     blurb: 'One heavy round, bolt action. Hip fire is wild; aimed and still, it reaches across Midtown.',
   },
+};
+// N7: the heavy weapon. Explosive, so its damage is the blast's (havoc.ts), not a bullet's: dmg 0 here. Bought once at
+// a gun store (stores.ts), then it can go in the primary slot.
+WEAPONS.gl = {
+  id: 'gl', name: 'GL-40 grenade launcher', cls: 'launcher', slot: 2, dmg: 0, pellets: 1, near: 0, range: 95, minF: 1,
+  rate: 1.1, auto: false, mag: 1, reserve: 5, reload: 2.4, spread: 0.02, moveSpread: 0.03, aimMul: 0.6, recoil: 0.16,
+  cone: 0.9, draw: 0.9, move: 0.88, headAim: 0, kg: 3.2, price: 2500,
+  blurb: 'Single-shot 40 mm launcher. The round bursts on impact: everything within 7 m is hurt, storefronts catch fire. Firing one in the city brings the police.',
 };
 export const WEAPON_IDS = Object.keys(WEAPONS);
 export const PRIMARIES = WEAPON_IDS.filter((k) => WEAPONS[k].slot === 2);

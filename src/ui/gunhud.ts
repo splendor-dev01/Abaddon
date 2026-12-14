@@ -21,6 +21,7 @@ export const WICON: Record<string, string> = {
   shotgun: 'M2 10l12-2h48v2h-6v2h-8v2H38v-2h-8v1h-6l-1 6h-5l1-6h-5L2 15z',
   sniper:
     'M2 10l12-1h20v1h29v2H34v1h-4v4h-4v-4h-2l-1 6h-5l1-6h-5L2 15zM17 4h18v3H17zM21 7h2v2h-2zM29 7h2v2h-2zM45 12h2l-3 8h-1.5zM46 12h2l3 8h-1.5z',
+  launcher: 'M4 9h10l2-2h24v1h18v7H40v1h-8l1 6h-5l-1-6h-6l-2 4h-5l2-4H4zM18 4h8v3h-8zM44 16h10v3H44z',
 };
 /** Armour pieces, 16 x 16. */
 const AICON: Record<string, string> = {

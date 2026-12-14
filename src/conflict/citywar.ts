@@ -19,6 +19,7 @@ import { pulseEvent, setPulse } from './pulse-ui';
 import { highlight } from '../share/clips';
 import { camFlash, setSolo, soloResult } from '../ui/solo-ui';
 import { shopResult } from '../ui/stores-ui';
+import { blastEvent, havocResult, setHavoc } from '../ui/havoc-ui';
 import { MINI_HOOK } from '../ui/minimap';
 import { feedLine } from '../ui/hud';
 import { astar, nearestNode } from '../navigation/nav';
@@ -255,6 +256,10 @@ function onResult(c, r) {
     const why = shopResult(c, r);
     return void (why && cwToast(why));
   }
+  if (c.t === 'havoc') {
+    const why = havocResult(c, r);
+    return void (why && cwToast(why));
+  }
   if (c.t === 'solo') {
     const why = soloResult(c, r);
     return void (why && cwToast(why));
@@ -333,6 +338,7 @@ export function updCityWar(dt: number) {
   setTrade(v, L.me);
   setStrip(v, L.me);
   setSolo(v, L.me);
+  setHavoc(v, L.me);
   setPulse(v, L.me);
   tradeClock(v.now);
   // the authority took the car away (pulled over and impounded, or arrested): out of it
@@ -693,6 +699,20 @@ function events(v: View) {
         if (DRIVE.car && DRIVE.phase === 'drive' && Math.hypot(DRIVE.car.st.x - x, DRIVE.car.st.z - z) < 4) exitVehicle(true);
         if (player && Math.hypot(player.x - x, player.z - z) < 120) feedLine('A car exploded nearby.', 'v');
       }
+      continue;
+    }
+    // N7: a launcher round burst; a storefront hit, on fire, out, gutted or rebuilt (havoc-ui.ts shows them)
+    if (e.k === 'blast') {
+      const x = (e as any).x,
+        z = (e as any).z;
+      blastEvent(x, z);
+      if (player && Math.hypot(player.x - x, player.z - z) < 120 && (e as any).by !== me) feedLine('An explosion nearby.', 'v');
+      continue;
+    }
+    if (e.k === 'site') {
+      const x = (e as any).x,
+        z = (e as any).z;
+      if (player && Math.hypot(player.x - x, player.z - z) < 400) feedLine(e.m, (e as any).a && (e as any).a.st === 'ok' ? 'h' : 'v');
       continue;
     }
     // City Pulse: the surprises the authority puts in the city (pulse-ui.ts)

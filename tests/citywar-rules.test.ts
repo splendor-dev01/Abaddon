@@ -7,6 +7,7 @@ import { CYCLE, INMATE_N, YARD, YARD_CFG, inmateAt, inmatePos } from '../src/con
 import { CAMERAS, LANDMARKS, RANKS, SHOPS, SOLO, TAG_SPOTS, cleanSolo, rankOf, safeOf, xpFor, xpOf } from '../src/conflict/solo.ts';
 import { HOMES, LOOKS, SNACKS, STORE, STORES, TIX_TABLE, cleanShop } from '../src/conflict/stores.ts';
 import { WEAPONS, ARMORS } from '../src/conflict/arms.ts';
+import { FIREHOUSES, HAVOC, HSITES, havocOf } from '../src/conflict/havoc.ts';
 import { STRIP, curveDist, curveTime, laneXZ, onStrip } from '../src/conflict/strip.ts';
 import { BREAKIN, classForSlot, slotKey, tierForSlot } from '../src/vehicles/specs.ts';
 import { AVE_T, ST_S, fromGrid, nextWaypoint, roadName, snapRoad, toGrid } from '../src/vehicles/grid.ts';
@@ -2135,6 +2136,138 @@ section('Stores: things to buy, every sale the authority\'s (N6)');
   const cs = cleanShop({ looks: [lk.id, 'gold', lk.id], homes: [h.id, 'mansion'], tix: { d: 3, n: 999 }, rest: 5 });
   ok(cs.looks.length === 1 && cs.homes.length === 1 && cs.tix.n === STORE.tixDay && cs.rest < 0, 'saved records: only known ids, sane numbers, no clocks');
   ok(JSON.stringify(cleanShop(JSON.parse(JSON.stringify(p.stats.shop)))) !== '' && cleanShop(p.stats.shop).homes[0] === h.id, 'a saved home survives a reload');
+}
+
+section('Havoc: the launcher, storefronts that burn, the fire department, Heroes rebuilding (N7)');
+{
+  const A = mk(313);
+  {
+    const fs = await import('node:fs');
+    const { makeWalls } = await import('../src/conflict/walls.ts');
+    A.walls = makeWalls(JSON.parse(fs.readFileSync(new URL('../public/data/nyc-midtown.json', import.meta.url), 'utf8')));
+  }
+  A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  A.cmd('h', { t: 'join', name: 'Hal', side: 'h' });
+  const v = A.s.players.v, h = A.s.players.h;
+  run(A, 0.3);
+  const tp = (p: any, x: number, z: number) => { p.x = x; p.z = z; p.pt = A.s.now; };
+  ok(WEAPONS.gl && WEAPONS.gl.cls === 'launcher' && WEAPONS.gl.price > 0, 'the GL-40 exists and has a price');
+  // not owned: no loadout with it
+  const gun = STORES.find((s) => s.kind === 'gun')!;
+  tp(v, gun.x, gun.z);
+  let r = A.cmd('v', { t: 'loadout', w: ['knife', 'pistol', 'gl'], a: [] });
+  ok(!r.ok && /gun store/.test(r.why || ''), 'not bought: it cannot go in the loadout');
+  v.cash = 2000;
+  ok(!A.cmd('v', { t: 'shop', k: 'gun', id: gun.id, item: 'gl' }).ok && v.cash === 2000, 'too little money: refused');
+  v.cash = 5000;
+  r = A.cmd('v', { t: 'shop', k: 'gun', id: gun.id, item: 'gl' });
+  ok(r.ok && v.cash === 5000 - WEAPONS.gl.price, `bought for $${WEAPONS.gl.price}`);
+  ok(!A.cmd('v', { t: 'shop', k: 'gun', id: gun.id, item: 'gl' }).ok && v.cash === 5000 - WEAPONS.gl.price, 'never bought twice');
+  ok(!A.cmd('v', { t: 'shop', k: 'gun', id: gun.id, item: 'rifle' }).ok, 'standard-issue guns are not sold');
+  v.lastHurt = -1e9;
+  r = A.cmd('v', { t: 'loadout', w: ['knife', 'pistol', 'gl'], a: [] });
+  ok(r.ok && A.kit(v).w[2] === 'gl', 'owned: in the primary slot');
+  ok(cleanShop({ guns: ['gl', 'gl', 'rifle'] }).guns.join() === 'gl', 'saved: only sold weapons, once');
+  // fire at a storefront: the shell flies, then bursts where the authority says
+  const site = HSITES[0];
+  const st = () => havocOf(A.s).sites[site.id];
+  ok(st().st === 'ok', `${site.name} starts intact`);
+  // stand 30 m away in the open street, aim at the corner
+  const k = A.kit(v);
+  k.sel = 2; k.ready = 0; k.rel = 0;
+  // find a clear spot 25-40 m from the corner with a line of sight
+  let sx = 0, sz = 0;
+  for (let a = 0; a < 64 && !sx; a++) for (const rr of [25, 32, 40]) {
+    const x = site.x + Math.cos(a / 10) * rr, z = site.z + Math.sin(a / 10) * rr;
+    if (A.walls!.depth(x, z) === 0 && A.walls!.clear(x, z, site.x, site.z, 0)) { sx = x; sz = z; break; }
+  }
+  ok(!!sx, 'a clear firing spot near the storefront');
+  tp(v, sx, sz);
+  // Hal stands at the corner: he will be caught in the blast
+  tp(h, site.x + 1, site.z + 1);
+  const h0 = h.hp, m0 = k.ammo.gl.m;
+  v.heat = 0;
+  r = A.cmd('v', { t: 'shoot', ry: Math.atan2(site.x - sx, site.z - sz), x: site.x, z: site.z });
+  ok(r.ok && r.a.shell && k.ammo.gl.m === m0 - 1, 'a shell is away, one round used');
+  ok((v.heat || 0) >= 3, 'firing a launcher in the city: heat ' + v.heat);
+  ok(Math.hypot(r.a.x - site.x, r.a.z - site.z) < 3, 'it lands where it was aimed (a clear line)');
+  ok(h.hp === h0, 'nothing happens before it arrives');
+  run(A, 1.2);
+  ok(h.hp < h0 - 40, `the blast hurts the Hero at the corner (${Math.round(h0)} -> ${Math.round(h.hp)})`);
+  ok(st().st === 'hit' || st().st === 'fire', `the storefront is damaged (${st().st}, ${Math.round(st().hp)})`);
+  ok(A.s.events.some((e) => e.k === 'blast'), 'everyone is told where it burst');
+  // a shell aimed past the range stops at the range; one aimed through a building stops at the wall
+  k.ammo.gl.m = 1; k.rel = 0; k.ready = 0; k.bud = 2;
+  r = A.cmd('v', { t: 'shoot', ry: 0, x: sx + 5000, z: sz });
+  ok(r.ok && Math.hypot(r.a.x - sx, r.a.z - sz) <= HAVOC.range + 0.5, 'never past the range');
+  run(A, 3);
+  // second shell: the storefront catches fire, an engine is sent
+  tp(h, site.x + 60, site.z + 60);
+  for (let i = 0; i < 3 && st().st !== 'fire'; i++) {
+    k.ammo.gl.m = 1; k.rel = 0; k.ready = 0; k.bud = 2;
+    A.cmd('v', { t: 'shoot', ry: Math.atan2(site.x - sx, site.z - sz), x: site.x, z: site.z });
+    run(A, 1.5);
+  }
+  ok(st().st === 'fire', 'enough blasts: it is on fire');
+  const engs = () => Object.values(havocOf(A.s).engines);
+  ok(engs().length === 1 && engs()[0].site === site.id, 'the nearest firehouse sends one engine');
+  const e0 = engs()[0];
+  const fh = FIREHOUSES.find((f) => f.id === e0.fh)!;
+  ok(FIREHOUSES.every((f) => Math.hypot(f.x - site.x, f.z - site.z) >= Math.hypot(fh.x - site.x, fh.z - site.z)), `from the nearest: ${fh.name}`);
+  // standing in the fire hurts
+  tp(h, site.x, site.z);
+  const h1 = h.hp;
+  run(A, 1);
+  ok(h.hp < h1, 'standing in the fire hurts');
+  tp(h, site.x + 60, site.z + 60);
+  // a Hero cannot rebuild a burning storefront
+  tp(h, site.x + 2, site.z);
+  ok(!A.cmd('h', { t: 'havoc', k: 'build', id: site.id }).ok, 'no rebuilding while it burns');
+  tp(h, site.x + 60, site.z + 60);
+  // the engine drives there on the street grid and puts it out
+  let sprayed = false;
+  run(A, 120, () => { if (engs().some((e) => e.st === 'spray')) sprayed = true; });
+  ok(sprayed, 'the engine reaches the scene and sprays');
+  ok(st().st === 'hit' || st().st === 'ruin', `the fire is out (${st().st})`);
+  run(A, 200);
+  ok(engs().length === 0, 'the engine goes home');
+  // gut it to test the Destroyer payout: set it burning and let it burn out with no engine
+  const site2 = HSITES[5];
+  const s2: any = havocOf(A.s).sites[site2.id];
+  s2.by = 'v'; s2.hp = 10; s2.st = 'fire'; s2.fireT = A.s.now - HAVOC.burnFor + 0.5; s2.spreadT = A.s.now + 999;
+  const cv = v.cash;
+  run(A, 1);
+  ok(s2.st === 'ruin' && v.cash === cv + HAVOC.wreckPay && (v.stats.wrecked || 0) === 1, `left to burn: gutted, +$${HAVOC.wreckPay} to the Destroyer who lit it`);
+  // Heroes rebuild: only on site, only Heroes, for the full time
+  ok(!A.cmd('v', { t: 'havoc', k: 'build', id: site2.id }).ok, 'Destroyers do not rebuild');
+  tp(h, site2.x + 30, site2.z);
+  ok(!A.cmd('h', { t: 'havoc', k: 'build', id: site2.id }).ok, 'not at the site: refused');
+  tp(h, site2.x + 2, site2.z);
+  h.hp = h.max;
+  const ch = h.cash;
+  ok(A.cmd('h', { t: 'havoc', k: 'build', id: site2.id }).ok, 'rebuild started');
+  run(A, HAVOC.buildFor / 2);
+  ok(s2.st === 'ruin', 'not done halfway');
+  run(A, HAVOC.buildFor / 2 + 0.5);
+  ok(s2.st === 'ok' && s2.hp === HAVOC.siteHp && h.cash === ch + HAVOC.buildPay && (h.stats.rebuilt || 0) === 1, `rebuilt: open again, +$${HAVOC.buildPay}`);
+  // walking off stops a rebuild
+  s2.st = 'ruin'; s2.hp = 0;
+  A.cmd('h', { t: 'havoc', k: 'build', id: site2.id });
+  run(A, 1);
+  tp(h, site2.x + 40, site2.z);
+  run(A, HAVOC.buildFor);
+  ok(s2.st === 'ruin', 'walk away and it stays ruined');
+  // the daily cap
+  h.stats.hvD = Math.floor(A.s.now / 86400); h.stats.hvN = HAVOC.payDay;
+  tp(h, site2.x + 2, site2.z);
+  const ch2 = h.cash;
+  A.cmd('h', { t: 'havoc', k: 'build', id: site2.id });
+  run(A, HAVOC.buildFor + 0.5);
+  ok((s2.st as string) === 'ok' && h.cash === ch2, 'past the daily cap: rebuilt, but unpaid');
+  // the view carries what clients draw
+  const vw = A.view('h') as any;
+  ok(vw.havoc && typeof vw.havoc.sites === 'object' && Array.isArray(vw.havoc.engines), 'the view carries storefronts and engines');
+  ok(HSITES.every((a, i) => HSITES.every((b, j) => i === j || Math.hypot(a.x - b.x, a.z - b.z) > 60)), 'storefronts are on different corners');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

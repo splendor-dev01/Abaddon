@@ -16,6 +16,7 @@ import { STRIP_PIN, SV } from '../vehicles/strip-ui';
 import { STRIP } from '../conflict/strip';
 import { soloRows } from './solo-ui';
 import { storeRows } from './stores-ui';
+import { havocRows } from './havoc-ui';
 
 let sheet: HTMLElement | null = null;
 let btn: HTMLButtonElement | null = null;
@@ -116,6 +117,8 @@ function render() {
   soloRows(row, pin, d, fmt);
   head('Shopping');
   storeRows(row, pin, d, fmt);
+  head('Storefronts');
+  havocRows(row, pin, d, fmt);
   head('Cars');
   {
     const r = SV.r;

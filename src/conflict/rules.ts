@@ -11,7 +11,8 @@ import {
   WEAPONS, ARMORS, ARMORY_R, DEPOTS, LOADOUT_WINDOW, cleanLoadout, falloff, hitChance, pickZone, absorb, ZONE_MUL,
   type Loadout, type Zone,
 } from './arms.ts';
-import { atStoreArmory, shopCmd } from './stores.ts';
+import { atStoreArmory, ownsGun, shopCmd } from './stores.ts';
+import { havocCmd, havocView, launch, tickHavoc, type HavocState } from './havoc.ts';
 import { soloCmd, soloMove, tickSolo, tagsView, type TagState } from './solo.ts';
 import { tickYard, yardHit, YARD } from './yard.ts';
 import { COPS, chaseClock, chaseSpot, hurtUnit, ramUnit, tickCops } from './cops.ts';
@@ -333,7 +334,7 @@ export type Stats = { captures: number; arrested: number; escapes: number; won: 
   /** Solo (solo.ts): boxes tagged or scrubbed, landmarks found, camera bests set, shops bought, the rank paid for, and
    * the record (landmarks, camera bests, shops) */
   tags?: number; marks?: number; camPb?: number; bizBought?: number; rk?: number; solo?: import('./solo.ts').SoloRec;
-  tix?: number; homes?: number; shop?: import('./stores.ts').ShopRec;
+  tix?: number; homes?: number; hvD?: number; hvN?: number; wrecked?: number; rebuilt?: number; shop?: import('./stores.ts').ShopRec;
   meals?: number; kitsUsed?: number; streak?: number; lastDay?: number; dly?: { day: number; base: Record<string, number>; done: string[] } };
 /** Launch: three contracts a day, the same for everyone, drawn from this pool by the day's number. Progress is counted
  * from the authority's own stats, so only things the authority decided count. */
@@ -555,6 +556,8 @@ export type WorldState = {
   strip?: StripRace | null;
   /** Solo: who holds each signal box (solo.ts). */
   tags?: TagState;
+  /** N7: storefront damage, launcher shells in flight, fire engines on the road (havoc.ts). */
+  havoc?: HavocState;
 };
 export type PulseKind = 'bag' | 'crate' | 'hotlap' | 'rush';
 /** rare: 0 common, 1 rare, 2 jackpot */
@@ -640,7 +643,8 @@ export type Cmd =
   | { t: 'loadout'; w: string[]; a: string[]; n?: number }
   | { t: 'equip'; s: number; n?: number }
   | { t: 'reload'; n?: number }
-  | { t: 'shoot'; to?: string; ry: number; aim?: boolean; n?: number }
+  | { t: 'shoot'; to?: string; ry: number; aim?: boolean; n?: number; x?: number; z?: number }
+  | { t: 'havoc'; k: string; id?: string; n?: number }
   | { t: 'drop'; n?: number }
   | { t: 'pickup'; id: string; n?: number };
 export type Result = { ok: boolean; why?: string; a?: any };
@@ -771,6 +775,8 @@ export class Authority {
         return c.k === 'open' ? stripOpen(this as any, p, c.stake, c.bots) : c.k === 'join' ? stripJoin(this as any, p) : c.k === 'leave' ? stripLeave(this as any, p) : c.k === 'go' ? stripGo(this as any, p) : { ok: false, why: 'unknown' };
       case 'solo':
         return soloCmd(this as any, p, c);
+      case 'havoc':
+        return havocCmd(this as any, p, c);
       case 'shop':
         return shopCmd(this as any, p, c, WEAPONS, ARMORS);
       case 'quit':
@@ -799,7 +805,7 @@ export class Authority {
       case 'reload':
         return this.reload(p);
       case 'shoot':
-        return this.shoot(p, c.to, c.ry, !!c.aim);
+        return this.shoot(p, c.to, c.ry, !!c.aim, c.x, c.z);
       case 'drop':
         return this.drop(p);
       case 'pickup':
@@ -2449,7 +2455,10 @@ export class Authority {
     if (s.now > k.win && !this.atArmory(p))
       return { ok: false, why: 'Change your loadout at an armory: your base or a supply depot (or just after you enter the city).' };
     if (s.now - p.lastHurt < 5) return { ok: false, why: 'Not while you are under fire.' };
-    k.lo = cleanLoadout(c, p.side);
+    const lo = cleanLoadout(c, p.side);
+    // a weapon with a price is bought once at a gun store (stores.ts) before it can go in a loadout
+    for (const id of lo.w) if (id && WEAPONS[id].price > 0 && !ownsGun(p, id)) return { ok: false, why: `Buy the ${WEAPONS[id].name} at a gun store first ($${WEAPONS[id].price.toLocaleString('en-US')}).` };
+    k.lo = lo;
     this.issue(p);
     return { ok: true, a: { lo: k.lo } };
   }
@@ -2516,7 +2525,7 @@ export class Authority {
    * A shot. The authority checks the weapon, the ammunition and the rate, takes the round, and decides the hit itself:
    * the client only says who it was aiming at (`to`, optional) and its facing. Damage, zone and armour are rolled here.
    */
-  shoot(p: Player, to: string | undefined, ry: number, aimed: boolean): Result {
+  shoot(p: Player, to: string | undefined, ry: number, aimed: boolean, ax?: number, az?: number): Result {
     const s = this.s;
     if (p.st !== 'ACTIVE') return { ok: false, why: 'not active' };
     if (p.veh) return { ok: false, why: 'driving' };
@@ -2548,6 +2557,11 @@ export class Authority {
     if (Number.isFinite(ry)) p.ry = ry;
     // shooting gives Destroyers away to the police
     if (p.side === 'v') p.wantedUntil = Math.max(p.wantedUntil, s.now + 30);
+    // N7: a launcher round is a shell in flight, burst by the authority where it lands (havoc.ts)
+    if (w.cls === 'launcher') {
+      const r = launch(this as any, p, Number(ax), Number(az), ry);
+      return { ok: true, a: { m: a.m, hits: 0, ...r.a } };
+    }
     if (!to) return { ok: true, a: { m: a.m, hits: 0 } };
     // a police car (cops.ts): the same range, facing and line-of-sight rules; no hit zones on a car
     if (to.startsWith('u:')) {
@@ -2713,6 +2727,7 @@ export class Authority {
     tickStrip(this as any, dt);
     tickYard(this as any, dt, PRISON.cells);
     tickSolo(this as any);
+    tickHavoc(this as any, dt);
     this.tickPulse();
     this.tickBurn();
     if (s.heats) for (const k of Object.keys(s.heats)) if (now - s.heats[k].t > 600) delete s.heats[k];
@@ -3177,7 +3192,7 @@ export class Authority {
     if (s.taken) for (const k in s.taken) if (s.taken[k] > s.now && taken.length < 200) taken.push(k);
     return {
       now: s.now, seq: s.seq, city: s.city, incidents: s.incidents, officers: s.officers, prison: s.prison, siteCool: s.siteCool, players, events: s.events, items: s.items || {}, taken,
-      units: s.units || {}, blocks: s.blocks || {}, board: s.board || {}, convoy: s.convoy || null, strip: stripView(s.strip), tags: tagsView(s.tags), pulse: s.pulse && s.pulse.st !== 'done' ? s.pulse : null,
+      units: s.units || {}, blocks: s.blocks || {}, board: s.board || {}, convoy: s.convoy || null, strip: stripView(s.strip), tags: tagsView(s.tags), havoc: havocView(s), pulse: s.pulse && s.pulse.st !== 'done' ? s.pulse : null,
       // players' own cars parked in the street (everyone sees them; only the owner can open them)
       parked: Object.values(s.cars || {})
         .filter((c) => c.owner && !c.driver && !c.impound && s.players[c.owner])
