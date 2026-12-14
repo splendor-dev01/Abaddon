@@ -32,7 +32,8 @@ import { gunFired, holdWeapon, sfxCtx } from '../combat/guns';
 import { CHAT, buildCwUi, chatPush, cwBanner, cwToast, updCwUi, updSkirmishHud } from './cwui';
 import { DRIVE, alarmAt, carResult, driving, exitVehicle, snapCar } from '../vehicles/drive';
 import { boomAt, startBurn } from '../vehicles/burn';
-import { inPuppet, setPuppets } from '../vehicles/puppets';
+import { PUPPET_IN, inPuppet, setPuppets } from '../vehicles/puppets';
+import { initPoliceLights } from '../vehicles/emergency';
 import { setTrade, tradeClock, tradeResult } from '../vehicles/trade';
 import { setStrip } from '../vehicles/strip-ui';
 import { CTL } from '../ui/controls';
@@ -1025,53 +1026,12 @@ function buildSiteMarkers() {
   vanBeam.visible = false;
   scene.add(vanRing, vanBeam);
 }
-/* police cars driving from the precinct along the streets, lights flashing */
-type Car = { g: T.Group; path: { x: number; z: number }[]; len: number; t0: number; t1: number; park: { x: number; z: number; yaw: number }; bars: T.Mesh[] };
+/* police cars driving from the precinct along the streets, lights flashing: the modelled cruiser (the same as the
+   one the player can drive), drawn by the puppets (vehicles/puppets.ts) with its light bar and siren
+   (vehicles/emergency.ts) */
+type Car = { path: { x: number; z: number }[]; len: number; t0: number; t1: number; park: { x: number; z: number; yaw: number } };
 const cars = new Map<string, Car>();
-/** Police strobes: a fixed pool, always in the scene (see updCars). */
-const POLICE_POOL = 2;
-const POLICE_LIGHTS: T.PointLight[] = [];
-/** Create the police strobe lights up front (called at start-up, before shaders are compiled). */
-export function initPoliceLights() {
-  if (POLICE_LIGHTS.length) return;
-  for (let i = 0; i < POLICE_POOL; i++) {
-    const l = new T.PointLight('#ff2a2a', 0, 32, 2);
-    scene.add(l);
-    POLICE_LIGHTS.push(l);
-  }
-}
-function carMesh() {
-  const g = new T.Group();
-  const white = new T.MeshStandardMaterial({ color: '#eef0f2', roughness: 0.35, metalness: 0.4 });
-  const navy = new T.MeshStandardMaterial({ color: '#16233f', roughness: 0.4, metalness: 0.4 });
-  const lower = new T.Mesh(new T.BoxGeometry(1.85, 0.62, 4.8), white);
-  lower.position.y = 0.62;
-  const stripe = new T.Mesh(new T.BoxGeometry(1.87, 0.14, 4.82), navy);
-  stripe.position.y = 0.72;
-  const cabin = new T.Mesh(new T.BoxGeometry(1.6, 0.55, 2.4), new T.MeshStandardMaterial({ color: '#0e1216', roughness: 0.12, metalness: 0.7 }));
-  cabin.position.set(0, 1.2, -0.2);
-  const roof = new T.Mesh(new T.BoxGeometry(1.6, 0.06, 2.2), white);
-  roof.position.set(0, 1.5, -0.2);
-  g.add(lower, stripe, cabin, roof);
-  const red = new T.Mesh(new T.BoxGeometry(0.6, 0.12, 0.25), new T.MeshBasicMaterial({ color: '#ff2a2a', toneMapped: false }));
-  red.position.set(-0.34, 1.6, -0.2);
-  const blue = new T.Mesh(new T.BoxGeometry(0.6, 0.12, 0.25), new T.MeshBasicMaterial({ color: '#2a6bff', toneMapped: false }));
-  blue.position.set(0.34, 1.6, -0.2);
-  g.add(red, blue);
-  for (const [x, z] of [
-    [-0.9, 1.5],
-    [0.9, 1.5],
-    [-0.9, -1.5],
-    [0.9, -1.5],
-  ]) {
-    const w = new T.Mesh(new T.CylinderGeometry(0.34, 0.34, 0.24, 14), new T.MeshStandardMaterial({ color: '#111' }));
-    w.rotation.z = Math.PI / 2;
-    w.position.set(x, 0.34, z);
-    g.add(w);
-  }
-  g.traverse((o: any) => o.isMesh && (o.castShadow = true));
-  return { g, bars: [red, blue] };
-}
+export { initPoliceLights };
 function carsFor(v: View, inc) {
   const site = SITES.find((s) => s.id === inc.site);
   const n = Math.ceil(Object.values(v.officers).filter((o) => o.inc === inc.id).length / 2);
@@ -1090,13 +1050,11 @@ function carsFor(v: View, inc) {
     path.push({ x: park.x, z: park.z });
     let len = 0;
     for (let i = 1; i < path.length; i++) len += Math.hypot(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z);
-    const { g, bars } = carMesh();
-    scene.add(g);
     const eta = inc.eta + (backup ? 12 : 0);
     // leave so the drive at sirens' speed ends at the authority's arrival time (staggered a little per car)
     const t1 = eta + k * 0.8;
     const t0 = Math.max(inc.called || v.now, t1 - len / 22);
-    cars.set(key, { g, path, len, t0, t1, park, bars });
+    cars.set(key, { path, len, t0, t1, park });
   }
 }
 function carAt(c: Car, now: number) {
@@ -1181,31 +1139,6 @@ function gunshot(d: number) {
   src.connect(lp).connect(gn).connect(c.destination);
   src.start(t);
 }
-function siren(nearest: number) {
-  const c = ac();
-  if (!c) return;
-  if (!audio.siren) {
-    const o = c.createOscillator();
-    o.type = 'sawtooth';
-    const lfo = c.createOscillator();
-    lfo.frequency.value = 0.35;
-    const lg = c.createGain();
-    lg.gain.value = 320;
-    lfo.connect(lg).connect(o.frequency);
-    o.frequency.value = 960;
-    const lp = c.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 1800;
-    const gn = c.createGain();
-    gn.gain.value = 0;
-    o.connect(lp).connect(gn).connect(c.destination);
-    o.start();
-    lfo.start();
-    audio.siren = { gn };
-  }
-  const target = nearest < 400 ? Math.min(0.05, 2.5 / (40 + nearest)) : 0;
-  audio.siren.gn.gain.setTargetAtTime(target, c.currentTime, 0.3);
-}
 function updVisuals(v: View, dt: number) {
   const now = v.now;
   const me = v.players[CW.link.me];
@@ -1252,63 +1185,32 @@ function updVisuals(v: View, dt: number) {
       vanBeam.position.set(x.x, 60, x.z);
     }
   }
-  // police cars and their lights
-  let nearest = 1e9;
+  // police cars: driving in with lights and siren, then parked at the scene with the lights still going until the
+  // incident has been over a while
   for (const inc of Object.values(v.incidents)) if (inc.called) carsFor(v, inc);
   for (const [key, c] of cars) {
     const incId = key.split(':')[0];
     const inc = v.incidents[incId];
     if (!inc || (isOver(inc) && now - inc.ended > 25)) {
-      scene.remove(c.g);
       cars.delete(key);
       continue;
     }
-    if (now < c.t0) {
-      c.g.visible = false;
-      continue;
-    }
-    c.g.visible = true;
+    if (now < c.t0) continue;
     const p = carAt(c, now);
-    const yaw = p.done ? c.park.yaw : p.yaw;
-    c.g.position.set(p.x, groundAt(p.x, p.z), p.z);
-    c.g.rotation.y += (((yaw - c.g.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI) * Math.min(1, dt * 6);
-    const on = Math.floor(S.time * 6 + c.g.id) % 2 === 0;
-    c.bars[0].visible = on;
-    c.bars[1].visible = !on;
-    if (!isOver(inc)) nearest = Math.min(nearest, Math.hypot(p.x - camera.position.x, p.z - camera.position.z));
+    const driving = !p.done;
+    PUPPET_IN.push({
+      id: 'r:' + key,
+      cls: 'police',
+      color: 0xffffff,
+      x: p.x,
+      z: p.z,
+      hd: p.done ? c.park.yaw : p.yaw,
+      beacons: !isOver(inc) || now - inc.ended < 12,
+      siren: driving && !isOver(inc),
+      fresh: driving && now - c.t0 < 1.2,
+      parked: p.done,
+    });
   }
-  // one flashing light per incident with cars on scene, from a fixed pool: adding or removing a light makes three
-  // recompile every lit material in the city (a freeze of a second or more), so the pool's lights always stay in the
-  // scene and an unused one just has no intensity
-  initPoliceLights();
-  const shown: { at: { x: number; z: number }; d: number }[] = [];
-  for (const inc of Object.values(v.incidents)) {
-    const show = inc.arrived && !(isOver(inc) && now - inc.ended > 25);
-    if (!show) continue;
-    // above the first parked patrol car (not over the storefront, where players stand), a strobe that tints the
-    // street without washing out the view
-    let at: { x: number; z: number } | null = null;
-    for (const [key, c] of cars)
-      if (key.startsWith(inc.id + ':') && c.g.visible) {
-        at = c.g.position;
-        break;
-      }
-    if (at) shown.push({ at, d: Math.hypot(at.x - camera.position.x, at.z - camera.position.z) });
-  }
-  // the pool goes to the incidents nearest the camera
-  shown.sort((a, b) => a.d - b.d);
-  const ph = Math.floor(S.time * 3) % 2;
-  POLICE_LIGHTS.forEach((l, i) => {
-    const s = shown[i];
-    if (!s) {
-      l.intensity = 0;
-      return;
-    }
-    l.position.set(s.at.x, 6, s.at.z);
-    l.color.set(ph ? '#ff2a2a' : '#2a5bff');
-    l.intensity = 90 * (0.5 + 0.5 * Math.abs(Math.sin(S.time * 9)));
-  });
-  siren(live.length ? nearest : 1e9);
   for (let i = tracers.length - 1; i >= 0; i--) {
     const t = tracers[i];
     t.life -= dt;

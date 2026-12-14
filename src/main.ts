@@ -97,6 +97,7 @@ import { applyQuality, updLocation, updStats } from './ui/settings';
 import { DRIVE, DRIVE_DEBUG, driving, updDriving } from './vehicles/drive';
 import { VFX_DEBUG } from './vehicles/fx';
 import { PUPPET_DEBUG, updPuppets } from './vehicles/puppets';
+import { EMERG_DEBUG, updEmergency } from './vehicles/emergency';
 import { TRADE, updTrade } from './vehicles/trade';
 import { updStrip } from './vehicles/strip-ui';
 import { SOLO_DEBUG, updSolo } from './ui/solo-ui';
@@ -375,6 +376,7 @@ function update(dt) {
   updClips(dt, keys);
   updShowroom(dt);
   updCityWar(sdt);
+  updEmergency(sdt);
   updTraffic(sdt);
   updPeds(sdt, S.time);
   updParticles(sdt);
@@ -525,6 +527,7 @@ window.__fl = {
   SOLO: SOLO_DEBUG,
   DANCE: DANCE_DEBUG,
   RIGS: { mkFighter, attachRig, FITS },
+  EMERG: EMERG_DEBUG,
   VFX: VFX_DEBUG,
   BURN: BURN_DEBUG,
   PUP: PUPPET_DEBUG,

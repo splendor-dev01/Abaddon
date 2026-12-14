@@ -336,6 +336,15 @@ taken from map data). They follow the designs in the owner's key art and contain
 - Every piece is fitted to the body at runtime from the skinned mesh in its bind pose (head, chest over the shirt, waist
   over the trousers, upper arms), so nothing is placed by hand per body.
 
+## Police light bars and sirens (`src/vehicles/emergency.ts`)
+
+- Every police car (the drivable one, patrol and pursuit units, roadblocks and the cars answering a City War incident)
+  is the modelled cruiser of the vehicle set; the incident-response cars were grey placeholder boxes before.
+- Flash patterns (quad flash alternating sides, double flash, then both sides) and the wail and yelp siren cycles follow
+  how real emergency lighting and electronic sirens behave in general; no manufacturer's pattern or recording is copied.
+- The siren is synthesised at runtime with WebAudio (no audio files): two oscillators, soft clipping, a horn-speaker
+  resonance, distance volume and muffling, stereo pan and Doppler. Glare flares are a canvas-drawn texture.
+
 ## Splash screen (`index.html` `#loading`)
 
 | Asset | Source | Licence |

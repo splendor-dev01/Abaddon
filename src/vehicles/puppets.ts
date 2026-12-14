@@ -11,14 +11,14 @@ import { STRIP_HD, laneXZ } from '../conflict/strip';
 import type { Look } from '../conflict/rules';
 import { player, S } from '../core/state';
 import { isTouch } from '../core/util';
-import { sfxCtx } from '../combat/guns';
+import { EMERG, lightBar } from './emergency';
 import { Car, DRIVE, EXTRA, disposeCar, loadCarModel, makeCar, place, protos } from './drive';
 import { CLASSES } from './specs';
 import { DANGER } from '../crowds/peds';
 import { YIELD } from '../traffic/traffic';
 
-export type PuppetIn = { id: string; cls: string; color: number; x: number; z: number; hd: number; beacons?: boolean; siren?: boolean; parked?: boolean; look?: Look };
-type Puppet = { lk?: string; id: string; car: Car; tx: number; tz: number; thd: number; vx: number; vz: number; lastT: number; beacons: boolean; siren: boolean; parked: boolean };
+export type PuppetIn = { id: string; cls: string; color: number; x: number; z: number; hd: number; beacons?: boolean; siren?: boolean; fresh?: boolean; parked?: boolean; look?: Look };
+type Puppet = { lk?: string; id: string; car: Car; tx: number; tz: number; thd: number; vx: number; vz: number; lastT: number; beacons: boolean; siren: boolean; fresh?: boolean; parked: boolean; ph: number };
 const PUP = new Map<string, Puppet>();
 const RELEVANT = isTouch ? 160 : 260;
 const MAXN = isTouch ? 6 : 12;
@@ -50,7 +50,7 @@ export function updPuppets(dt: number) {
         continue;
       }
       const car = makeCar(spec, spec.id, q.color >= 0 ? q.color : 0x2a3a5c, q.x, q.z, q.hd, q.look);
-      p = { id: q.id, car, tx: q.x, tz: q.z, thd: q.hd, vx: 0, vz: 0, lastT: now, beacons: !!q.beacons, siren: !!q.siren, parked: !!q.parked };
+      p = { id: q.id, car, tx: q.x, tz: q.z, thd: q.hd, vx: 0, vz: 0, lastT: now, beacons: !!q.beacons, siren: !!q.siren, parked: !!q.parked, ph: phaseOf(q.id) };
       PUP.set(q.id, p);
     }
     // a new sample: estimate the velocity from the last one
@@ -74,12 +74,12 @@ export function updPuppets(dt: number) {
     }
     p.beacons = !!q.beacons;
     p.siren = !!q.siren;
+    p.fresh = !!q.fresh;
     p.parked = !!q.parked;
   }
   // move: towards the extrapolated target (at most 0.4 s ahead), heading eased
   EXTRA.length = 0;
   YIELD.length = 0;
-  let sirenD = 1e9;
   for (const p of PUP.values()) {
     const c = p.car,
       s = c.st;
@@ -107,61 +107,20 @@ export function updPuppets(dt: number) {
     s.steer = 0;
     s.pitch = s.roll = 0;
     place(c);
-    beacons(c, p.beacons, now);
+    lightBar(c, p.beacons, p.ph, c.box.x, c.box.z);
+    if (c.mats.head) c.mats.head.emissiveIntensity = 0.35;
     EXTRA.push(c.box);
     if (p.siren) YIELD.push({ x: c.box.x, z: c.box.z });
-    if (p.siren) sirenD = Math.min(sirenD, Math.hypot(c.box.x - player.x, c.box.z - player.z));
+    if (p.siren) EMERG.sirens.push({ id: p.id, x: c.box.x, z: c.box.z, vx: s.vx, vz: s.vz, fresh: p.fresh });
     // people get out of the way of a car with its lights going
     if (p.siren && spd > 4) DANGER.push({ x: c.box.x, z: c.box.z, r: 10, until: now + 0.5 });
   }
-  unitSiren(sirenD);
 }
-function beacons(c: Car, on: boolean, t: number) {
-  const M = c.mats;
-  const flash = (ph: number) => ((t * 2.2 + ph) % 1) < 0.5;
-  if (M.beacon_R) M.beacon_R.emissiveIntensity = on ? (flash(0) ? 9 : 0.4) : 0.15;
-  if (M.beacon_B) M.beacon_B.emissiveIntensity = on ? (flash(0.5) ? 9 : 0.4) : 0.15;
-  if (M.head) M.head.emissiveIntensity = 0.35;
-}
-// one wail for the nearest police car with its siren on, louder as it comes closer (the player's own police car
-// has its own siren in fx.ts)
-let wail: null | { o: OscillatorNode; g: GainNode; lfo: OscillatorNode } = null;
-function unitSiren(d: number) {
-  const ctx = sfxCtx();
-  if (!ctx) return;
-  const vol = d < 220 ? 0.045 * Math.min(1, 25 / Math.max(25, d)) : 0;
-  if (vol > 0 && !wail) {
-    const o = ctx.createOscillator(),
-      g = ctx.createGain(),
-      lfo = ctx.createOscillator(),
-      lg = ctx.createGain(),
-      lp = ctx.createBiquadFilter();
-    o.type = 'sawtooth';
-    o.frequency.value = 950;
-    lfo.frequency.value = 0.31;
-    lg.gain.value = 330;
-    lfo.connect(lg).connect(o.frequency);
-    lp.type = 'lowpass';
-    lp.frequency.value = 1900;
-    g.gain.value = 0;
-    o.connect(lp).connect(g).connect(ctx.destination);
-    o.start();
-    lfo.start();
-    wail = { o, g, lfo };
-  }
-  if (wail) {
-    wail.g.gain.setTargetAtTime(vol, ctx.currentTime, 0.2);
-    if (vol === 0) {
-      const w = wail;
-      wail = null;
-      setTimeout(() => {
-        try {
-          w.o.stop();
-          w.lfo.stop();
-        } catch {}
-      }, 800);
-    }
-  }
+/** A steady per-car offset so a row of cruisers does not flash in lockstep. */
+function phaseOf(id: string) {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
+  return ((h >>> 0) % 1000) / 1000;
 }
 /** From the City War view: police units, roadblocks, other players' cars. */
 export function setPuppets(v: any, me: string) {

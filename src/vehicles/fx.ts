@@ -8,6 +8,7 @@ import { isTouch } from '../core/util';
 import { S } from '../core/state';
 import { ENV, envHooks } from '../environment/env';
 import { sfxCtx } from '../combat/guns';
+import { EMERG, lightBar } from './emergency';
 import { VehicleState, forwardSpeed, sideSpeed } from './sim';
 import type { DriveSpec } from './specs';
 
@@ -242,16 +243,19 @@ function updSignals(c: { spec: DriveSpec; mats: Record<string, T.MeshStandardMat
     if (into > 0.18) SIG.turned = 1;
     else if (SIG.turned && Math.abs(c.st.steer) < 0.04) SIG.ind = 0;
   }
-  // police: red and blue, a double flash each side
+  // police: the light bar and siren (emergency.ts), both on the Siren button
   if (M.beacon_R || M.beacon_B) {
     const lit = on && SIG.siren;
-    const t = (blinkT * 1.6) % 1;
-    const flash = (p: number) => (t > p && t < p + 0.09) || (t > p + 0.15 && t < p + 0.24);
-    if (M.beacon_R) M.beacon_R.emissiveIntensity = lit && flash(0) ? 9 : lit ? 0.4 : 0.15;
-    if (M.beacon_B) M.beacon_B.emissiveIntensity = lit && flash(0.5) ? 9 : lit ? 0.4 : 0.15;
+    const cc = c as any;
+    lightBar(cc, lit, 0.37, cc.box ? cc.box.x : c.st.x, cc.box ? cc.box.z : c.st.z);
+    if (lit && c.spec.id === 'police') {
+      if (!sirenSince) sirenSince = S.time;
+      EMERG.sirens.push({ id: 'me', x: c.st.x, z: c.st.z, vx: c.st.vx, vz: c.st.vz, fresh: S.time - sirenSince < 0.3 });
+    } else sirenSince = 0;
   }
-  siren(on && SIG.siren && c.spec.id === 'police');
 }
+let sirenSince = 0;
+
 function tick(on: boolean) {
   const ctx = sfxCtx();
   if (!ctx) return;
@@ -266,41 +270,6 @@ function tick(on: boolean) {
   o.start(t);
   o.stop(t + 0.04);
 }
-let sir: null | { o: OscillatorNode; g: GainNode; lfo: OscillatorNode } = null;
-function siren(on: boolean) {
-  const ctx = sfxCtx();
-  if (!ctx) return;
-  if (on && !sir) {
-    // a wail: the pitch sweeps between about 650 and 1350 Hz
-    const o = ctx.createOscillator(),
-      g = ctx.createGain(),
-      lfo = ctx.createOscillator(),
-      lg = ctx.createGain();
-    o.type = 'sawtooth';
-    o.frequency.value = 1000;
-    lfo.frequency.value = 0.38;
-    lg.gain.value = 350;
-    lfo.connect(lg).connect(o.frequency);
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 2400;
-    g.gain.value = 0;
-    o.connect(lp).connect(g).connect(ctx.destination);
-    o.start();
-    lfo.start();
-    g.gain.setTargetAtTime(0.05, ctx.currentTime, 0.1);
-    sir = { o, g, lfo };
-  } else if (!on && sir) {
-    const s = sir;
-    sir = null;
-    s.g.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
-    setTimeout(() => {
-      s.o.stop();
-      s.lfo.stop();
-    }, 500);
-  }
-}
-
 /* ---------------------------------------------------------------- per frame */
 const _w = [
   [0, 1],
@@ -356,7 +325,6 @@ export function updVehicleFx(
     updSignals(c, dt, true);
   } else {
     for (let i = 0; i < 4; i++) last[i] = null;
-    siren(false);
     if (DRIFT.pts > 0) {
       DRIFT.pts = 0;
       DRIFT.mult = 1;
