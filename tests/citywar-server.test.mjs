@@ -378,11 +378,11 @@ async function main() {
   const st = await getStats(await accessToken(ADMIN_SUB));
   ok(
     st.status === 200 &&
-      ['active_players', 'all_time_players', 'all_time_villains', 'active_villains', 'all_time_heroes', 'active_heroes', 'active_accounts'].every((k) =>
-        Number.isInteger(st.body[k]),
+      ['active_players', 'all_time_players', 'all_time_villains', 'active_villains', 'all_time_heroes', 'active_heroes', 'active_accounts', 'all_time_traffic'].every(
+        (k) => Number.isInteger(st.body[k]),
       ) &&
       typeof st.body.updated_at === 'string',
-    'the administrator gets the seven metrics as aggregate counts',
+    'the administrator gets the eight metrics as aggregate counts',
   );
   section('joining, sides and validation');
   const V1 = new Client('Vex', 'v'),

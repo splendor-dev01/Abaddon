@@ -3,7 +3,9 @@
 //   POST /rest/v1/<table>?on_conflict=<col[,col...]>         upsert one row or an array (Prefer: resolution=merge-duplicates)
 //   POST /rest/v1/rpc/war_commit                             adds to the global war like the SQL function (never lowers)
 //   POST /rest/v1/rpc/presence_sync                          replaces one instance's presence rows (admin dashboard)
-//   POST /rest/v1/rpc/admin_statistics                       the seven admin metrics, like the SQL function
+//   POST /rest/v1/rpc/game_visit_open                        one row per device that opened the game (traffic)
+//   POST /rest/v1/rpc/game_visit_play                        marks a device as having actually played
+//   POST /rest/v1/rpc/admin_statistics                       the eight admin metrics, like the SQL function
 //   POST /auth/v1/token?grant_type=password|refresh_token    issues an access token (needs $TOKEN_KEY_FILE; the key
 //                                                            that serves /auth/v1/.well-known/jwks.json's other half)
 //   POST /auth/v1/logout                                    204, always
@@ -25,6 +27,7 @@ const PK = {
   auth_users: 'id',
   admin_users: 'user_id',
   player_presence: 'instance_id,player_id',
+  game_visits: 'device_id',
 };
 const WAR_COLS = ['h', 'v', 'ops_h', 'ops_v', 'arrests', 'escapes', 'flips_h', 'flips_v'];
 let db = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
@@ -65,8 +68,9 @@ async function signToken(sub, email) {
 }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/* The seven metrics, mirrored from public.admin_statistics (supabase/migrations/20261214120000_admin_dashboard.sql).
-   auth_users stands in for auth.users; counts and the presence timeout behave the same way. */
+/* The eight metrics, mirrored from public.admin_statistics (supabase/migrations/20261214140000_game_traffic.sql).
+   auth_users stands in for auth.users; game_visits is the device table (opened = traffic, played = players);
+   counts and the presence timeout behave the same way. */
 function adminStatistics(presenceSeconds) {
   const timeout = Math.min(3600, Math.max(10, Number(presenceSeconds) || 120)) * 1000;
   const users = Object.values(db.auth_users || {});
@@ -93,14 +97,17 @@ function adminStatistics(presenceSeconds) {
     (!!u.email_confirmed_at || (!u.confirmation_sent_at && !u.invited_at));
   const anonIds = new Set(users.filter((u) => !registered(u)).map((u) => u.id));
   const factioned = progress.filter((p) => !anonIds.has(p.user_id));
+  // the two device numbers: every device that opened the game (traffic) and every device that played
+  const visits = Object.values(db.game_visits || {});
   return {
     active_players: rows.length,
-    all_time_players: users.filter(registered).length,
+    all_time_players: visits.filter((v) => v.played_at).length,
     all_time_villains: factioned.filter((p) => p.side === 'v').length,
     active_villains: rows.filter((r) => r.side === 'v').length,
     all_time_heroes: factioned.filter((p) => p.side === 'h').length,
     active_heroes: rows.filter((r) => r.side === 'h').length,
     active_accounts: users.filter(eligible).length,
+    all_time_traffic: visits.length,
     updated_at: new Date().toISOString(),
   };
 }
@@ -207,6 +214,37 @@ const handler = async (req, res) => {
         uid = String(r.user_id);
       table[p_instance + '|' + pid] = { instance_id: p_instance, player_id: pid, user_id: uid, side, last_seen: now };
     }
+    save();
+    res.writeHead(204);
+    return res.end();
+  }
+  // the traffic pipeline: a page open (public beacon, rate-limited host-side) and the server's own "played"
+  if (u.pathname === '/rest/v1/rpc/game_visit_open' && req.method === 'POST') {
+    if (!secretOk(req)) return (res.writeHead(401), res.end('{"message":"Invalid API key"}'));
+    const { p_device } = JSON.parse((await readBody(req)) || '{}');
+    if (typeof p_device !== 'string' || !/^[A-Za-z0-9_-]{16,40}$/.test(p_device))
+      return (res.writeHead(400), res.end('{"message":"bad device id"}'));
+    const table = (db.game_visits ||= {});
+    const now = new Date().toISOString();
+    if (table[p_device]) table[p_device].last_seen = now;
+    else table[p_device] = { device_id: p_device, opened_at: now, last_seen: now, played_at: null, user_id: null };
+    save();
+    res.writeHead(204);
+    return res.end();
+  }
+  if (u.pathname === '/rest/v1/rpc/game_visit_play' && req.method === 'POST') {
+    if (!secretOk(req)) return (res.writeHead(401), res.end('{"message":"Invalid API key"}'));
+    const { p_device, p_user } = JSON.parse((await readBody(req)) || '{}');
+    if (typeof p_device !== 'string' || !/^[A-Za-z0-9_-]{16,40}$/.test(p_device))
+      return (res.writeHead(400), res.end('{"message":"bad device id"}'));
+    const table = (db.game_visits ||= {});
+    const now = new Date().toISOString();
+    const row = table[p_device] || { device_id: p_device, opened_at: now, last_seen: now, played_at: null, user_id: null };
+    if (!row.played_at) row.played_at = now; // first play wins, like coalesce(played_at, now())
+    const uid = p_user && UUID.test(String(p_user)) && db.auth_users && db.auth_users[String(p_user)] ? String(p_user) : null;
+    if (uid && !row.user_id) row.user_id = uid; // first account link wins
+    row.last_seen = now;
+    table[p_device] = row;
     save();
     res.writeHead(204);
     return res.end();

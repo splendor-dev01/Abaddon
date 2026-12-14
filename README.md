@@ -43,7 +43,7 @@ Shift to run, Space, mouse, wheel, Tab, R for rain, H for the help panel. The vi
 | `src/globe/` | The opening Earth and city markers |
 | `src/ui/` | HUD, input (keyboard, mouse, touch), character builder and wardrobe, command center, settings and stats, minimap |
 | `src/net/` | Live presence through the claude.ai artifact `room` capability (works only inside claude.ai), recruit button |
-| `admin.html`, `src/admin/` | The private admin dashboard (`/admin`): seven live player statistics for announcements; see `docs/ADMIN_DASHBOARD.md` |
+| `admin.html`, `src/admin/` | The private admin dashboard (`/admin`): eight live player statistics for announcements; see `docs/ADMIN_DASHBOARD.md` |
 | `reference/` | The original single-file prototype, kept unchanged as the behavioral baseline |
 | `scripts/screenshots.mjs` | Headless browser tour that captures screenshots and render stats |
 | `tools/characters/` | Character build pipeline (headless Blender): `build_humans.py`, `outfits.py`; dev pages `viewer.html`, `skins.html` |

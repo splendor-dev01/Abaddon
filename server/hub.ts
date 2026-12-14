@@ -59,6 +59,9 @@ export type HubOpts = {
   war?: { totals?: Partial<WarTotals> | null; history?: HistoryRow[] | null };
   /** A player connected or disconnected. The host uses it to refresh the admin dashboard's presence (server/presence.ts). */
   onClientsChange?: () => void;
+  /** A device completed the handshake: the host reports it to the admin dashboard's traffic counter
+   * (server/admin.ts makePlayReporter → SQL game_visit_play). Blank sub = a guest device. */
+  onPlayed?: (device: string, sub: string) => void;
 };
 type Client = { sock: Sock; id: string; sub: string; chatAt: number; known: Set<string>; last: number; sent?: Map<string, string> };
 
@@ -363,6 +366,10 @@ export class Hub {
     this.clients.add(cl);
     this.seen[id] = real();
     this.dirty = true;
+    // the device that just played (sent with the hello by the game page): reported to the traffic counter as
+    // "actually played" — the authority's own confirmation, not a client claim. Malformed ids are ignored.
+    const device = typeof d.device === 'string' && /^[A-Za-z0-9_-]{16,40}$/.test(d.device) ? d.device : '';
+    if (device && this.opts.onPlayed) this.opts.onPlayed(device, acct ? acct.sub : '');
     this.opts.onClientsChange && this.opts.onClientsChange();
     sock.send(JSON.stringify({ t: 'welcome', id, side: p.side, account: !!acct, why: r.ok ? '' : r.why }));
     sock.send(JSON.stringify({ t: 'war', war: this.war.summary(), history: this.war.history }));

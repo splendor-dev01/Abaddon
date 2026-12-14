@@ -22,7 +22,7 @@ import { Hub, basesFromGrid } from '../server/hub.ts';
 import type { Saved, Progress } from '../server/hub.ts';
 import type { HistoryRow, WarTotals } from '../server/war.ts';
 import { makeVerifier } from '../server/auth.ts';
-import { makeSupabaseDb, makeStatisticsHandler } from '../server/admin.ts';
+import { makeSupabaseDb, makeStatisticsHandler, makeTrackHandler, makePlayReporter } from '../server/admin.ts';
 import { makePresenceSync } from '../server/presence.ts';
 import { makeWalls } from '../src/conflict/walls.ts';
 import { CFG } from '../src/conflict/rules.ts';
@@ -98,9 +98,33 @@ function statistics(env: Env) {
   return statsHandler;
 }
 
+// POST /api/track: the traffic beacon from the game page (one device id per browser, posted the moment the
+// page opens — splash screen included). Built once per Supabase configuration, like the statistics handler.
+let trackKey = '';
+let trackHandler: ReturnType<typeof makeTrackHandler> | null = null;
+function track(env: Env) {
+  const k = (env.SUPABASE_URL || '') + '|' + (env.SUPABASE_SERVICE_KEY || '');
+  if (k !== trackKey || !trackHandler) {
+    trackKey = k;
+    trackHandler = makeTrackHandler({
+      db: env.SUPABASE_URL && env.SUPABASE_SERVICE_KEY ? makeSupabaseDb(env.SUPABASE_URL, env.SUPABASE_SERVICE_KEY) : null,
+      log: (s) => console.log('[abaddon] ' + s),
+    });
+  }
+  return trackHandler;
+}
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const path = new URL(req.url).pathname;
+    // the traffic beacon: public, rate-limited, accepts nothing but a device id (server/admin.ts)
+    if (path === '/api/track') {
+      if (req.method !== 'POST') return new Response(JSON.stringify({ error: 'POST only' }), { status: 405, headers: JSONH });
+      const body = await req.text().catch(() => '');
+      const r = await track(env).handle(body.length > 1024 ? null : body, req.headers.get('cf-connecting-ip') || 'x');
+      if (r.status === 204) return new Response(null, { status: 204 });
+      return new Response(JSON.stringify(r.body || {}), { status: r.status, headers: JSONH });
+    }
     // the admin dashboard: statistics (JSON, authorized administrators only) and its page (static, from dist/)
     if (path === '/admin/api/statistics') {
       const r = await statistics(env).handle(
@@ -230,6 +254,8 @@ export class CityWar extends DurableObject<Env> {
             log: (s) => console.log('[citywar] ' + s),
           })
         : null;
+    // "this device actually played" for the dashboard's player counter — same Supabase condition as presence
+    const play = url && this.key() ? makePlayReporter({ db: (p, i) => this.db(p, i), log: (s) => console.log('[citywar] ' + s) }) : null;
     this.hub = new Hub(basesFromGrid(md.grid), saved, {
       scale: Number(this.env.CITYWAR_TIME_SCALE) || 1,
       maxPlayers: Number(this.env.CITYWAR_MAX_PLAYERS) || undefined,
@@ -238,6 +264,7 @@ export class CityWar extends DurableObject<Env> {
       loadProgress: this.saving === 'supabase' ? (sub) => this.loadProgress(sub) : undefined,
       war,
       onClientsChange: this.presence ? () => this.presence!.changed(this.hub) : undefined,
+      onPlayed: play || undefined,
     });
     console.log(`[citywar] started; ${saved ? 'loaded the saved city' : 'new city'}; saving: ${this.saving}`);
   }

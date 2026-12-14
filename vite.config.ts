@@ -35,7 +35,8 @@ export default defineConfig(({ mode }) => {
     server: {
       host: true,
       allowedHosts: true,
-      proxy: { '/admin/api': 'http://localhost:8787' },
+      // /admin/api owns the statistics, /api/track the traffic beacon — both belong to the City War server
+      proxy: { '/admin/api': 'http://localhost:8787', '/api': 'http://localhost:8787' },
     },
   };
 });
