@@ -66,6 +66,7 @@ import { cleanSkin } from './characters/skins';
 import { resetBots } from './combat/ai';
 import { FAULT_C, updBlood, updFlash, updParticles, updRings } from './combat/effects';
 import { updImpacts, IMPACT_STAT, bulletImpact } from './combat/impacts';
+import { updLock, updPain } from './combat/meleefx';
 import { KC, updKillCam, killCam, cancelKillCam } from './combat/killcam';
 import { buildingAt } from './world/collision';
 import { FIGHTERS, attachRig, mkFighter } from './combat/fighters';
@@ -73,7 +74,7 @@ import { FITS } from './characters/gear';
 import { keys } from './combat/player';
 import { separate, updFighter } from './combat/simulate';
 import { LEGACY_LIGHT, camera, renderer, scene } from './core/renderer';
-import { S, cam, player, setPlayer } from './core/state';
+import { S, cam, input, player, setPlayer } from './core/state';
 import { $, HERO, VILL, clamp, fail, isTouch, lerp, nextFrame } from './core/util';
 import { resize } from './core/viewport';
 import { gunFired, holdWeapon } from './combat/guns';
@@ -395,6 +396,11 @@ function update(dt) {
   updParticles(sdt);
   updBlood(sdt);
   updImpacts(sdt);
+  if (player) {
+    updPain(player.hp / (player.max || 100), S.mode === 'play' && player.dead <= 0 && !player.inPrison, dt);
+    if (player.lockT > 0) player.lockT -= dt;
+    updLock(player.lockT > 0 && S.mode === 'play' && !GUN_IN.firearm ? player.lock : null, (player.lock && player.lock.gy) || 0, dt);
+  }
   updRings(sdt);
   updRain(dt);
   updBillboards(dt, ENV.night);
@@ -495,6 +501,9 @@ import { FSTAT } from './street/facades';
 import { GUN_IN } from './combat/gunInput';
 import { TSTAT } from './world/streaming';
 window.__fl = {
+  get INPUT() {
+    return input;
+  },
   KC,
   IMPACT_STAT,
   get W1() {

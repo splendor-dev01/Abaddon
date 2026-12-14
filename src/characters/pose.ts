@@ -17,6 +17,7 @@ const ATTACK_CLIP = {
   s: 'jump',
   e: 'punch',
   h: 'guard',
+  hk: 'punch',
 };
 const _up = new T.Vector3(0, 1, 0);
 /** Height of the dodge roll's pivot above the feet (m): about the hips of a tucked body. */
@@ -122,6 +123,25 @@ export function strikeOverlay(h, k: string, u: number, side: T.Vector3) {
       .lerp(dirOf(_d3, _fw, side, -0.25, 1, 0.12), sw)
       .normalize();
     aim(h, 'RightForeArm', 'RightHand', _d2, 0.95 * w);
+  } else if (k === 'hk') {
+    // W2: the hook. The arm stays bent at about ninety degrees, elbow up at shoulder height; the power comes from the
+    // hips and shoulders turning, so the whole torso whips round and carries the fist into the side of the head.
+    const w = env(u, 0.04, 0.26, 0.55, 0.9);
+    const sw = env(u, 0.12, 0.4, 0.55, 0.9);
+    h.addWorldRot('Spine', _up, 0.5 * sw - 0.22 * (w - sw));
+    h.addWorldRot('Spine1', _up, 0.36 * sw - 0.14 * (w - sw));
+    h.addWorldRot('Spine', side, 0.08 * sw);
+    root.updateMatrixWorld(true);
+    // upper arm: out to the right at shoulder height, swinging round to the front
+    dirOf(_d1, _fw, side, 0.2, -1, 0.1)
+      .lerp(dirOf(_d3, _fw, side, 0.85, -0.45, 0.12), sw)
+      .normalize();
+    aim(h, 'RightArm', 'RightForeArm', _d1, 0.95 * w);
+    // forearm: square to the upper arm, pointing across the body to the target's head
+    dirOf(_d2, _fw, side, 0.85, 0.35, 0.12)
+      .lerp(dirOf(_d3, _fw, side, 0.45, 0.95, 0.1), sw)
+      .normalize();
+    aim(h, 'RightForeArm', 'RightHand', _d2, 0.95 * w);
   } else if (k === 'h') {
     const grab = env(u, 0, 0.24, 0.72, 0.96);
     const back = env(u, 0.06, 0.28, 0.3, 0.42);
@@ -151,6 +171,47 @@ const _x = new T.Vector3(),
 function react(h, r, n: string, dur: number) {
   h.playOnce(n, dur);
   r.react = { n, t: dur };
+}
+/**
+ * W2: the body answers the blow that landed, the way it does in a real fight (and in the owner's reference videos):
+ * a straight punch snaps the head back along the line of the punch, a hook turns the head and neck sideways, a kick to
+ * the body folds the torso over it, a headbutt throws the head back hard. A fast snap, then the slower recovery.
+ */
+const _bd = new T.Vector3(),
+  _ax = new T.Vector3();
+function hitReaction(h, f) {
+  const max = f.hurtMax || 0.34;
+  const u = clamp(1 - f.hurt / max, 0, 1);
+  const snap = u < 0.14 ? ease(u / 0.14) : 1 - ease((u - 0.14) / 0.86);
+  _bd.set(f.hitX, 0, f.hitZ).normalize(); // from the attacker towards this body
+  _ax.crossVectors(_up, _bd).normalize(); // rotating about this tips a bone along the blow
+  const k = f.hitK;
+  if (k === 'k' || k === 'b2') {
+    // winded: folded over the kick, head down, knees giving a little
+    h.addWorldRot('Spine', _ax, -0.42 * snap);
+    h.addWorldRot('Spine1', _ax, -0.3 * snap);
+    h.addWorldRot('Neck', _ax, -0.18 * snap);
+  } else if (k === 'hk' || k === 'e') {
+    // the head is turned by the blow and the neck follows; the shoulders lean away
+    const sg = f.hitS || 1;
+    h.addWorldRot('Head', _up, 0.62 * snap * sg);
+    h.addWorldRot('Neck', _up, 0.3 * snap * sg);
+    h.addWorldRot('Neck', _ax, 0.22 * snap);
+    h.addWorldRot('Spine1', _ax, 0.16 * snap);
+  } else if (k === 'h') {
+    h.addWorldRot('Head', _ax, 0.75 * snap);
+    h.addWorldRot('Neck', _ax, 0.45 * snap);
+    h.addWorldRot('Spine1', _ax, 0.2 * snap);
+  } else if (k === 's') {
+    h.addWorldRot('Spine', _ax, 0.38 * snap);
+    h.addWorldRot('Spine1', _ax, 0.2 * snap);
+  } else {
+    // a straight punch to the face: the head snaps back along the punch, the chin up, the body rocks back with it
+    h.addWorldRot('Head', _ax, 0.55 * snap);
+    h.addWorldRot('Neck', _ax, 0.35 * snap);
+    h.addWorldRot('Spine1', _ax, 0.14 * snap);
+    h.addWorldRot('Spine', _ax, 0.08 * snap);
+  }
 }
 export function pose(f, dt) {
   const r = f.rig,
@@ -285,9 +346,12 @@ export function pose(f, dt) {
   // character's lateral axis (+X is the character's left) in world space
   _x.set(1, 0, 0).applyQuaternion(r.root.getWorldQuaternion(_q));
   if (f.hurt > 0) {
-    const k = f.hurt / 0.3;
-    h.addWorldRot('Spine', _x, -0.35 * k);
-    h.addWorldRot('Neck', _x, 0.3 * k);
+    if (f.hitK !== undefined && (f.hitX || f.hitZ)) hitReaction(h, f);
+    else {
+      const k = f.hurt / 0.3;
+      h.addWorldRot('Spine', _x, -0.35 * k);
+      h.addWorldRot('Neck', _x, 0.3 * k);
+    }
   }
   if (f.dodge > 0) {
     // tuck for the roll: back and neck curl forward, thighs come up to the chest (on top of the crouched jump pose), so

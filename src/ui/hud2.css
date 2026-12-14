@@ -411,3 +411,6 @@ body.phone-open #shopCard,body.phone-open #soloCard,body.phone-open #hvCard,body
 #kcam.on .kl { opacity: .92; }
 #kcam .ks { position: absolute; right: 18px; bottom: calc(11vh - 30px); font: 600 12px system-ui, sans-serif; color: rgba(255,255,255,.6); letter-spacing: .08em; }
 body.killcam #hud, body.killcam #touch, body.killcam #abaddon-hud, body.killcam #gunHud, body.killcam #pad, body.killcam #steer, body.killcam #hxQuick, body.killcam #plStrip, body.killcam #pulsePill, body.killcam #mini, body.killcam #cwPrompt, body.killcam #vehPrompt, body.killcam #vehHud, body.killcam #shopCard, body.killcam #soloCard, body.killcam #hvCard, body.killcam #stripCard, body.killcam #plCard, body.killcam #actSheet, body.killcam #phone { opacity: 0 !important; transition: opacity .15s; pointer-events: none; }
+
+/* W2: the edges of the screen pulse red as the player's health runs low (combat/meleefx.ts) */
+#pain { position: fixed; inset: 0; z-index: 20; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, rgba(120,0,0,0) 48%, rgba(130,0,0,.55) 82%, rgba(90,0,0,.85) 100%); }

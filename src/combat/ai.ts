@@ -104,7 +104,13 @@ export function botAI(f, dt) {
       turn(f, Math.atan2(g.x - f.x, g.z - f.z), dt, 14);
       if (f.cd <= 0) {
         startAttack(f, Math.random() < 0.7 ? 'b1' : 'b2');
-        f.cd = 1.1 + Math.random() * 1.1;
+        // W2: fighters throw blows in twos and threes, then reset: a quick follow-up now and then, else a pause
+        f.chain = (f.chain || 0) + 1;
+        if (f.chain < 3 && Math.random() < 0.45) f.cd = 0.72 + Math.random() * 0.2;
+        else {
+          f.chain = 0;
+          f.cd = 1.1 + Math.random() * 1.1;
+        }
       }
     } else if (d < 5) {
       const nx = (g.x - f.x) / d,

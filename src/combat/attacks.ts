@@ -8,8 +8,9 @@ import { feedLine } from '../ui/hud';
 import { pushOut } from '../world/collision';
 import { MON_R } from '../world/coreMarker';
 import { onLand } from '../world/land';
-import { FAULT_C, bloodBurst, flashHurt, popup, ring, sparkBurst } from './effects';
+import { FAULT_C, bloodBurst, bloodPool, flashHurt, popup, ring, sparkBurst } from './effects';
 import { FIGHTERS } from './fighters';
+import { blowSound, impactFlash, swingSound } from './meleefx';
 /* attacks */
 export const ATK = {
   p1: { dur: 0.36, hit: 0.13, dmg: 12, rng: 2.1, arc: 0.35, kn: 3.4, lunge: 2.6 },
@@ -21,13 +22,17 @@ export const ATK = {
   // close-range strikes: an elbow (short, hard, inside a punch's reach) and a headbutt (closest, hardest)
   e: { dur: 0.44, hit: 0.17, dmg: 16, rng: 1.75, arc: 0.4, kn: 4.2, lunge: 2.0 },
   h: { dur: 0.52, hit: 0.24, dmg: 22, rng: 1.45, arc: 0.5, kn: 5.2, lunge: 2.4 },
+  // W2: the hook, third blow of the chain (jab, cross, hook, roundhouse): the arm bent at ninety degrees, the hips and
+  // shoulders whipping it round into the side of the head
+  hk: { dur: 0.42, hit: 0.17, dmg: 15, rng: 2.0, arc: 0.4, kn: 4.6, lunge: 2.2 },
 };
-export const ACODE = { p1: 1, p2: 2, k: 3, s: 4, b1: 1, b2: 3, e: 5, h: 6 },
-  KFROM = [null, 'p1', 'p2', 'k', 's', 'e', 'h'];
+export const ACODE = { p1: 1, p2: 2, k: 3, s: 4, b1: 1, b2: 3, e: 5, h: 6, hk: 7 },
+  KFROM = [null, 'p1', 'p2', 'k', 's', 'e', 'h', 'hk'];
 export function startAttack(f, k, visualOnly?) {
   const d = ATK[k];
   Object.assign(lastFight, { x: f.x, z: f.z, t: S.time });
   f.atk = { k, t: 0, done: !!visualOnly, d };
+  if (k !== 's') swingSound(k, f.x, f.z);
   if (!visualOnly && d.lunge) {
     f.vx += Math.sin(f.yaw) * d.lunge;
     f.vz += Math.cos(f.yaw) * d.lunge;
@@ -98,6 +103,13 @@ export function hit(att, tg, dmg, kx, kz, kn, strong) {
     return;
   }
   const mine = att.type === 'player' || tg.type === 'player';
+  // W2: what struck them and from where, so the body answers the blow (pose.ts), and the sound and flash of contact
+  const ak = att.atk ? att.atk.k : 'p1';
+  tg.hitK = ak;
+  tg.hitX = kx;
+  tg.hitZ = kz;
+  blowSound(ak, strong, tg.x, tg.z);
+  impactFlash(tg.x - kx * 0.25, (tg.y || 0) + (ak === 'k' || ak === 'b2' ? 1.15 : 1.6), tg.z - kz * 0.25, strong);
   const cw = !!(CW_HOOK.hit && CW_HOOK.on() && att.cw && tg.cw);
   if (cw && !CW_HOOK.hit(att, tg, dmg)) return;
   if (tg.type === 'remote' && !cw) {
@@ -117,13 +129,19 @@ export function hit(att, tg, dmg, kx, kz, kn, strong) {
   // a real blow: a puff of dust/sweat and, on hard hits, blood
   sparkBurst(tg.x, 1.4, tg.z, '#d9d2c4', strong ? 6 : 4, 3);
   bloodBurst(tg.x, 1.45, tg.z, kx, kz, strong ? 10 : 4);
+  // W2: hard blows leave blood on the street where the fight was
+  if (strong && Math.random() < 0.45) bloodPool(tg.x + kx * 0.6, 0, tg.z + kz * 0.6, 0.22 + Math.random() * 0.18, 150);
   if (tg.hurtImm <= 0) {
     tg.hurt = strong ? 0.34 : 0.22;
+    tg.hurtMax = tg.hurt;
+    tg.hitS = ak === 'hk' ? 1 : -1;
     tg.hurtImm = 0.55;
     if ((tg.atk && tg.type !== 'player') || strong) tg.atk = null;
   }
   if (mine) {
-    S.hitstop = Math.max(S.hitstop, strong ? 0.07 : 0.04);
+    // the impact freezes the frame for a moment: longer for the heavy blows (the fight reads as weight, not floaty)
+    S.hitstop = Math.max(S.hitstop, strong ? 0.11 : ak === 'hk' || ak === 'p2' ? 0.065 : 0.05);
+    if (att.type === 'player') shake(strong ? 0.16 : 0.07);
   }
   if (tg.type === 'player') {
     shake(0.25);
