@@ -122,9 +122,9 @@ export function updVehHud() {
     p =
       DRIVE.garage.name +
       ': ' +
-      (DRIVE.garage.price ? (isTouch ? '' : 'R · ') + `repair about ${DRIVE.garage.price} credits · ` : '') +
+      (DRIVE.garage.price ? (isTouch ? '' : 'R · ') + `repair about $${DRIVE.garage.price} · ` : '') +
       (isTouch ? '' : 'P · ') +
-      `respray ${CFG.respray} credits`;
+      `respray $${CFG.respray}`;
   else if (!isTouch && S.mode === 'play' && DRIVE.phase === 'foot' && DRIVE.near && !DRIVE.busy()) p = 'F · ' + DRIVE.near.label;
   else if (!isTouch && on && keysHintLeft() && Math.hypot(DRIVE.car!.st.vx, DRIVE.car!.st.vz) < 0.5 && S.time % 12 < 4) p = 'F get out · V camera · L lights · H horn · Space handbrake · Q/E indicators · X hazards' + (DRIVE.car!.spec.id === 'police' ? ' · G siren' : '');
   if (p !== lastP) {

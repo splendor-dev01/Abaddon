@@ -30,7 +30,7 @@ let shownCash = 0,
   objT = 0;
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** Money amounts in any message become dollars: "240 credits" -> "$240". */
+/** Money amounts in any message become dollars: "$240" -> "$240". */
 export function dollars(s: string) {
   return String(s).replace(/(\d[\d,]*)\s+credits?\b/g, (_, n) => '$' + n);
 }

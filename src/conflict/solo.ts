@@ -280,7 +280,7 @@ export function soloCmd(A: SoloHost, p: any, c: { k?: string; id?: string }): R 
     const rec = soloOf(p);
     if (c.k === 'buy') {
       if (rec.biz[id]) return { ok: false, why: 'It is already yours.' };
-      if (p.cash < b.price) return { ok: false, why: `It costs ${b.price} credits.` };
+      if (p.cash < b.price) return { ok: false, why: `It costs $${b.price}.` };
       charge(A, p, b.price, 'biz', `Bought ${b.name}`);
       rec.biz[id] = s.now;
       bump(p, 'bizBought');
@@ -292,7 +292,7 @@ export function soloCmd(A: SoloHost, p: any, c: { k?: string; id?: string }): R 
     if (n < 1) return { ok: false, why: 'The safe is empty. Come back later.' };
     rec.biz[id] = s.now;
     pay(A, p, n, 'c', 'biz', `Takings from ${b.name}`);
-    A.ev('solo', `You emptied the safe at ${b.name}: +${n} credits.`, { to: p.id, x: b.x, z: b.z });
+    A.ev('solo', `You emptied the safe at ${b.name}: +$${n}.`, { to: p.id, x: b.x, z: b.z });
     return { ok: true, a: { id, n } };
   }
   return { ok: false, why: 'bad command' };
@@ -334,7 +334,7 @@ export function soloMove(A: SoloHost, p: any, ox: number, oz: number, x: number,
     }
     A.ev(
       'cam',
-      `${c.name}: clocked at ${kmh} km/h${kmh > pb ? (record ? '. A new record for this camera!' : '. A personal best.') : ` (your best ${pb})`}${paid ? ` +${paid} credits to your bank.` : ''}`,
+      `${c.name}: clocked at ${kmh} km/h${kmh > pb ? (record ? '. A new record for this camera!' : '. A personal best.') : ` (your best ${pb})`}${paid ? ` +$${paid} to your bank.` : ''}`,
       {
         to: p.id,
         x: c.x,
@@ -372,13 +372,13 @@ export function tickSolo(A: SoloHost) {
       pay(A, p, SOLO.markPay, 'b', 'mark', `Found ${l.name}`);
       A.ev(
         'mark',
-        `Landmark found: ${l.name} (${rec.mk.length}/${LANDMARKS.length}). +${SOLO.markPay} credits to your bank.`,
+        `Landmark found: ${l.name} (${rec.mk.length}/${LANDMARKS.length}). +$${SOLO.markPay} to your bank.`,
         { to: p.id, x: l.x, z: l.z },
       );
       if (rec.mk.length === LANDMARKS.length) {
         pay(A, p, SOLO.markAll, 'b', 'mark', 'Every Midtown landmark');
         A.ev('solo', `${p.name} has found every Midtown landmark.`, { x: l.x, z: l.z, by: p.id });
-        A.ev('mark', `Every landmark in Midtown found! +${SOLO.markAll} credits to your bank.`, { to: p.id });
+        A.ev('mark', `Every landmark in Midtown found! +$${SOLO.markAll} to your bank.`, { to: p.id });
       }
     }
     // rank: from the stats the authority keeps; each new rank pays once
@@ -389,7 +389,7 @@ export function tickSolo(A: SoloHost) {
       let n = 0;
       for (let k = had + 1; k <= r; k++) n += 50 * k;
       pay(A, p, n, 'b', 'rank', `Rank ${r}`);
-      A.ev('rank', `Rank ${r}: ${RANKS[r - 1]}. +${n} credits paid into your bank.`, { to: p.id });
+      A.ev('rank', `Rank ${r}: ${RANKS[r - 1]}. +$${n} paid into your bank.`, { to: p.id });
     }
   }
 }
@@ -422,7 +422,7 @@ function finishTag(A: SoloHost, p: any, spot: (typeof TAG_SPOTS)[number]) {
       : `${p.name} scrubbed the box at ${spot.name} clean. Marked boxes left: ${v}, clean: ${h}.`,
     { x: spot.x, z: spot.z, by: p.id },
   );
-  if (paid) A.ev('solo', `+${paid} credits.`, { to: p.id });
+  if (paid) A.ev('solo', `+$${paid}.`, { to: p.id });
 }
 
 /** What everyone sees: who holds each box. Each player's own record is in their stats. */

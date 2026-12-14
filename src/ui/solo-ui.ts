@@ -474,11 +474,11 @@ function render() {
     html =
       `<div class="sh"><b>${own ? 'YOUR SHOP' : 'FOR SALE'}</b><small>${esc(b.name)}</small><button data-a="x" aria-label="Close">×</button></div>` +
       (own
-        ? `<p class="sl">Takings: <b>${fmt(b.hr)}</b> credits an hour, into a safe that holds ${fmt(cap)} (${SOLO.bizCap} hours). Come back to empty it.</p>` +
+        ? `<p class="sl">Takings: <b>$${fmt(b.hr)}</b> an hour, into a safe that holds ${fmt(cap)} (${SOLO.bizCap} hours). Come back to empty it.</p>` +
           `<div class="pot">In the safe <b>$${fmt(safe)}</b></div><button class="go" data-a="collect" data-id="${id}"${safe < 1 ? ' disabled' : ''}>Empty the safe</button>`
-        : `<p class="sl">A corner business of your own. It takes <b>${fmt(b.hr)}</b> credits an hour into its safe (up to ${SOLO.bizCap} hours' worth) while you do other things.</p>` +
+        : `<p class="sl">A corner business of your own. It takes <b>$${fmt(b.hr)}</b> an hour into its safe (up to ${SOLO.bizCap} hours' worth) while you do other things.</p>` +
           `<div class="pot">Price <b>$${fmt(b.price)}</b></div><button class="go" data-a="buy" data-id="${id}"${(SOLOV.me.cash || 0) < b.price ? ' disabled' : ''}>Buy · $${fmt(b.price)}</button>`) +
-      `<p class="fine">A made-up business. Credits are in-game only.</p>`;
+      `<p class="fine">A made-up business. Money is in-game only.</p>`;
   } else {
     const t = TAG_SPOTS.find((q) => q.id === id)!;
     const h = SOLOV.tags[id];
@@ -507,7 +507,7 @@ function render() {
       `<div class="sh"><b>SIGNAL BOX</b><small>${esc(t.name)}</small><button data-a="x" aria-label="Close">×</button></div>` +
       `<p class="sl">${!h ? 'Clean.' : h.side === 'v' ? `Tagged by ${esc(h.by)}.` : `Scrubbed by ${esc(h.by)}.`} The Destroyers' mark is on ${held} of ${TAG_SPOTS.length} boxes in Midtown.</p>` +
       act +
-      `<p class="fine">${sd === 'v' ? 'Destroyers tag boxes; Heroes scrub them.' : 'Heroes scrub the boxes the Destroyers tag.'} +${SOLO.tagPay} credits a box, a few times a day.</p>`;
+      `<p class="fine">${sd === 'v' ? 'Destroyers tag boxes; Heroes scrub them.' : 'Heroes scrub the boxes the Destroyers tag.'} +$${SOLO.tagPay} a box, a few times a day.</p>`;
   }
   if (html !== lastHtml) {
     card!.innerHTML = html;
@@ -579,7 +579,7 @@ export function soloRows(
   row(
     `Rank ${r} · ${RANKS[r - 1]}`,
     next
-      ? `${fmt(xp)} / ${fmt(next)} experience · next: ${RANKS[r]} (+${50 * (r + 1)} credits)`
+      ? `${fmt(xp)} / ${fmt(next)} experience · next: ${RANKS[r]} (+$${50 * (r + 1)})`
       : `${fmt(xp)} experience · the top rank`,
     null,
     'info',
@@ -590,7 +590,7 @@ export function soloRows(
   row(
     `Landmarks: ${rec.mk.length} of ${LANDMARKS.length} found`,
     lm
-      ? `Nearest: ${lm.name} · ${fmtD(dist(lm.x, lm.z))} · +${SOLO.markPay} credits, +${SOLO.markAll} for all`
+      ? `Nearest: ${lm.name} · ${fmtD(dist(lm.x, lm.z))} · +$${SOLO.markPay}, +${SOLO.markAll} for all`
       : 'Every landmark found',
     lm ? () => pin(lm.x, lm.z, lm.name, 'mark') : null,
     lm ? 'act-go' : 'act-done',
@@ -607,7 +607,7 @@ export function soloRows(
       ? `Tag signal boxes: ${held} of ${TAG_SPOTS.length} carry your mark`
       : `Scrub tagged boxes: ${held} of ${TAG_SPOTS.length} tagged`,
     bx
-      ? `Nearest: ${bx.name} · ${fmtD(dist(bx.x, bx.z))} · +${SOLO.tagPay} credits`
+      ? `Nearest: ${bx.name} · ${fmtD(dist(bx.x, bx.z))} · +$${SOLO.tagPay}`
       : sd === 'v'
         ? 'Every box carries your mark'
         : 'Every box is clean',
@@ -639,7 +639,7 @@ export function soloRows(
   if (forSale)
     row(
       `Buy a business`,
-      `${forSale.name} · $${fmt(forSale.price)} · ${fmt(forSale.hr)} credits an hour · ${fmtD(dist(forSale.x, forSale.z))}`,
+      `${forSale.name} · $${fmt(forSale.price)} · $${fmt(forSale.hr)} an hour · ${fmtD(dist(forSale.x, forSale.z))}`,
       () => pin(forSale.x, forSale.z, forSale.name, 'shop'),
       'act-go',
     );

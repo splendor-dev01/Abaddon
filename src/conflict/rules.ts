@@ -1086,7 +1086,7 @@ export class Authority {
     if (this.kit(p).spd > 2.5) return { ok: false, why: 'Stop the car first.' };
     if (!Number.isInteger(color) || color < 0 || color > 0xffffff) return { ok: false, why: 'bad colour' };
     if (this.policeNear(p.x, p.z, CFG.seeR)) return { ok: false, why: 'Not with the police watching.' };
-    if (p.cash < CFG.respray) return { ok: false, why: `A respray is ${CFG.respray} credits. You have ${p.cash}.` };
+    if (p.cash < CFG.respray) return { ok: false, why: `A respray is $${CFG.respray}. You have ${p.cash}.` };
     p.cash -= CFG.respray;
     c.color = color;
     c.flagged = false;
@@ -1253,7 +1253,7 @@ export class Authority {
     } else {
       const f = Math.min(p.cash, CFG.fine);
       p.cash -= f;
-      this.ev('busted', `Pulled over. The car is impounded and you pay a ${f} credit fine.`, { to: p.id });
+      this.ev('busted', `Pulled over. The car is impounded and you pay a $${f} fine.`, { to: p.id });
     }
     p.desc = undefined;
   }
@@ -1284,7 +1284,7 @@ export class Authority {
     const price = PRICES[cls];
     if ((p.stats.rep || 0) < (REP_NEED[cls] || 0)) return { ok: false, why: `The dealer wants a driving reputation of ${REP_NEED[cls]} for that one. Yours is ${p.stats.rep || 0}.` };
     if ((p.garage || []).length >= CFG.ownedMax) return { ok: false, why: `You own ${CFG.ownedMax} cars already. Sell one first.` };
-    if (p.cash < price) return { ok: false, why: `It is ${price} credits. You have ${p.cash}.` };
+    if (p.cash < price) return { ok: false, why: `It is $${price}. You have ${p.cash}.` };
     // a second tap (or a resent command) while the first sale goes through buys nothing
     if (s.now - (p.buyAt || -1e9) < CFG.buyGap) return { ok: false, why: 'One moment: the paperwork for your last car is still going through.' };
     p.buyAt = s.now;
@@ -1313,7 +1313,7 @@ export class Authority {
     p.garage = (p.garage || []).filter((o) => o.id !== c.id);
     this.leaveCar(p);
     delete this.s.cars![c.id];
-    this.ev('trade', `${DEALER.name} buys the ${c.cls} for ${got} credits.`, { to: p.id });
+    this.ev('trade', `${DEALER.name} buys the ${c.cls} for $${got}.`, { to: p.id });
     return { ok: true, a: { got, cash: p.cash, gone: c.id } };
   }
   /** A stolen car broken up for parts. No questions asked, but not with police watching. */
@@ -1329,7 +1329,7 @@ export class Authority {
     p.cash += got;
     this.leaveCar(p);
     delete this.s.cars![c.id];
-    this.ev('trade', `${CHOP.name} breaks up the ${c.cls} for ${got} credits.`, { to: p.id });
+    this.ev('trade', `${CHOP.name} breaks up the ${c.cls} for $${got}.`, { to: p.id });
     return { ok: true, a: { got, cash: p.cash, gone: c.id } };
   }
   insure(p: Player): Result {
@@ -1339,7 +1339,7 @@ export class Authority {
     if (!at) return { ok: false, why: 'Insure it at the dealer or a garage.' };
     if (c.ins) return { ok: false, why: 'It is insured already.' };
     const price = Math.round(PRICES[c.cls] * CFG.insureK);
-    if (p.cash < price) return { ok: false, why: `Insurance is ${price} credits. You have ${p.cash}.` };
+    if (p.cash < price) return { ok: false, why: `Insurance is $${price}. You have ${p.cash}.` };
     p.cash -= price;
     c.ins = true;
     this.syncOwned(p, c);
@@ -1356,7 +1356,7 @@ export class Authority {
     const lv = (m as any)[k] || 0;
     if (lv >= MODS[k].length) return { ok: false, why: 'That is fully upgraded.' };
     const price = MODS[k][lv];
-    if (p.cash < price) return { ok: false, why: `That is ${price} credits. You have ${p.cash}.` };
+    if (p.cash < price) return { ok: false, why: `That is $${price}. You have ${p.cash}.` };
     p.cash -= price;
     (m as any)[k] = lv + 1;
     this.carLog(c, 'upgraded ' + k);
@@ -1423,7 +1423,7 @@ export class Authority {
       return { ok: true, a: { vid: c.id, cls: c.cls, color: c.color, look: cleanLook(c.look), plate: c.plate, x: c.x, z: c.z, hd: c.hd ?? 0, cond: Math.round(c.cond), cash: p.cash, gone: [], here: true } };
     }
     if (s.now - (p.useAt || -1e9) < CFG.useGap) return { ok: false, why: `Your last car is still on its way (${Math.ceil(CFG.useGap - (s.now - (p.useAt || 0)))} s).` };
-    if (p.cash < CFG.fetchFee) return { ok: false, why: `Delivery is ${CFG.fetchFee} credits. You have ${p.cash}.` };
+    if (p.cash < CFG.fetchFee) return { ok: false, why: `Delivery is $${CFG.fetchFee}. You have ${p.cash}.` };
     const at = this.spawnSpot(p.x, p.z, o.id);
     if (!at) return { ok: false, why: 'There is no clear space on the street here. Walk to the kerb of a road and try again.' };
     p.cash -= CFG.fetchFee;
@@ -1458,7 +1458,7 @@ export class Authority {
     const c = this.s.cars?.[o.id];
     if (c && c.driver && c.driver !== p.id) return { ok: false, why: 'Someone is driving it.' };
     if (this.policeNear(p.x, p.z, CFG.seeR)) return { ok: false, why: 'Not with the police watching.' };
-    if (p.cash < CFG.respray) return { ok: false, why: `That is ${CFG.respray} credits. You have ${p.cash}.` };
+    if (p.cash < CFG.respray) return { ok: false, why: `That is $${CFG.respray}. You have ${p.cash}.` };
     p.cash -= CFG.respray;
     o.color = col;
     o.look = lk;
@@ -1483,7 +1483,7 @@ export class Authority {
     let c = cars[o.id];
     if (c && c.impound) return { ok: false, why: `It is impounded. Get it back at ${IMPOUND.where}.` };
     if (c && c.driver) return { ok: false, why: 'Someone is driving it.' };
-    if (p.cash < CFG.fetchFee) return { ok: false, why: `Delivery is ${CFG.fetchFee} credits.` };
+    if (p.cash < CFG.fetchFee) return { ok: false, why: `Delivery is $${CFG.fetchFee}.` };
     p.cash -= CFG.fetchFee;
     if (!c) c = cars[o.id] = { id: o.id, cls: o.cls, x: 0, z: 0, cond: 100, driver: '', at: this.s.now, plate: o.plate, color: o.color, owner: p.id, ins: o.ins, mods: { ...o.mods } };
     c.x = place.x + 4;
@@ -1497,7 +1497,7 @@ export class Authority {
     if (!c || !this.owns(p, c) || !c.impound) return { ok: false, why: 'None of your cars is impounded.' };
     if (dist(p.x, p.z, IMPOUND.x, IMPOUND.z) > CFG.tradeR + 10) return { ok: false, why: `The impound counter is at ${IMPOUND.where}.` };
     const fee = c.ins ? 0 : CFG.impoundFee;
-    if (p.cash < fee) return { ok: false, why: `The release fee is ${fee} credits.` };
+    if (p.cash < fee) return { ok: false, why: `The release fee is $${fee}.` };
     p.cash -= fee;
     c.impound = false;
     c.x = IMPOUND.lot.x;
@@ -1598,7 +1598,7 @@ export class Authority {
     p.cash += pay;
     p.stats.jobs = (p.stats.jobs || 0) + 1;
     this.rep(p, quick ? 3 : 2);
-    this.endJob(p, true, `Job done: ${pay} credits${quick ? ' (quick)' : ''}.`);
+    this.endJob(p, true, `Job done: $${pay}${quick ? ' (quick)' : ''}.`);
   }
   /** Start an event at its start line, in a car, stopped. The clock starts after a 3 second count. */
   startRun(p: Player, id?: string): Result {
@@ -1675,7 +1675,7 @@ export class Authority {
     pay = Math.round(pay * this.pulseMult('hotlap', e.id));
     p.cash += pay;
     const extra = e.k === 'drift' ? ` · drift ${Math.round(r.score)}` : '';
-    this.ev('event', `${e.name}: ${time.toFixed(2)} s${extra}${pb ? ' (personal best)' : ''}${pay ? ` · ${pay} credits` : time > e.par ? ` · par is ${e.par} s` : ''}.`, { to: p.id });
+    this.ev('event', `${e.name}: ${time.toFixed(2)} s${extra}${pb ? ' (personal best)' : ''}${pay ? ` · $${pay}` : time > e.par ? ` · par is ${e.par} s` : ''}.`, { to: p.id });
   }
   /* ---------------------------------------------------------------- V6: faction vehicle warfare */
   /** A Hero at the wheel boxes in a wanted Destroyer's car: stopped within pullR for pullTime, it is an arrest. */
@@ -1819,7 +1819,7 @@ export class Authority {
         c.cash += pay;
         this.rep(c, q.rare ? 6 : 3);
         q.st = 'done';
-        this.ev('pulse', `${c.name} handed the courier bag in at the precinct: ${pay} credits reward.`, { side: 'h', a: { id: q.id, win: c.id, pay, rare: q.rare, end: 1 } });
+        this.ev('pulse', `${c.name} handed the courier bag in at the precinct: $${pay} reward.`, { side: 'h', a: { id: q.id, win: c.id, pay, rare: q.rare, end: 1 } });
       }
       return;
     }
@@ -1830,7 +1830,7 @@ export class Authority {
       g.heat = Math.max(g.heat || 0, 1);
       g.heatAt = s.now;
       q.st = 'done';
-      this.ev('pulse', `${g.name} took the courier bag: ${q.pay} credits${q.rare === 2 ? '. JACKPOT' : ''}. The police want a word.`, { side: 'v', a: { id: q.id, win: g.id, pay: q.pay, rare: q.rare, end: 1 } });
+      this.ev('pulse', `${g.name} took the courier bag: $${q.pay}${q.rare === 2 ? '. JACKPOT' : ''}. The police want a word.`, { side: 'v', a: { id: q.id, win: g.id, pay: q.pay, rare: q.rare, end: 1 } });
     } else {
       q.st = 'carried';
       q.by = g.id;
@@ -1888,7 +1888,7 @@ export class Authority {
             q.cash += CFG.escortPay;
             this.rep(q, 2);
           }
-          this.ev('convoy', `The armoured van reached the bank.${esc.length ? ` ${esc.map((q) => q.name).join(', ')} escorted it in (${CFG.escortPay} credits each).` : ''}`, { side: 'h' });
+          this.ev('convoy', `The armoured van reached the bank.${esc.length ? ` ${esc.map((q) => q.name).join(', ')} escorted it in ($${CFG.escortPay} each).` : ''}`, { side: 'h' });
         }
       }
     } else if (cv.st === 'stopped') {
@@ -1903,7 +1903,7 @@ export class Authority {
         const each = Math.floor(CFG.convoyPay / Math.max(1, near.length));
         for (const q of near) q.cash += each;
         for (const q of near) this.addHeat(q, 2);
-        this.ev('convoy', `${near.map((q) => q.name).join(', ')} cracked the armoured van (${each} credits each). The police are on the way.`, { side: 'v' });
+        this.ev('convoy', `${near.map((q) => q.name).join(', ')} cracked the armoured van ($${each} each). The police are on the way.`, { side: 'v' });
       } else if (cv.idle > 60) {
         // nobody working on it: the crew gets it going again
         cv.st = 'moving';
@@ -2055,7 +2055,7 @@ export class Authority {
     if (p.hp >= p.max) return { ok: false, why: 'You are not hungry: your health is full.' };
     if (s.now - (p.ateAt ?? -1e9) < CFG.mealCool) return { ok: false, why: `You just ate. Try again in ${Math.ceil(CFG.mealCool - (s.now - p.ateAt!))} s.` };
     if (s.now - p.lastHurt < 3) return { ok: false, why: 'Not while you are under fire.' };
-    if (p.cash < CFG.mealCost) return { ok: false, why: `A meal is ${CFG.mealCost} credits. You have ${p.cash}.` };
+    if (p.cash < CFG.mealCost) return { ok: false, why: `A meal is $${CFG.mealCost}. You have ${p.cash}.` };
     p.cash -= CFG.mealCost;
     p.ateAt = s.now;
     p.stats.meals = (p.stats.meals || 0) + 1;
@@ -2070,7 +2070,7 @@ export class Authority {
     if (p.veh) return { ok: false, why: 'Get out of the car first.' };
     if (!FOOD.some((q) => q.kind === 'rx' && dist(q.x, q.z, p.x, p.z) < CFG.foodR)) return { ok: false, why: 'First-aid kits are sold at pharmacies. They are on your map.' };
     if ((p.kits || 0) >= CFG.kitMax) return { ok: false, why: `You can carry ${CFG.kitMax} kits.` };
-    if (p.cash < CFG.kitCost) return { ok: false, why: `A first-aid kit is ${CFG.kitCost} credits. You have ${p.cash}.` };
+    if (p.cash < CFG.kitCost) return { ok: false, why: `A first-aid kit is $${CFG.kitCost}. You have ${p.cash}.` };
     p.cash -= CFG.kitCost;
     p.kits = (p.kits || 0) + 1;
     this.ev('heal', `First-aid kit bought (${p.kits}/${CFG.kitMax}).`, { to: p.id });
@@ -2107,7 +2107,7 @@ export class Authority {
       if (st.streak >= 2) {
         const bonus = CFG.streakPay * Math.min(7, st.streak);
         p.cash += bonus;
-        this.ev('daily', `Day ${st.streak} in a row: +${bonus} credits.`, { to: p.id });
+        this.ev('daily', `Day ${st.streak} in a row: +$${bonus}.`, { to: p.id });
       }
     }
     for (const c of dailyFor(day)) {
@@ -2115,7 +2115,7 @@ export class Authority {
       if (((st as any)[c.stat] || 0) - (st.dly.base[c.stat] || 0) < c.need) continue;
       st.dly.done.push(c.k);
       p.cash += c.pay;
-      this.ev('daily', `Daily contract done: ${c.label}. +${c.pay} credits.`, { to: p.id });
+      this.ev('daily', `Daily contract done: ${c.label}. +$${c.pay}.`, { to: p.id });
     }
   }
   /** P7: nobody has hurt you for restDelay seconds: health comes back slowly, up to restCap of full. */
@@ -2136,11 +2136,11 @@ export class Authority {
     if (c.cond >= 99.5) return { ok: false, why: 'Nothing to fix.' };
     const full = Math.max(CFG.repairMin, Math.ceil((100 - c.cond) * CFG.repairPerPt));
     const price = c.ins && this.owns(p, c) ? Math.ceil(full / 2) : full; // insured: half
-    if (p.cash < price) return { ok: false, why: `The repair is ${price} credits. You have ${p.cash}.` };
+    if (p.cash < price) return { ok: false, why: `The repair is $${price}. You have ${p.cash}.` };
     p.cash -= price;
     c.cond = 100;
     this.carLog(c, 'repaired', g.name);
-    this.ev('repair', `${g.name} fixes the car for ${price} credits.`, { to: p.id });
+    this.ev('repair', `${g.name} fixes the car for $${price}.`, { to: p.id });
     return { ok: true, a: { cond: 100, price, cash: p.cash } };
   }
   start(p: Player, siteId: string): Result {
@@ -2336,7 +2336,7 @@ export class Authority {
     if (s.now < p.bribeLock) return { ok: false, why: `The guard won't talk to you. Wait ${Math.ceil(p.bribeLock - s.now)} s.` };
     if (s.now < p.backdoorUntil) return { ok: false, why: 'The back door is already open.' };
     const price = this.bribePrice(p);
-    if (p.cash < price) return { ok: false, why: `You need ${price} credits. You have ${p.cash}.` };
+    if (p.cash < price) return { ok: false, why: `You need $${price}. You have ${p.cash}.` };
     p.bribes = p.bribes.filter((t) => s.now - t < 1800);
     const chance = Math.max(0.15, CFG.bribeChance - 0.15 * p.bribes.length);
     p.bribes.push(s.now);
@@ -2344,14 +2344,14 @@ export class Authority {
     if (this.rng() < chance) {
       p.cash -= price;
       p.backdoorUntil = s.now + CFG.backdoorOpen;
-      this.ev('bribe', `The guard pockets ${price} credits and unlocks the back door. You have ${CFG.backdoorOpen} seconds.`, { to: p.id });
+      this.ev('bribe', `The guard pockets $${price} and unlocks the back door. You have ${CFG.backdoorOpen} seconds.`, { to: p.id });
       return { ok: true, a: { success: true, price } };
     }
     const lost = Math.round(price / 2);
     p.cash -= lost;
     p.sentenceEnd += CFG.bribePenalty;
     p.bribeLock = s.now + CFG.bribeLock;
-    this.ev('bribe', `The guard keeps ${lost} credits and reports you. Your sentence grows by ${CFG.bribePenalty} s.`, { to: p.id });
+    this.ev('bribe', `The guard keeps $${lost} and reports you. Your sentence grows by ${CFG.bribePenalty} s.`, { to: p.id });
     return { ok: true, a: { success: false, lost } };
   }
   bribePrice(p: Player) {

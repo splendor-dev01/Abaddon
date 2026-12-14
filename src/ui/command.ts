@@ -135,8 +135,8 @@ function renderWar() {
   $('cAcct').textContent = !cwServerUrl()
     ? 'Online play is off in this build: nothing is saved beyond this device.'
     : signedIn()
-      ? 'Signed in: your credits and stats are saved to your account and follow you to any device.'
-      : 'You play as a guest: your points count for your side right away. Create an account from the menu (before entering) to keep your credits and stats on any device; this browser’s guest progress moves to the account.';
+      ? 'Signed in: your money and stats are saved to your account and follow you to any device.'
+      : 'You play as a guest: your points count for your side right away. Create an account from the menu (before entering) to keep your money and stats on any device; this browser’s guest progress moves to the account.';
 }
 WARV.listeners.push(() => {
   if (!$('command').hidden) renderWar();

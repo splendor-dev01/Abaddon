@@ -690,7 +690,7 @@ section('vehicles V2: classes, records, damage the authority works out, paid rep
   ok(!r.ok && a.cash === price - 1 && car.cond < 100, `not enough credits (${price} needed): refused, nothing taken`);
   a.cash = 1000;
   r = A.cmd('a', { t: 'repair' });
-  ok(r.ok && car.cond === 100 && a.cash === 1000 - price && r.a.price === price, `repaired for ${price} credits taken by the authority`);
+  ok(r.ok && car.cond === 100 && a.cash === 1000 - price && r.a.price === price, `repaired for $${price} taken by the authority`);
   ok(!A.cmd('a', { t: 'repair' }).ok && a.cash === 1000 - price, 'a second repair of a sound car is refused and costs nothing');
   // wrecked: condition never goes below 0
   A.kit(a).spd = 60;
@@ -858,7 +858,7 @@ section('vehicles V4: police on the road, descriptions, busts, roadblocks, hidin
   const hu = Object.values(A.s.units!).find((q) => q.st === 'pursuit' && q.tgt === 'h')!;
   hu.x = h.x + 2; hu.z = h.z; hu.seen = A.s.now;
   run(A, CFG.bustTime + 0.5, () => { A.kit(h).spd = 0; });
-  ok(h.st === 'ACTIVE' && h.cash === 300 - CFG.fine && !h.veh, `a Hero pulled over pays a ${CFG.fine} credit fine and loses the car`);
+  ok(h.st === 'ACTIVE' && h.cash === 300 - CFG.fine && !h.veh, `a Hero pulled over pays a $${CFG.fine} fine and loses the car`);
   // hiding: out of sight the heat cools, but the car stays flagged; seen in it again, the police know it
   const B = mk(43);
   B.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
@@ -892,7 +892,7 @@ section('vehicles V4: police on the road, descriptions, busts, roadblocks, hidin
   for (const q of Object.values(B.s.units!)) { q.x = 9000; q.z = 9000; q.st = 'patrol'; q.wp = 0; }
   B.kit(w).spd = 0;
   w.cash = 50;
-  ok(!B.cmd('v', { t: 'respray', color: 0x225522 }).ok && c2.flagged, `a respray costs ${CFG.respray} credits: refused at 50`);
+  ok(!B.cmd('v', { t: 'respray', color: 0x225522 }).ok && c2.flagged, `a respray costs $${CFG.respray}: refused at 50`);
   w.cash = 500;
   const rs = B.cmd('v', { t: 'respray', color: 0x225522 });
   ok(rs.ok && !c2.flagged && c2.color === 0x225522 && w.cash === 500 - CFG.respray, 'resprayed: new colour, the flag gone, credits taken');
@@ -988,7 +988,7 @@ section('vehicles V5: the car trade, jobs, events, reputation (all decided by th
   ok(!A.cmd('v', { t: 'buy', cls: 'sedan' }).ok, 'and only at the dealer');
   tp(v, DEALER.x, DEALER.z);
   const b = A.cmd('v', { t: 'buy', cls: 'sedan', color: 0x225588 });
-  ok(b.ok && v.cash === 5000 - PRICES.sedan && v.garage!.length === 1 && A.s.cars![b.a.vid].owner === 'v', `bought a sedan: ${PRICES.sedan} credits, on the lot, plate ${b.a && b.a.plate}`);
+  ok(b.ok && v.cash === 5000 - PRICES.sedan && v.garage!.length === 1 && A.s.cars![b.a.vid].owner === 'v', `bought a sedan: $${PRICES.sedan}, on the lot, plate ${b.a && b.a.plate}`);
   // in: own car, by its id, next to it
   tp(v, b.a.x + 2, b.a.z);
   ok(A.cmd('v', { t: 'veh', on: true, kind: 'sedan', vid: b.a.vid }).ok, 'the owner gets into their car');
@@ -1006,7 +1006,7 @@ section('vehicles V5: the car trade, jobs, events, reputation (all decided by th
   ok(drive('v', G.x, G.z, 25), 'drives to a garage');
   const c0 = v.cash;
   const m = A.cmd('v', { t: 'mod', k: 'eng' });
-  ok(m.ok && v.cash === c0 - MODS.eng[0] && A.s.cars![b.a.vid].mods!.eng === 1, `engine upgrade 1: ${MODS.eng[0]} credits`);
+  ok(m.ok && v.cash === c0 - MODS.eng[0] && A.s.cars![b.a.vid].mods!.eng === 1, `engine upgrade 1: $${MODS.eng[0]}`);
   A.cmd('v', { t: 'mod', k: 'arm' });
   ok(A.s.cars![b.a.vid].mods!.arm === 1 && v.garage![0].mods.arm === 1, 'armour upgrade, kept in the garage list');
   // armour: the same crash costs less
@@ -1044,7 +1044,7 @@ section('vehicles V5: the car trade, jobs, events, reputation (all decided by th
   v2.cash = 500;
   v2.x = DEALER.x; v2.z = DEALER.z;
   const f = B.cmd('v', { t: 'fetch', id: car.id });
-  ok(f.ok && B.s.cars![car.id].owner === 'v' && B.s.cars![car.id].mods!.eng === 1 && v2.cash === 500 - CFG.fetchFee, `in a new city the owned car is brought to the dealer for ${CFG.fetchFee} credits, upgrades and all`);
+  ok(f.ok && B.s.cars![car.id].owner === 'v' && B.s.cars![car.id].mods!.eng === 1 && v2.cash === 500 - CFG.fetchFee, `in a new city the owned car is brought to the dealer for $${CFG.fetchFee}, upgrades and all`);
   // selling
   tp(v, DEALER.x, DEALER.z);
   car.x = v.x; car.z = v.z;
@@ -1079,7 +1079,7 @@ section('vehicles V5: the car trade, jobs, events, reputation (all decided by th
   ok(v.job && v.job.st === 'go', 'picked up (stopped at the kerb)');
   const jd = v.job!.dist;
   drive('v', v.job!.dx, v.job!.dz, 18);
-  ok(!v.job && v.cash > before && (v.stats.rep || 0) > rep0 && v.stats.jobs === 1, `fare done: ${v.cash - before} credits for ${jd} m, reputation ${v.stats.rep}`);
+  ok(!v.job && v.cash > before && (v.stats.rep || 0) > rep0 && v.stats.jobs === 1, `fare done: $${v.cash - before} for ${jd} m, reputation ${v.stats.rep}`);
   // a teleporting taxi is refused by the speed check, so the job cannot be skipped
   A.tick(A.s.now + CFG.jobGap + 1);
   A.cmd('v', { t: 'job', k: 'taxi' });
@@ -1098,7 +1098,7 @@ section('vehicles V5: the car trade, jobs, events, reputation (all decided by th
   A.tick(A.s.now + 0.1);
   const rc = v.cash;
   drive('v', v.job!.dx, v.job!.dz, 18);
-  ok(!v.job && v.cash > rc && !A.s.cars![jc!.id], `recovered to ${GARAGES.find((g) => Math.hypot(g.x - v.x, g.z - v.z) < 20)?.name}: ${v.cash - rc} credits`);
+  ok(!v.job && v.cash > rc && !A.s.cars![jc!.id], `recovered to ${GARAGES.find((g) => Math.hypot(g.x - v.x, g.z - v.z) < 20)?.name}: $${v.cash - rc}`);
   // events: a time trial up 11th Avenue, timed by the authority
   const E = EVENTS[0];
   tp(v, E.pts[0].x, E.pts[0].z);
@@ -1113,7 +1113,7 @@ section('vehicles V5: the car trade, jobs, events, reputation (all decided by th
   const cash0 = v.cash;
   for (const q of E.pts.slice(1)) drive('v', q.x, q.z, 31);
   ok(!v.run && v.best![E.id] > 0 && v.best![E.id] <= E.par, `finished in ${v.best![E.id]} s (par ${E.par}, gold ${E.gold})`);
-  ok(v.cash - cash0 === E.pay + (v.best![E.id] <= E.gold ? E.gpay : 0), `paid ${v.cash - cash0} credits`);
+  ok(v.cash - cash0 === E.pay + (v.best![E.id] <= E.gold ? E.gpay : 0), `paid $${v.cash - cash0}`);
   ok(A.view('v').board[E.id][0].name === 'Vex', 'and on the event board');
   // a second run straight away pays nothing (once per raceCool), but the time still counts
   tp(v, E.pts[0].x, E.pts[0].z); A.s.cars![v.car!].x = v.x; A.s.cars![v.car!].z = v.z; A.kit(v).spd = 0;
@@ -1201,7 +1201,7 @@ section('vehicles V6: Heroes pulling cars over, getaways by car, the armoured co
   ch.x = co.x + 500;
   const cash = cv.cash;
   run(C, CFG.crackTime + 1, () => { cv.x = co.x + 3; cv.z = co.z; });
-  ok(co.st === 'cracked' && cv.cash === cash + CFG.convoyPay && (cv.heat || 0) >= 2, `cracked: ${CFG.convoyPay} credits, and the police want them`);
+  ok(co.st === 'cracked' && cv.cash === cash + CFG.convoyPay && (cv.heat || 0) >= 2, `cracked: $${CFG.convoyPay}, and the police want them`);
   run(C, 25);
   ok(!C.s.convoy && (C.s.convoyNext || 0) > C.s.now, 'the convoy is cleared and the next one scheduled');
   ok(C.view('h').convoy === null, 'the view carries the convoy (none now)');
@@ -1262,7 +1262,7 @@ section('showroom: buying with paint and wheels, using a car, the paint shop (al
   v.heat = 0;
   const c0 = v.cash;
   const u = A.cmd('v', { t: 'use', id: b.a.vid });
-  ok(u.ok && c0 - v.cash === CFG.fetchFee && Math.hypot(u.a.x - v.x, u.a.z - v.z) <= CFG.useR, `use: brought ${Math.round(Math.hypot(u.a.x - v.x, u.a.z - v.z))} m from you for ${CFG.fetchFee} credits`);
+  ok(u.ok && c0 - v.cash === CFG.fetchFee && Math.hypot(u.a.x - v.x, u.a.z - v.z) <= CFG.useR, `use: brought ${Math.round(Math.hypot(u.a.x - v.x, u.a.z - v.z))} m from you for $${CFG.fetchFee}`);
   ok(u.a.gone.includes(b3.a.vid) && !A.s.cars![b3.a.vid], 'the car in use before goes back to the garage: one of yours in the street at a time');
   let inside = 0;
   for (const [da, db] of [[0, 0], [2.4, 0], [-2.4, 0], [0, 1], [0, -1]]) {
@@ -1284,7 +1284,7 @@ section('showroom: buying with paint and wheels, using a car, the paint shop (al
   v.desc = { plate: A.s.cars![b.a.vid].plate, color: 0x1d2a4a, cls: 'sedan' } as any;
   const c2 = v.cash;
   const pt = A.cmd('v', { t: 'paint', id: b.a.vid, color: 0x9a1218, look: { fin: 2, rim: 3, cal: 2, tint: 1 } });
-  ok(pt.ok && c2 - v.cash === CFG.respray && A.s.cars![b.a.vid].color === 0x9a1218 && v.garage![0].look!.fin === 2, `painted at a garage for ${CFG.respray} credits, kept on the car and in the garage`);
+  ok(pt.ok && c2 - v.cash === CFG.respray && A.s.cars![b.a.vid].color === 0x9a1218 && v.garage![0].look!.fin === 2, `painted at a garage for $${CFG.respray}, kept on the car and in the garage`);
   ok(v.desc!.color === -2, 'a new colour: the description the police have no longer fits');
   v.cash = 10;
   ok(!A.cmd('v', { t: 'paint', id: b.a.vid, color: 0xe9eaec }).ok && v.cash === 10, 'not enough credits: refused, nothing taken');
@@ -1357,7 +1357,7 @@ section('City Pulse: a surprise every few minutes, for a lone Hero or Destroyer 
   const c0 = v.cash;
   tp(v, q.x + 1, q.z);
   A.tick(A.s.now + 0.1);
-  ok(q.st === 'done' && v.cash - c0 === q.pay && (v.heat || 0) >= 1, `a Destroyer who reaches the bag keeps its ${q.pay} credits and gets heat`);
+  ok(q.st === 'done' && v.cash - c0 === q.pay && (v.heat || 0) >= 1, `a Destroyer who reaches the bag keeps its $${q.pay} and gets heat`);
   ok(A.s.events.some((e) => e.k === 'pulse' && e.a && e.a.win === 'v' && e.a.pay === q.pay), 'the win is announced with who and how much');
   ok(!A.view('v').pulse, 'a finished pulse is no longer in the view');
   // the bag, found by a Hero: carried to the precinct for a reward
@@ -1383,7 +1383,7 @@ section('City Pulse: a surprise every few minutes, for a lone Hero or Destroyer 
   ok(q.st === 'carried', 'picked up again');
   tp(h, PRECINCT.x + 5, PRECINCT.z);
   A.tick(A.s.now + 0.1);
-  ok(q.st === 'done' && h.cash - c1 === Math.round(q.pay! * 1.3), `handed in at the precinct: ${Math.round(q.pay! * 1.3)} credits (the bag's ${q.pay} and a 30% reward)`);
+  ok(q.st === 'done' && h.cash - c1 === Math.round(q.pay! * 1.3), `handed in at the precinct: $${Math.round(q.pay! * 1.3)} (the bag's ${q.pay} and a 30% reward)`);
   // the crate: a real weapon on the street; the first to pick it up has it, and that ends the pulse
   q = next('crate')!;
   const it = A.s.items![q.item!];
@@ -1553,11 +1553,11 @@ section('The Strip: drag races for stakes on 12th Ave');
   ok(!A.cmd('v', { t: 'strip', k: 'open', stake: 499, bots: 1 }).ok, 'stakes come from the list');
   ok(!A.cmd('v', { t: 'strip', k: 'open', stake: 500, bots: 7 }).ok, 'at most three bots');
   v.cash = 100;
-  ok(/credits/.test(A.cmd('v', { t: 'strip', k: 'open', stake: 500, bots: 1 }).why || ''), 'the stake must be there');
+  ok(/stake/.test(A.cmd('v', { t: 'strip', k: 'open', stake: 500, bots: 1 }).why || ''), 'the stake must be there');
   v.cash = 5000;
   // open with one bot: the stake is held
   let r = A.cmd('v', { t: 'strip', k: 'open', stake: 500, bots: 1 });
-  ok(r.ok && v.cash === 4500 && A.s.strip!.pot === 1000 && A.s.strip!.racers.length === 2, `lined up: 500 credits held, pot ${A.s.strip && A.s.strip.pot} with the house's bot`);
+  ok(r.ok && v.cash === 4500 && A.s.strip!.pot === 1000 && A.s.strip!.racers.length === 2, `lined up: $500 held, pot ${A.s.strip && A.s.strip.pot} with the house's bot`);
   ok(!A.cmd('v', { t: 'strip', k: 'open', stake: 500, bots: 1 }).ok, 'one race at a time');
   // Hal joins from another lane
   toLane(h, 1);
@@ -1586,7 +1586,7 @@ section('The Strip: drag races for stakes on 12th Ave');
   const botT = bot.t!;
   ok(R.st === 'done' && me.st === 'fin' && Math.abs(me.t! - (curveTime('sedan', STRIP.len) + 0.15)) < 0.25, `Vex finished in ${me.t} s (the sedan's curve: ${curveTime('sedan', STRIP.len).toFixed(2)} s), the bot (${bot.cls}) in ${botT} s`);
   const vWon = R.win === 'v';
-  ok(vWon ? v.cash === 4500 + 1500 : v.cash === 4500, vWon ? 'Vex won: the 1500 credit pot is his' : `the bot won: the house keeps the pot (Vex ${v.cash})`);
+  ok(vWon ? v.cash === 4500 + 1500 : v.cash === 4500, vWon ? 'Vex won: the $1500 pot is his' : `the bot won: the house keeps the pot (Vex ${v.cash})`);
   ok(h.cash === 4500, 'Hal, disqualified, does not get his stake back');
   ok(!vWon || (v.stats.stripWon === 1 && v.stats.stripBot === 1), 'a win against bots is counted (they get quicker)');
   ok(A.view('v').strip.racers.length === 3 && A.view('v').strip.st === 'done', 'everyone sees the result');

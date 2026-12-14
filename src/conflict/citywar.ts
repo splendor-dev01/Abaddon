@@ -255,14 +255,14 @@ function onResult(c, r) {
     return void (why && cwToast(why));
   }
   if (c.t === 'veh' || c.t === 'vdmg' || c.t === 'repair' || c.t === 'respray') carResult(c, r);
-  if (c.t === 'respray') cwToast(r.ok && r.a ? `Resprayed for ${CFG.respray} credits. The description the police have no longer fits.` : r.why || 'No respray.');
+  if (c.t === 'respray') cwToast(r.ok && r.a ? `Resprayed for $${CFG.respray}. The description the police have no longer fits.` : r.why || 'No respray.');
   if (['buy', 'sell', 'chop', 'insure', 'mod', 'fetch', 'release', 'job', 'race', 'quit', 'use', 'paint'].includes(c.t)) {
     const m = tradeResult(c, r);
     if (m) cwToast(m);
     return;
   }
   if (c.t === 'repair' && !r.ok && r.why) cwToast(r.why);
-  if (c.t === 'repair' && r.ok && r.a) cwToast(`Repaired for ${r.a.price} credits. You have ${r.a.cash}.`);
+  if (c.t === 'repair' && r.ok && r.a) cwToast(`Repaired for $${r.a.price}. You have ${r.a.cash}.`);
   if (r.ok) return;
   if (c.t === 'veh' && c.on) {
     // the authority said no (carrying the take, not able to act): out again
@@ -702,14 +702,14 @@ function events(v: View) {
       cwBanner('Rank up', e.m, mine ? mine.side : 'h');
       highlight('Rank up');
     }
-    if (e.k === 'strip' && e.to === me && / credits\.$/.test(e.m) && /^You won/.test(e.m)) highlight('Won on The Strip');
+    if (e.k === 'strip' && e.to === me && /\$[\d,]+\.$/.test(e.m) && /^You won/.test(e.m)) highlight('Won on The Strip');
     // highlights this player was part of: a clip a few seconds later (share/clips.ts)
     if (e.k === 'outcome' && mine && e.side === mine.side) {
       const inc = e.inc && v.incidents[e.inc];
       if (inc && (inc.by.includes(me) || inc.heroes.includes(me))) highlight(e.side === 'h' ? 'We stopped a robbery' : 'The getaway');
     }
     if (e.k === 'escaped' && e.to === me) highlight('Prison break');
-    if (e.k === 'event' && e.to === me && / credits\.$/.test(e.m)) highlight(e.m.split(':')[0] + ', paid');
+    if (e.k === 'event' && e.to === me && /\$[\d,]+\.$/.test(e.m)) highlight(e.m.split(':')[0] + ', paid');
     if (e.k === 'trade' && e.to === me && e.m.includes('your new')) highlight('My new car');
     // V3: someone else's stolen car is howling, or a driver was dragged out: sound and crowd reaction where it happened
     if ((e.k === 'alarm' || e.k === 'jack') && (e as any).by !== me && typeof (e as any).x === 'number') {
@@ -803,7 +803,7 @@ function interact(v: View, me, dt: number) {
           ? { k: 'none', label: 'The back door is open. Go!' }
           : lock > 0
             ? { k: 'none', label: `The guard ignores you (${Math.ceil(lock)} s)` }
-            : { k: 'bribe', label: `F · Bribe Officer Dyer: ${me.bribePrice} credits (you have ${me.cash}). Risky.` };
+            : { k: 'bribe', label: `F · Bribe Officer Dyer: $${me.bribePrice} (you have ${me.cash}). Risky.` };
     } else if (Math.hypot(lx - PRISON.tunnel.x, lz - PRISON.tunnel.z) < CFG.digRange + 0.5) {
       if (v.prison.tunnelOpenUntil > v.now) act = { k: 'none', label: 'The drain is open: crawl in!' };
       else if (!me.hasTool) act = { k: 'none', label: 'The drain is loose. You need something to pry it with.' };

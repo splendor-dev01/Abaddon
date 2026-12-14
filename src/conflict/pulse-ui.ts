@@ -79,7 +79,7 @@ export function pulseEvent(e: { m: string; a?: any }, mySide: string) {
       const rare = a.rare ? RARITY[a.rare] + ' · ' : '';
       cwBanner(`${rare}You got it${a.pay ? ` · +${a.pay}` : ''}`, e.m, mySide);
       chime(true);
-      highlight(a.pay ? `City Pulse: +${a.pay} credits` : 'City Pulse: I got there first');
+      highlight(a.pay ? `City Pulse: +$${a.pay}` : 'City Pulse: I got there first');
     }
     return;
   }

@@ -110,45 +110,45 @@ function render() {
   }
   const at = TRADE.at;
   if (at === 'dealer') {
-    title.textContent = `${DEALER.name} · ${cash} credits · reputation ${rep}`;
+    title.textContent = `${DEALER.name} · $${cash} · reputation ${rep}`;
     if (car && mine) {
       btn('Sell this car', 'the dealer pays half the list price, less for damage', () => send({ t: 'sell' }));
-      if (!car.ins) btn('Insure it', `${Math.round(PRICES[car.cls] * CFG.insureK)} credits: impound release free, repairs half price`, () => send({ t: 'insure' }));
+      if (!car.ins) btn('Insure it', `$${Math.round(PRICES[car.cls] * CFG.insureK)}: impound release free, repairs half price`, () => send({ t: 'insure' }));
     } else if (!car) {
       head(`New cars · paint: ${colourName(PAINTS[paint])}`);
       btn('Change the paint', 'cycle the colour', () => ((paint = (paint + 1) % PAINTS.length), render()));
       for (const cls of Object.keys(PRICES)) {
         const need = REP_NEED[cls] || 0;
         const can = cash >= PRICES[cls] && rep >= need && (me.garage || []).length < CFG.ownedMax;
-        btn(`${CLASSES[cls].name}`, `${PRICES[cls]} credits${need ? ` · reputation ${need}` : ''}`, can ? () => send({ t: 'buy', cls, color: PAINTS[paint] }) : null);
+        btn(`${CLASSES[cls].name}`, `$${PRICES[cls]}${need ? ` · reputation ${need}` : ''}`, can ? () => send({ t: 'buy', cls, color: PAINTS[paint] }) : null);
       }
     } else head('Get out of that car to buy one; only your own car can be sold here.');
   } else if (at === 'garage') {
-    title.textContent = `${TRADE.garageName} · ${cash} credits`;
+    title.textContent = `${TRADE.garageName} · $${cash}`;
     if (car && mine) {
       for (const k of Object.keys(MODS)) {
         const lv = (car.mods && car.mods[k]) || 0;
         const name = k === 'eng' ? 'Engine' : k === 'tyre' ? 'Tyres' : 'Armour';
         const what = k === 'eng' ? '+8% power, +5% top speed' : k === 'tyre' ? '+5% grip' : '−18% crash damage';
-        btn(`${name} ${lv}/${MODS[k].length}`, lv < MODS[k].length ? `${MODS[k][lv]} credits · ${what}` : 'fully upgraded', lv < MODS[k].length ? () => send({ t: 'mod', k }) : null);
+        btn(`${name} ${lv}/${MODS[k].length}`, lv < MODS[k].length ? `$${MODS[k][lv]} · ${what}` : 'fully upgraded', lv < MODS[k].length ? () => send({ t: 'mod', k }) : null);
       }
-      if (!car.ins) btn('Insure it', `${Math.round(PRICES[car.cls] * CFG.insureK)} credits`, () => send({ t: 'insure' }));
+      if (!car.ins) btn('Insure it', `$${Math.round(PRICES[car.cls] * CFG.insureK)}`, () => send({ t: 'insure' }));
     } else if (car) head('Repairs and resprays for any car (R / P); upgrades are for cars you own.');
   } else if (at === 'chop') {
     title.textContent = CHOP.name;
-    btn('Break it up for parts', car && car.stolen && !car.own ? `about ${Math.round((PRICES[car.cls] || 1000) * CFG.chopK * (0.4 + (0.6 * car.cond) / 100))} credits · no police around` : 'only cars with no owner asking after them', car && car.stolen && !car.own ? () => send({ t: 'chop' }) : null);
+    btn('Break it up for parts', car && car.stolen && !car.own ? `about $${Math.round((PRICES[car.cls] || 1000) * CFG.chopK * (0.4 + (0.6 * car.cond) / 100))} · no police around` : 'only cars with no owner asking after them', car && car.stolen && !car.own ? () => send({ t: 'chop' }) : null);
   } else if (at === 'impound') {
     title.textContent = IMPOUND.name;
     const held = (me.garage || []).filter((o: any) => o.impound);
     if (!held.length) head('None of your cars is here.');
-    for (const o of held) btn(`${CLASSES[o.cls].name} ${o.plate}`, o.ins ? 'insured: free' : `${CFG.impoundFee} credits`, () => send({ t: 'release', id: o.id }));
+    for (const o of held) btn(`${CLASSES[o.cls].name} ${o.plate}`, o.ins ? 'insured: free' : `$${CFG.impoundFee}`, () => send({ t: 'release', id: o.id }));
   }
   // own cars: have one brought here (dealer, garages)
   if ((at === 'dealer' || at === 'garage') && !car && (me.garage || []).length) {
     head('Your cars');
     for (const o of me.garage) {
       const where = o.impound ? 'impounded' : o.here ? `in the street, ${Math.round(Math.hypot(o.x - player.x, o.z - player.z))} m away` : 'not in this city yet';
-      btn(`${CLASSES[o.cls].name} ${o.plate}${o.ins ? ' · insured' : ''}`, `${where} · bring it here: ${CFG.fetchFee} credits`, o.impound ? null : () => send({ t: 'fetch', id: o.id }));
+      btn(`${CLASSES[o.cls].name} ${o.plate}${o.ins ? ' · insured' : ''}`, `${where} · bring it here: $${CFG.fetchFee}`, o.impound ? null : () => send({ t: 'fetch', id: o.id }));
     }
   }
 }
@@ -164,7 +164,7 @@ export function tradeResult(c: any, r: any): string {
     if (!a.here) dropCar(a.vid);
     placeCar(a.cls, a.x, a.z, a.hd || 0, a.color, a.vid, a.plate, a.look);
     if (TRADE.me) TRADE.me.activeCar = a.vid;
-    return a.here ? `Your ${CLASSES[a.cls]?.name || 'car'} is right here, plate ${a.plate}.` : `Your ${CLASSES[a.cls]?.name || 'car'} is waiting at the kerb beside you (${a.fee} credits).`;
+    return a.here ? `Your ${CLASSES[a.cls]?.name || 'car'} is right here, plate ${a.plate}.` : `Your ${CLASSES[a.cls]?.name || 'car'} is waiting at the kerb beside you ($${a.fee}).`;
   }
   if (c.t === 'paint' && r.ok && r.a) {
     const a = r.a;
@@ -181,15 +181,15 @@ export function tradeResult(c: any, r: any): string {
   if ((c.t === 'buy' || c.t === 'fetch' || c.t === 'release') && a.vid) {
     placeCar(a.cls, a.x, a.z, a.hd || 0, a.color, a.vid, a.plate, a.look);
     if (TRADE.open) render();
-    return c.t === 'buy' ? `Bought for ${a.price} credits: it is on the lot, plate ${a.plate}.` : c.t === 'fetch' ? 'Your car is here.' : a.fee ? `Released for ${a.fee} credits.` : 'Released (insured).';
+    return c.t === 'buy' ? `Bought for $${a.price}: it is on the lot, plate ${a.plate}.` : c.t === 'fetch' ? 'Your car is here.' : a.fee ? `Released for $${a.fee}.` : 'Released (insured).';
   }
   if ((c.t === 'sell' || c.t === 'chop') && a.gone) {
     dropCar(a.gone);
     closeMenu();
-    return `${c.t === 'sell' ? 'Sold' : 'Broken up'} for ${a.got} credits.`;
+    return `${c.t === 'sell' ? 'Sold' : 'Broken up'} for $${a.got}.`;
   }
-  if (c.t === 'insure') return `Insured for ${a.price} credits.`;
-  if (c.t === 'mod') return `Fitted for ${a.price} credits.`;
+  if (c.t === 'insure') return `Insured for $${a.price}.`;
+  if (c.t === 'mod') return `Fitted for $${a.price}.`;
   return '';
 }
 

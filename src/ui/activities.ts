@@ -74,21 +74,21 @@ function render() {
     for (const c of dailyFor(st.dly.day)) {
       const got = Math.min(c.need, ((st as any)[c.stat] || 0) - (st.dly.base[c.stat] || 0));
       const done = st.dly.done.includes(c.k);
-      row((done ? '✓ ' : '') + c.label, done ? `Done · +${c.pay} credits paid` : `${got}/${c.need} · pays ${c.pay} credits`, null, done ? 'act-done' : 'info');
+      row((done ? '✓ ' : '') + c.label, done ? `Done · +$${c.pay} paid` : `${got}/${c.need} · pays $${c.pay}`, null, done ? 'act-done' : 'info');
     }
   }
   head('Health');
   const hp = m ? `${Math.round(m.hp)}/${m.max}` : '';
   const kits = m ? m.kits || 0 : 0;
   const f = foodHere('food');
-  if (f) row(`Eat at the ${f.name.toLowerCase()}`, `+${CFG.mealHp} health · ${CFG.mealCost} credits · ${hp}`, () => send({ t: 'eat' }), 'act-go');
+  if (f) row(`Eat at the ${f.name.toLowerCase()}`, `+${CFG.mealHp} health · $${CFG.mealCost} · ${hp}`, () => send({ t: 'eat' }), 'act-go');
   else {
     const n = nearest(FOOD.filter((q) => q.kind === 'food'));
     if (n) row('Find food', `${n.q.name}, ${n.q.where} · ${fmt(n.d)} · +${CFG.mealHp} health`, () => pin(n.q.x, n.q.z, n.q.name, 'food'));
   }
   if (kits > 0) row(`Use a first-aid kit (${kits})`, `+${CFG.kitHp} health, anywhere · ${hp}`, () => send({ t: 'medkit', k: 'use' }), 'act-go');
   const rx = foodHere('rx');
-  if (rx) row('Buy a first-aid kit', `${CFG.kitCost} credits · carry up to ${CFG.kitMax}`, () => send({ t: 'medkit', k: 'buy' }), 'act-go');
+  if (rx) row('Buy a first-aid kit', `$${CFG.kitCost} · carry up to ${CFG.kitMax}`, () => send({ t: 'medkit', k: 'buy' }), 'act-go');
   else {
     const n = nearest(FOOD.filter((q) => q.kind === 'rx'));
     if (n) row('Find a pharmacy', `First-aid kits · ${n.q.where} · ${fmt(n.d)}`, () => pin(n.q.x, n.q.z, 'Pharmacy', 'rx'));
@@ -213,7 +213,7 @@ export function healResult(c: any, r: any) {
   if (!r) return;
   if (!r.ok) return cwToast(r.why || 'Not now.');
   const a = r.a || {};
-  if (c.t === 'eat') cwToast(`+${a.got} health. You have ${a.cash} credits.`);
+  if (c.t === 'eat') cwToast(`+${a.got} health. You have $${a.cash}.`);
   else if (c.k === 'buy') cwToast(`First-aid kit bought (${a.kits}/${CFG.kitMax}). Use it from Activities.`);
   else cwToast(`First aid: +${a.got} health. ${a.kits} kit${a.kits === 1 ? '' : 's'} left.`);
   render();

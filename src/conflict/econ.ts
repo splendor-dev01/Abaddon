@@ -364,7 +364,7 @@ export function bankCmd(A: any, p: any, kind: 'deposit' | 'withdraw', amount: an
   const e = econ(A, p);
   const fee = at.kind === 'atm' ? ECON.atmFee : 0;
   if (kind === 'deposit') {
-    if (amt > p.cash) return { ok: false, why: `You only carry ${p.cash} credits.` };
+    if (amt > p.cash) return { ok: false, why: `You only carry $${p.cash}.` };
     p.cash -= amt;
     e.bank += amt;
     tx(A, p, -amt, 'c', 'deposit', `Deposit at ${at.name}, ${at.where}`);
@@ -374,7 +374,7 @@ export function bankCmd(A: any, p: any, kind: 'deposit' | 'withdraw', amount: an
       tx(A, p, -fee, 'b', 'fee', 'ATM fee');
     }
   } else {
-    if (amt + fee > e.bank) return { ok: false, why: `Your balance is ${e.bank} credits${fee ? ` (the ATM charges ${fee})` : ''}.` };
+    if (amt + fee > e.bank) return { ok: false, why: `Your balance is $${e.bank}${fee ? ` (the ATM charges ${fee})` : ''}.` };
     e.bank -= amt + fee;
     p.cash += amt;
     tx(A, p, -amt, 'b', 'withdraw', `Withdrawal at ${at.name}, ${at.where}`);
@@ -489,7 +489,7 @@ function finishJob(A: any, p: any, extra = 0, line = '') {
   } else if (j.bonusBy && s.now <= j.bonusBy) {
     const tip = round5(j.pay * 0.25);
     amt += tip;
-    bits.push(`a ${tip}-credit tip for speed`);
+    bits.push(`a $${tip} tip for speed`);
   }
   j.st = 'done';
   e.job = null;
@@ -503,7 +503,7 @@ function finishJob(A: any, p: any, extra = 0, line = '') {
     g.st = 'leaving';
     g.until = s.now + 8;
   }
-  A.ev('jobdone', `${j.title} done: +${amt} credits ${j.payTo === 'b' ? 'paid into your bank' : 'in cash'}${bits.length ? ' (' + bits.join(', ') + ')' : ''}.`, { to: p.id, a: { amt, w: j.payTo, line: g ? g.line : '' } });
+  A.ev('jobdone', `${j.title} done: +$${amt} ${j.payTo === 'b' ? 'paid into your bank' : 'in cash'}${bits.length ? ' (' + bits.join(', ') + ')' : ''}.`, { to: p.id, a: { amt, w: j.payTo, line: g ? g.line : '' } });
   A.ev('feed', feedLine(j, p), { a: { tpl: j.tpl } });
   econ(A, p).giverAt = Math.max(e.giverAt, s.now + ECON.giverGap[0] * 0.6);
 }
@@ -537,7 +537,7 @@ function choose(A: any, p: any, j: Job, k: string) {
       g.until = A.s.now + 2;
     }
     pay(A, p, j.found || 0, 'c', 'kept', `Kept ${j.from}'s wallet`);
-    A.ev('job', `You keep the wallet: +${j.found} credits. ${j.from} will remember your face.`, { to: p.id });
+    A.ev('job', `You keep the wallet: +$${j.found}. ${j.from} will remember your face.`, { to: p.id });
     return { ok: true, a: { kept: j.found } };
   }
   j.i = j.steps.findIndex((q) => q.k === 'talk');
@@ -607,9 +607,9 @@ function stepDone(A: any, p: any, j: Job, st: Step) {
   }
   if (st.k === 'find' && j.tpl === 'wallet') {
     j.i++;
-    j.note = `Found it. ${j.found} credits inside. You could just keep it...`;
-    j.choice = { q: `The wallet has ${j.found} credits in it.`, opts: [{ k: 'return', label: `Return it to ${j.from}` }, { k: 'keep', label: `Keep the cash (+${j.found})` }] };
-    A.ev('job', `You found the wallet. ${j.found} credits inside.`, { to: p.id });
+    j.note = `Found it. $${j.found} inside. You could just keep it...`;
+    j.choice = { q: `The wallet has $${j.found} in it.`, opts: [{ k: 'return', label: `Return it to ${j.from}` }, { k: 'keep', label: `Keep the cash (+${j.found})` }] };
+    A.ev('job', `You found the wallet. $${j.found} inside.`, { to: p.id });
     return;
   }
   if (st.k === 'find' && j.tpl === 'missing') {

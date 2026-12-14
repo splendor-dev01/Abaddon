@@ -174,7 +174,7 @@ export function stripOpen(A: StripHost, p: P, stake: unknown, bots: unknown): R 
     b = Math.round(Number(bots));
   if (!STRIP.stakes.includes(n)) return { ok: false, why: 'Pick a stake from the list.' };
   if (!(b >= 0 && b <= STRIP.maxRacers - 1)) return { ok: false, why: 'Up to three bots.' };
-  if (p.cash < n) return { ok: false, why: `The stake is ${n} credits. You have ${p.cash}.` };
+  if (p.cash < n) return { ok: false, why: `The stake is $${n}. You have ${p.cash}.` };
   // the house's money: a daily cap on what a player can win from it
   const day = today(s.now);
   if (!p.stripDay || p.stripDay.d !== day) p.stripDay = { d: day, net: 0 };
@@ -226,7 +226,7 @@ export function stripOpen(A: StripHost, p: P, stake: unknown, bots: unknown): R 
   p.stripAt = s.now;
   A.ev(
     'strip',
-    `${p.name} lined up on The Strip for ${n} credits${b ? ` against ${b} bot${b > 1 ? 's' : ''}` : ''}. ${b ? '' : 'Anyone with a car can join.'}`.trim(),
+    `${p.name} lined up on The Strip for $${n}${b ? ` against ${b} bot${b > 1 ? 's' : ''}` : ''}. ${b ? '' : 'Anyone with a car can join.'}`.trim(),
     { x: STRIP_START.x, z: STRIP_START.z, by: p.id },
   );
   return { ok: true, a: { id: r.id } };
@@ -238,7 +238,7 @@ export function stripJoin(A: StripHost, p: P): R {
   if (r.racers.some((q) => q.id === p.id)) return { ok: false, why: 'You are already lined up.' };
   const why = canEnter(A, p);
   if (why) return { ok: false, why };
-  if (p.cash < r.stake) return { ok: false, why: `The stake is ${r.stake} credits. You have ${p.cash}.` };
+  if (p.cash < r.stake) return { ok: false, why: `The stake is $${r.stake}. You have ${p.cash}.` };
   // a full grid: a player takes a bot's place (the house takes its stake back)
   if (r.racers.length >= STRIP.maxRacers) {
     const bi = r.racers.map((q) => !!q.bot).lastIndexOf(true);
@@ -430,7 +430,7 @@ function settle(A: StripHost, r: StripRace) {
     for (const q of humans) {
       const p = s.players[q.id];
       if (p) adjBot(p, -1, r);
-      A.ev('strip', `${w.name} (bot) won The Strip in ${w.t!.toFixed(2)} s. The house keeps the ${pot} credit pot.`, {
+      A.ev('strip', `${w.name} (bot) won The Strip in ${w.t!.toFixed(2)} s. The house keeps the $${pot} pot.`, {
         to: q.id,
       });
     }
@@ -449,13 +449,13 @@ function settle(A: StripHost, r: StripRace) {
     A.ev(
       'strip',
       me
-        ? `You won The Strip in ${w.t!.toFixed(2)} s: +${pot} credits.`
-        : `${w.name} won The Strip in ${w.t!.toFixed(2)} s and took the ${pot} credit pot.`,
+        ? `You won The Strip in ${w.t!.toFixed(2)} s: +$${pot}.`
+        : `${w.name} won The Strip in ${w.t!.toFixed(2)} s and took the $${pot} pot.`,
       { to: q.id },
     );
   }
   if (humans.length > 1)
-    A.ev('strip', `${w.name} won a ${pot} credit race on The Strip.`, {
+    A.ev('strip', `${w.name} won a $${pot} race on The Strip.`, {
       x: STRIP_FINISH.x,
       z: STRIP_FINISH.z,
       by: w.id,
