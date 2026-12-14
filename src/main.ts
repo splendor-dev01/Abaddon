@@ -82,6 +82,7 @@ import { $, HERO, VILL, clamp, fail, isTouch, lerp, nextFrame } from './core/uti
 import { resize } from './core/viewport';
 import { gunFired, holdWeapon } from './combat/guns';
 import { PEDS, PED_SHOT, crowdInfo, growCrowd, initPeds, updPeds } from './crowds/peds';
+import { FANS_DEBUG, updFans } from './crowds/fans';
 import { CW, initCityWar, updCityWar } from './conflict/citywar';
 import { BW, TS } from './data/nyc';
 import { ENV, QUAL, sky, stars, updEnv, updRain } from './environment/env';
@@ -399,6 +400,7 @@ function update(dt) {
   updEmergency(sdt);
   updTraffic(sdt);
   updPeds(sdt, S.time);
+  updFans(sdt);
   updParticles(sdt);
   updBlood(sdt);
   updImpacts(sdt);
@@ -573,6 +575,7 @@ window.__fl = {
   STORES: STORES_DEBUG,
   HAVOC: HAVOC_DEBUG,
   RUIN: RUIN_DEBUG,
+  FANS: FANS_DEBUG,
   PLAY: PLAY_DEBUG,
   PHONE: PHONE_DEBUG,
   DANCE: DANCE_DEBUG,

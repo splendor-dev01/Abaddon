@@ -273,6 +273,8 @@ export function alarm(x: number, z: number, r: number, secs: number) {
     }
   DANGER.push({ x, z, r, until: nowS + secs });
 }
+/** W7 (fans.ts): passers-by gathered round a Hero are moved and posed by the crowd, not by their sidewalk path. */
+export const FAN_HOOK = { pose: null as null | ((p: any, h: Human, side: T.Vector3) => void) };
 /** Called once when the player's gunfire kills a passer-by (citywar reports it to the authority as heat). */
 export const PED_HOOK = { killed: null as null | ((how: 'shot' | 'beaten') => void) };
 const _sa = new T.Vector3(),
@@ -690,6 +692,11 @@ function updPeople(dt) {
         h.addWorldRot('Spine', _fw, 0.12);
       }
     }
+    if (p.fan && FAN_HOOK.pose && !dead) {
+      h.root.updateMatrixWorld();
+      _lat.set(Math.cos(p.yaw), 0, -Math.sin(p.yaw));
+      FAN_HOOK.pose(p, h, _lat);
+    }
     if (p.hurtT > 0 && !dead) {
       h.root.updateMatrixWorld();
       _lat.set(Math.cos(p.yaw), 0, -Math.sin(p.yaw));
@@ -799,6 +806,13 @@ export function updPeds(dt, now) {
         p.hid = 0;
         p.off = 2.1 + (i % 5) * 0.35;
       }
+    }
+    // W7: one of a Hero's crowd (fans.ts moves them; a scare sends them running like anyone else)
+    if (p.fan && p.deadT <= 0) {
+      if (p.panic > 0 || p.hurtT > 0 || p.fight || p.fleeT > 0) {
+        p.fan = null;
+        if (!p.fight) p.fleeT = Math.max(p.fleeT, 4 + Math.random() * 3);
+      } else continue;
     }
     if (p.free || p.deadT > 0) {
       // off the path: the path point is where they go back to once it is over

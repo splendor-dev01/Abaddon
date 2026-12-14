@@ -500,3 +500,17 @@ body.killcam #wreckBar{opacity:0}
 body.hud2.wrecked #pulsePill{top:calc(var(--st,0px) + 76px)}
 #hvCard .go.burn{background:linear-gradient(180deg,#ff8a3a,#d9431a);color:#fff;border-color:#ff9a55}
 #hvCard .bar.burn i{background:linear-gradient(90deg,#ffb04a,#ff3b1f)}
+
+/* W7: what the Hero's crowd is shouting, over their heads */
+#fanBubble{position:fixed;z-index:14;transform:translate(-50%,-100%);pointer-events:none;padding:5px 12px;border-radius:14px;
+  font:800 15px/1.1 var(--display,system-ui);letter-spacing:.06em;white-space:nowrap;color:#fff;background:rgba(20,40,80,.72);
+  border:1px solid rgba(140,190,255,.6);text-shadow:0 1px 2px rgba(0,0,0,.6);box-shadow:0 4px 18px rgba(0,0,0,.3)}
+#fanBubble[hidden]{display:none}
+#fanBubble::after{content:'';position:absolute;left:50%;bottom:-6px;margin-left:-6px;border:6px solid transparent;border-bottom:0;border-top-color:rgba(140,190,255,.6)}
+#fanBubble.chant{animation:fanBeat .32s ease-in-out infinite alternate}
+#fanBubble.cheer{background:rgba(30,90,60,.78);border-color:#7fe3a8;font-size:17px}
+#fanBubble.boo{background:rgba(90,16,22,.8);border-color:#ff6b78;color:#ffd6da}
+#fanBubble.boo::after{border-top-color:#ff6b78}
+@keyframes fanBeat{from{transform:translate(-50%,-100%) scale(1)}to{transform:translate(-50%,-100%) scale(1.08)}}
+body.touch #fanBubble{font-size:12px;padding:4px 9px}
+body.killcam #fanBubble{display:none}
