@@ -8,7 +8,7 @@ const { chromium } = require('playwright');
   const p = await (await b.newContext({ viewport: { width: W, height: H } })).newPage();
   const errs = []; p.on('pageerror', (e) => errs.push(e.message));
   const wait = (ms) => p.waitForTimeout(ms);
-  await p.goto('http://localhost:5300/?q=high');
+  await p.goto('http://localhost:5300/?quality=high');
   await p.waitForFunction(() => document.getElementById('loading')?.hidden === true, null, { timeout: 300000 });
   await wait(1500);
   for (const id of ['#skip', '#joinV', '#cPlay']) { await p.evaluate((s) => { const e = document.querySelector(s); e && e.click(); }, id); await wait(1500); }
@@ -28,6 +28,7 @@ const { chromium } = require('playwright');
   const info = await p.evaluate((C) => {
     const F = window.__fl, pl = F.player;
     F.CAPTURE.hold = true;
+    F.GOV.crowd = 1; F.GOV.setCrowd && F.GOV.setCrowd(1); // the whole crowd, whatever the software renderer's frame rate
     const fx = 0.48607, fz = -0.87392, rx = 0.87392, rz = 0.48607; // north up the avenue; east
     const at = (f, s) => ({ x: pl.x + fx * f + rx * s, z: pl.z + fz * f + rz * s });
     const st = window.__st = { x0: pl.x, z0: pl.z, fx, fz, rx, rz, at, t: 0, fired: 0,
@@ -39,10 +40,6 @@ const { chromium } = require('playwright');
     hs.forEach((f, i) => st.duel.push({ f, p: at((C.dh ?? 14) + i * 5, -6.5 - i * 0.8), w: ['rifle', 'smg', 'rifle'][i] }));
     vs.forEach((f, i) => st.duel.push({ f, p: at((C.dv ?? 20) + i * 6, 6 + i * 0.6), w: ['rifle', 'shotgun', 'smg'][i] }));
     for (const d of st.duel) F.GUNFX.holdWeapon(d.f, d.w);
-    // a crowd fleeing towards the camera
-    const crowd = F.PEDS.filter((q) => Math.hypot(q.x - pl.x, q.z - pl.z) < 220).slice(0, C.crowd ?? 30);
-    let sd = 7; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
-    crowd.forEach((q) => { const o = at((C.c0 ?? 4) + rnd() * 40, (rnd() - 0.5) * 22); q.x = o.x; q.z = o.z; if (q.root) q.root.position.set(o.x, q.root.position.y, o.z); });
     pl.rig.root.visible = false;
     // nothing over the picture
     const css = document.createElement('style');
@@ -53,13 +50,26 @@ const { chromium } = require('playwright');
   }, C);
   console.log(JSON.stringify(info));
   // let the fires take hold before the first frame
-  await p.evaluate((C) => { const F = window.__fl; for (let k = 0; k < (C.pre ?? 150); k++) F.update(1 / 24); if (C.fov) { F.camera.fov = C.fov; F.camera.updateProjectionMatrix(); } }, C);
+  await p.evaluate((C) => { const F = window.__fl; for (let k = 0; k < (C.pre ?? 150); k++) F.update(1 / 24); if (C.fov) { F.camera.fov = C.fov; F.camera.updateProjectionMatrix(); }
+    // the crowd: people off their sidewalk paths and running (the game's own flee mode), from the blasts up the
+    // avenue towards and past the camera, spread over both sidewalks and the roadway
+    const st = window.__st, pl = F.player;
+    const crowd = F.PEDS.filter((q) => !(q.deadT > 0)).sort((a, b) => Math.hypot(a.x - pl.x, a.z - pl.z) - Math.hypot(b.x - pl.x, b.z - pl.z)).slice(0, C.crowd ?? 30);
+    let sd = 11; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+    crowd.forEach((q, k) => {
+      const f = (C.c0 ?? 6) + rnd() * (C.cSpan ?? 38), sx = (rnd() - 0.5) * (C.cW ?? 26);
+      const o = st.at(f, sx), thr = st.at(f + 40 + rnd() * 30, sx * 0.4 + (rnd() - 0.5) * 10);
+      Object.assign(q, { x: o.x, z: o.z, free: true, fight: null, fleeT: 999, fx: thr.x, fz: thr.z, panic: 5, hid: 0 });
+    });
+    st.crowd = crowd;
+  }, C);
   const N = +(process.env.N || 40), FPS = 24, out = process.env.OUT || 'city';
   const keep = (process.env.KEEP || '20,30,39').split(',').map(Number);
   for (let i = 0; i < N; i++) {
     await p.evaluate(({ i, FPS, C }) => {
       const F = window.__fl, st = window.__st, pl = F.player, T = F.T;
       const dt = 1 / FPS; st.t = i / FPS;
+      F.GOV.crowd = 1; F.GOV.setCrowd && F.GOV.setCrowd(1);
       F.update(dt);
       pl.rig.root.visible = false;
       for (const d of st.duel) {
@@ -76,7 +86,8 @@ const { chromium } = require('playwright');
       for (const b of st.booms) if (!b.done && st.t >= b[0]) { b.done = true; F.BURN.boomAt(b[1].x, b[1].z); }
       // everyone near runs from the blasts: towards (and past) the camera
       const away = st.at(C.thr ?? 90, 0);
-      for (const q of F.PEDS) if (Math.hypot(q.x - st.x0, q.z - st.z0) < 160) { q.panic = Math.max(q.panic || 0, 3); q.fx = away.x; q.fz = away.z; }
+      for (const q of F.PEDS) if (!(st.crowd || []).includes(q) && Math.hypot(q.x - st.x0, q.z - st.z0) < 160) { q.panic = Math.max(q.panic || 0, 3); q.fx = away.x; q.fz = away.z; }
+      for (const q of st.crowd || []) { q.fleeT = 999; q.free = true; }
       const c = F.camera, ch = C.camH ?? 2.6, back = C.back ?? 6;
       c.position.set(st.x0 - st.fx * back - st.rx * (C.side ?? 1.5), ch, st.z0 - st.fz * back - st.rz * (C.side ?? 1.5));
       if (C.fov && c.fov !== C.fov) { c.fov = C.fov; c.updateProjectionMatrix(); }

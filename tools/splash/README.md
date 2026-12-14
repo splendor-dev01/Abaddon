@@ -30,5 +30,5 @@ The splash (`index.html` `#loading`) uses two still images. Both are rendered of
   - sends the crowd running toward the camera.
 - Every element is the game's own: the NYC Open Data buildings and the game's 3D people, guns, fire and lights.
 - The shot used:
-  `C='{"burns":[[18,-5],[27,7.5],[45,-3],[70,5]],"booms":[[0.2,60,6],[0.55,30,3],[0.8,42,-6]],"fov":48,"camH":1.8,"lookH":7,"back":2,"clearAll":16}' N=24 KEEP=14 node midtown-chaos.cjs`.
-  Frame 14 was taken, cropped to y 360–1080, and saved as WebP at quality 78.
+  `C='{"burns":[[18,-5],[27,7.5],[45,-3],[70,5]],"booms":[[0.2,60,6],[0.55,30,3],[0.8,42,-6]],"fov":48,"camH":1.8,"lookH":7,"back":2,"clearAll":26,"crowd":28,"c0":5,"cSpan":34,"cW":24}' N=24 KEEP=14 node midtown-chaos.cjs`.
+  Frame 14 was taken, cropped to y 330–1080, and saved as WebP at quality 78.
