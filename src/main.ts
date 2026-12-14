@@ -97,6 +97,8 @@ import { DRIVE, DRIVE_DEBUG, driving, updDriving } from './vehicles/drive';
 import { VFX_DEBUG } from './vehicles/fx';
 import { PUPPET_DEBUG, updPuppets } from './vehicles/puppets';
 import { TRADE, updTrade } from './vehicles/trade';
+import { updStrip } from './vehicles/strip-ui';
+import { SOLO_DEBUG, updSolo } from './ui/solo-ui';
 import { renderShowroom, updShowroom } from './showroom/showroom';
 import { updControls } from './ui/controls';
 import { updVehHud } from './vehicles/hud';
@@ -363,6 +365,8 @@ function update(dt) {
   updBurns(sdt);
   updPuppets(sdt);
   updTrade(sdt);
+  updStrip(sdt);
+  updSolo(sdt);
   updPulse(sdt);
   updActivities(sdt);
   updClips(dt, keys);
@@ -515,6 +519,7 @@ window.__fl = {
   geoFreeInfo,
   DRIVE,
   DRIVE_DEBUG,
+  SOLO: SOLO_DEBUG,
   VFX: VFX_DEBUG,
   BURN: BURN_DEBUG,
   PUP: PUPPET_DEBUG,

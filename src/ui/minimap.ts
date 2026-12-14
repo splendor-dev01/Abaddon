@@ -9,6 +9,8 @@ import { RG, ROADS, rgrid } from '../world/streets';
 import { ctlColor, mctx } from './hud';
 /* minimap (real streets and footprints around you) */
 /** Extra map layers (City War): drawn in world space, then in screen space for markers off the edge. */
+/** More things drawn on the map in world coordinates (sc: pixels per metre), after food and pharmacies. */
+export const MINI_EXTRA: ((ctx: CanvasRenderingContext2D, sc: number, big: boolean) => void)[] = [];
 export const MINI_HOOK = {
   world: null as null | ((ctx: CanvasRenderingContext2D) => void),
   screen: null as null | ((ctx: CanvasRenderingContext2D, px: number, pz: number, rot: number, sc: number, cx: number) => void),
@@ -198,6 +200,7 @@ export function drawMini() {
       mctx.fillRect(f.x - r * 0.18, f.z - r * 0.6, r * 0.36, r * 1.2);
     }
   }
+  for (const f of MINI_EXTRA) f(mctx, sc, big);
   if (MINI_HOOK.world) MINI_HOOK.world(mctx);
   mctx.restore();
   drawPlayers(px, pz, rot, sc, cx, big);

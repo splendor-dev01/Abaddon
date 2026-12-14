@@ -16,6 +16,7 @@ import { ACODE, CW_HOOK, KFROM, hostile, startAttack } from '../combat/attacks';
 import { BOT_HOOK, resetBots } from '../combat/ai';
 import { pulseEvent, setPulse } from './pulse-ui';
 import { highlight } from '../share/clips';
+import { camFlash, setSolo, soloResult } from '../ui/solo-ui';
 import { MINI_HOOK } from '../ui/minimap';
 import { feedLine } from '../ui/hud';
 import { astar, nearestNode } from '../navigation/nav';
@@ -32,6 +33,7 @@ import { DRIVE, alarmAt, carResult, driving, exitVehicle, snapCar } from '../veh
 import { boomAt, startBurn } from '../vehicles/burn';
 import { inPuppet, setPuppets } from '../vehicles/puppets';
 import { setTrade, tradeClock, tradeResult } from '../vehicles/trade';
+import { setStrip } from '../vehicles/strip-ui';
 import { CTL } from '../ui/controls';
 import { healResult } from '../ui/activities';
 
@@ -244,6 +246,11 @@ function onResult(c, r) {
     if (c.t === 'shoot' || (c.t === 'reload' && r.why === 'Magazine full.')) return;
   }
   if (c.t === 'eat' || c.t === 'medkit') return healResult(c, r);
+  if (c.t === 'strip') return void (!r.ok && r.why && cwToast(r.why));
+  if (c.t === 'solo') {
+    const why = soloResult(c, r);
+    return void (why && cwToast(why));
+  }
   if (c.t === 'veh' || c.t === 'vdmg' || c.t === 'repair' || c.t === 'respray') carResult(c, r);
   if (c.t === 'respray') cwToast(r.ok && r.a ? `Resprayed for ${CFG.respray} credits. The description the police have no longer fits.` : r.why || 'No respray.');
   if (['buy', 'sell', 'chop', 'insure', 'mod', 'fetch', 'release', 'job', 'race', 'quit', 'use', 'paint'].includes(c.t)) {
@@ -316,6 +323,8 @@ export function updCityWar(dt: number) {
   DRIVE.taken = v.taken || [];
   setPuppets(v, L.me);
   setTrade(v, L.me);
+  setStrip(v, L.me);
+  setSolo(v, L.me);
   setPulse(v, L.me);
   tradeClock(v.now);
   // the authority took the car away (pulled over and impounded, or arrested): out of it
@@ -654,6 +663,16 @@ function events(v: View) {
     // City Pulse: the surprises the authority puts in the city (pulse-ui.ts)
     if (e.k === 'pulse') pulseEvent(e, mine ? mine.side : 'h');
     if (e.k === 'daily' && e.to === me) cwToast(e.m);
+    if (e.k === 'strip' && e.to === me) cwToast(e.m);
+    // solo activities (solo-ui.ts): camera readings, landmarks, ranks, takings
+    if (e.to === me && (e.k === 'cam' || e.k === 'solo' || e.k === 'mark')) cwToast(e.m);
+    if (e.k === 'cam' && e.to === me) camFlash((e as any).x, (e as any).z);
+    if (e.k === 'mark' && e.to === me && /^Landmark found: /.test(e.m)) cwBanner('Landmark found', e.m.replace(/^Landmark found: /, ''), mine ? mine.side : 'h');
+    if (e.k === 'rank' && e.to === me) {
+      cwBanner('Rank up', e.m, mine ? mine.side : 'h');
+      highlight('Rank up');
+    }
+    if (e.k === 'strip' && e.to === me && / credits\.$/.test(e.m) && /^You won/.test(e.m)) highlight('Won on The Strip');
     // highlights this player was part of: a clip a few seconds later (share/clips.ts)
     if (e.k === 'outcome' && mine && e.side === mine.side) {
       const inc = e.inc && v.incidents[e.inc];
@@ -667,7 +686,7 @@ function events(v: View) {
       if (e.k === 'alarm') alarmAt((e as any).x, (e as any).z, 20);
       else DANGER.push({ x: (e as any).x, z: (e as any).z, r: 22, until: S.time + 10 });
     }
-    if (e.to && e.to !== me && ['bribe', 'tool', 'caught', 'repair', 'offence', 'roadblock', 'busted', 'job', 'event', 'trade'].includes(e.k)) continue;
+    if (e.to && e.to !== me && ['bribe', 'tool', 'caught', 'repair', 'offence', 'roadblock', 'busted', 'job', 'event', 'trade', 'strip', 'cam', 'mark', 'rank', 'solo'].includes(e.k)) continue;
     const side = (e.side || '') as string;
     const big = ['incident', 'alert', 'outcome', 'overwhelmed'].includes(e.k) || (e.to === me && ['arrest', 'jailed', 'escaped', 'released', 'bribe', 'caught', 'tunnel', 'busted', 'roadblock'].includes(e.k));
     if (e.k === 'alert' && mine && mine.side === 'v') {

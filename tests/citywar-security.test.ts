@@ -376,7 +376,8 @@ section('City Pulse reaches every client and survives a restart');
   for (let i = 0; i < 40 && !ph.A.s.pulse; i++) ph.tick();
   ok(!!ph.A.s.pulse, 'the hub runs the pulse director with a player in the city');
   for (let i = 0; i < 12; i++) ph.tick();
-  const st = [...c1.s.got].reverse().find((m) => m.t === 'state');
+  // states carry only the keys that changed since the last send: the latest one that has the pulse
+  const st = [...c1.s.got].reverse().find((m) => m.t === 'state' && m.v.pulse);
   ok(st && st.v.pulse && st.v.pulse.id === ph.A.s.pulse!.id, 'the state sent to the client carries the pulse');
   const snap = JSON.parse(JSON.stringify(ph.snapshot()));
   const back = new Hub(BASES, snap, { walls, log: () => {} });

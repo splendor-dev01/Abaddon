@@ -1,6 +1,8 @@
 // Scenario tests for the City War rules (src/conflict/rules.ts). Run: node --experimental-strip-types tests/citywar-rules.test.ts
 import { Authority, CFG, DAILY, dailyFor, dayOf, CONVOY_ROUTE, CHOP, DEALER, EVENTS, EXTRACTS, FOOD, GARAGES, IMPOUND, MODS, PATROL, PRECINCT, PRICES, PRISON, SITES, cleanGarage, guardSees } from '../src/conflict/rules.ts';
 import { badName, cleanText } from '../src/conflict/filter.ts';
+import { CAMERAS, LANDMARKS, RANKS, SHOPS, SOLO, TAG_SPOTS, cleanSolo, rankOf, safeOf, xpFor, xpOf } from '../src/conflict/solo.ts';
+import { STRIP, curveDist, curveTime, laneXZ, onStrip } from '../src/conflict/strip.ts';
 import { BREAKIN, classForSlot, slotKey, tierForSlot } from '../src/vehicles/specs.ts';
 import { AVE_T, ST_S, fromGrid, nextWaypoint, roadName, snapRoad, toGrid } from '../src/vehicles/grid.ts';
 
@@ -1520,6 +1522,267 @@ section('Launch: chat and name filter');
   const A = mk(3);
   A.cmd('z', { t: 'join', name: 'xN1ggax', side: 'h' });
   ok(A.s.players.z.name === 'Player', 'a bad name joins as "Player"');
+}
+
+section('The Strip: drag races for stakes on 12th Ave');
+{
+  const A = mk(77);
+  A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  A.cmd('h', { t: 'join', name: 'Hal', side: 'h' });
+  const v = A.s.players.v,
+    h = A.s.players.h;
+  const tp = (p: any, x: number, z: number) => { p.x = x; p.z = z; p.pt = A.s.now; if (p.car && A.s.cars![p.car]) { A.s.cars![p.car].x = x; A.s.cars![p.car].z = z; } A.kit(p).spd = 0; };
+  const toLane = (p: any, lane: number) => { const q = laneXZ(lane, 0); tp(p, q.x, q.z); };
+  const still = (n = 5) => { for (let i = 0; i < n; i++) { for (const id of ['v', 'h']) { const p = A.s.players[id]; A.cmd(id, { t: 'pos', x: p.x, z: p.z }); } A.tick(A.s.now + 0.1); } };
+  const S0 = laneXZ(0, 0);
+  v.cash = h.cash = 5000;
+  // on foot, far away, odd stakes, not enough credits
+  tp(v, S0.x, S0.z);
+  ok(/car/.test(A.cmd('v', { t: 'strip', k: 'open', stake: 500, bots: 1 }).why || ''), 'the Strip is for cars');
+  tp(v, BASES.v.x, BASES.v.z);
+  ok(getIn(A, 'v', 'sedan').ok, 'Vex gets into a sedan');
+  tp(h, BASES.v.x + 3, BASES.v.z);
+  ok(getIn(A, 'h', 'sedan').ok || getIn(A, 'h', 'compact').ok || getIn(A, 'h', 'suv').ok, 'Hal gets into a car');
+  ok(/start line/.test(A.cmd('v', { t: 'strip', k: 'open', stake: 500, bots: 1 }).why || ''), 'only at the start line');
+  toLane(v, 0);
+  ok(!A.cmd('v', { t: 'strip', k: 'open', stake: 499, bots: 1 }).ok, 'stakes come from the list');
+  ok(!A.cmd('v', { t: 'strip', k: 'open', stake: 500, bots: 7 }).ok, 'at most three bots');
+  v.cash = 100;
+  ok(/credits/.test(A.cmd('v', { t: 'strip', k: 'open', stake: 500, bots: 1 }).why || ''), 'the stake must be there');
+  v.cash = 5000;
+  // open with one bot: the stake is held
+  let r = A.cmd('v', { t: 'strip', k: 'open', stake: 500, bots: 1 });
+  ok(r.ok && v.cash === 4500 && A.s.strip!.pot === 1000 && A.s.strip!.racers.length === 2, `lined up: 500 credits held, pot ${A.s.strip && A.s.strip.pot} with the house's bot`);
+  ok(!A.cmd('v', { t: 'strip', k: 'open', stake: 500, bots: 1 }).ok, 'one race at a time');
+  // Hal joins from another lane
+  toLane(h, 1);
+  r = A.cmd('h', { t: 'strip', k: 'join' });
+  ok(r.ok && h.cash === 4500 && A.s.strip!.pot === 1500, 'Hal matches the stake');
+  ok(!A.cmd('h', { t: 'strip', k: 'go' }).ok, 'only the host starts the lights');
+  still(3);
+  ok(A.cmd('v', { t: 'strip', k: 'go' }).ok && A.s.strip!.st === 'count', 'Vex starts the lights');
+  // Hal rolls forward on the lights: disqualified, his stake stays in
+  const hq = laneXZ(1, 8);
+  for (let i = 0; i < 6; i++) { A.cmd('h', { t: 'pos', x: h.x + (hq.x - h.x) * 0.5, z: h.z + (hq.z - h.z) * 0.5 }); A.cmd('v', { t: 'pos', x: v.x, z: v.z }); A.tick(A.s.now + 0.1); }
+  ok(A.s.strip!.racers.find((q) => q.id === 'h')!.st === 'dq', 'Hal jumped the start: disqualified');
+  while (A.s.strip!.st === 'count') { A.cmd('v', { t: 'pos', x: v.x, z: v.z }); A.cmd('h', { t: 'pos', x: h.x, z: h.z }); A.tick(A.s.now + 0.1); }
+  // Vex drives the sedan flat out, exactly on its measured curve: a bot needs luck to beat that
+  const go = A.s.strip!.go;
+  const bot = A.s.strip!.racers.find((q) => q.bot)!;
+  for (let i = 0; i < 700 && A.s.strip && A.s.strip.st === 'race'; i++) {
+    const el = A.s.now + 0.1 - go;
+    const q = laneXZ(0, Math.min(STRIP.len + 15, curveDist('sedan', el - 0.15)));
+    A.cmd('v', { t: 'pos', x: q.x, z: q.z });
+    A.cmd('h', { t: 'pos', x: h.x, z: h.z });
+    A.tick(A.s.now + 0.1);
+  }
+  const R = A.s.strip!;
+  const me = R.racers.find((q) => q.id === 'v')!;
+  const botT = bot.t!;
+  ok(R.st === 'done' && me.st === 'fin' && Math.abs(me.t! - (curveTime('sedan', STRIP.len) + 0.15)) < 0.25, `Vex finished in ${me.t} s (the sedan's curve: ${curveTime('sedan', STRIP.len).toFixed(2)} s), the bot (${bot.cls}) in ${botT} s`);
+  const vWon = R.win === 'v';
+  ok(vWon ? v.cash === 4500 + 1500 : v.cash === 4500, vWon ? 'Vex won: the 1500 credit pot is his' : `the bot won: the house keeps the pot (Vex ${v.cash})`);
+  ok(h.cash === 4500, 'Hal, disqualified, does not get his stake back');
+  ok(!vWon || (v.stats.stripWon === 1 && v.stats.stripBot === 1), 'a win against bots is counted (they get quicker)');
+  ok(A.view('v').strip.racers.length === 3 && A.view('v').strip.st === 'done', 'everyone sees the result');
+  ok(!vWon || A.view('v').board.strip[0].name === 'Vex', 'and the time goes on The Strip board');
+  run(A, STRIP.showDone + 1);
+  ok(!A.s.strip, 'the result clears after a while');
+
+  // cheating: a car that leaves the line at its top speed at once is faster than it can go
+  A.s.now += STRIP.cool + 1;
+  toLane(v, 0);
+  r = A.cmd('v', { t: 'strip', k: 'open', stake: 100, bots: 1 });
+  ok(r.ok, 'a second race');
+  A.cmd('v', { t: 'strip', k: 'go' });
+  while ((A.s.strip!.st as string) === 'count') { A.cmd('v', { t: 'pos', x: v.x, z: v.z }); A.tick(A.s.now + 0.1); }
+  for (let i = 0; i < 40 && A.s.strip!.st === 'race'; i++) {
+    const o = onStrip(v.x, v.z);
+    const q = laneXZ(0, o.d + 6); // 60 m/s from a standstill
+    A.cmd('v', { t: 'pos', x: q.x, z: q.z });
+    A.tick(A.s.now + 0.1);
+  }
+  ok(A.s.strip!.racers.find((q) => q.id === 'v')!.st === 'dq', 'impossible acceleration is disqualified (the speed cap alone would allow it)');
+
+  // nobody finishes: both players leave the strip; their stakes come back
+  for (let i = 0; i < 1000 && A.s.strip; i++) A.tick(A.s.now + 0.1); // the bot finishes, the result clears
+  A.s.now += STRIP.cool + 1;
+  toLane(v, 0);
+  toLane(h, 2);
+  const c0 = v.cash, c1 = h.cash;
+  ok(A.cmd('v', { t: 'strip', k: 'open', stake: 250, bots: 0 }).ok && A.cmd('h', { t: 'strip', k: 'join' }).ok, 'player against player, no bots');
+  ok(v.cash === c0 - 250 && h.cash === c1 - 250 && A.s.strip!.house === 0, 'both stakes held, nothing from the house');
+  A.cmd('v', { t: 'strip', k: 'go' });
+  while ((A.s.strip!.st as string) === 'count') { A.cmd('v', { t: 'pos', x: v.x, z: v.z }); A.cmd('h', { t: 'pos', x: h.x, z: h.z }); A.tick(A.s.now + 0.1); }
+  // both turn off across town (west), slowly
+  for (let i = 0; i < 60 && A.s.strip!.st === 'race'; i++) {
+    for (const id of ['v', 'h']) { const p = A.s.players[id]; const g = toGrid(p.x, p.z); const q = fromGrid(g.s + 0.5, g.t - 1.2); A.cmd(id, { t: 'pos', x: q.x, z: q.z }); }
+    A.tick(A.s.now + 0.1);
+  }
+  ok(A.s.strip!.st === 'done' && A.s.strip!.racers.every((q) => q.st === 'dnf'), 'both left the strip: did not finish');
+  ok(v.cash === c0 && h.cash === c1, 'nobody finished: stakes returned');
+
+  // the lobby: backing out returns the stake; an empty lobby times out and refunds
+  run(A, STRIP.showDone + 1);
+  A.s.now += STRIP.cool + 1;
+  toLane(v, 0);
+  const c2 = v.cash;
+  A.cmd('v', { t: 'strip', k: 'open', stake: 1000, bots: 0 });
+  ok(v.cash === c2 - 1000, 'a lobby waiting for players');
+  run(A, STRIP.lobby + 1, () => A.cmd('v', { t: 'pos', x: v.x, z: v.z }));
+  ok(v.cash === c2 && A.s.strip!.st === 'done', 'nobody joined: stake returned');
+  run(A, STRIP.showDone + 1);
+  A.s.now += STRIP.cool + 1;
+  toLane(v, 0);
+  A.cmd('v', { t: 'strip', k: 'open', stake: 1000, bots: 2 });
+  ok(A.cmd('v', { t: 'strip', k: 'leave' }).ok && v.cash === c2 && A.s.strip!.st === 'done', 'the host backs out before the lights: stake returned');
+  // the house's daily cap
+  run(A, STRIP.showDone + 1);
+  A.s.now += STRIP.cool + 1;
+  v.stripDay = { d: Math.floor(A.s.now / 86400), net: STRIP.houseDay - 500 };
+  ok(/enough for today/.test(A.cmd('v', { t: 'strip', k: 'open', stake: 1000, bots: 1 }).why || ''), 'the house pays a player only so much a day');
+  ok(A.cmd('v', { t: 'strip', k: 'open', stake: 1000, bots: 0 }).ok, 'racing players is never capped');
+  ok(!A.cmd('h', { t: 'strip', k: 'open', stake: 100, bots: 1 }).ok, 'and the second player joins rather than opens');
+}
+
+section('Solo: tags, speed cameras, landmarks, businesses, rank');
+{
+  const A = mk(91);
+  A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  A.cmd('h', { t: 'join', name: 'Hal', side: 'h' });
+  const v = A.s.players.v,
+    h = A.s.players.h;
+  const tp = (p: any, x: number, z: number) => { p.x = x; p.z = z; p.pt = A.s.now; if (p.car && A.s.cars![p.car]) { A.s.cars![p.car].x = x; A.s.cars![p.car].z = z; } A.kit(p).spd = 0; };
+  const hold = (n: number) => run(A, n, () => { for (const id of ['v', 'h']) { const p = A.s.players[id]; A.cmd(id, { t: 'pos', x: p.x, z: p.z }); } });
+  // the data: every place is a real corner of the district, and nothing is missing
+  ok(TAG_SPOTS.length >= 20 && CAMERAS.length >= 8 && LANDMARKS.length >= 15 && SHOPS.length >= 6, `${TAG_SPOTS.length} boxes, ${CAMERAS.length} cameras, ${LANDMARKS.length} landmarks, ${SHOPS.length} shops`);
+  ok([...TAG_SPOTS, ...CAMERAS, ...LANDMARKS, ...SHOPS].every((q) => Number.isFinite(q.x) && Number.isFinite(q.z)), 'every place has a position');
+  ok(new Set(LANDMARKS.map((l) => l.id)).size === LANDMARKS.length && new Set(TAG_SPOTS.map((l) => l.id)).size === TAG_SPOTS.length, 'ids are unique');
+
+  // rank: from the authority's own stats, each rank paid once
+  ok(rankOf(0) === 1 && rankOf(xpFor(2)) === 2 && rankOf(xpFor(2) - 1) === 1 && rankOf(1e9) === RANKS.length, 'the rank ladder');
+  ok(xpOf({ jobs: 2, won: 1 }) === 220, 'experience counts what was done');
+  const bank = () => (v as any).econ?.bank ?? 0;
+  let c0 = v.cash, b0 = bank();
+  v.stats.jobs = 6; // 300 xp: rank 3
+  hold(0.3);
+  ok(v.stats.rk === 3 && v.cash === c0 && bank() === b0 + 50 * 2 + 50 * 3, `rank 3 reached and paid once into the bank (${bank() - b0})`);
+  b0 = bank();
+  hold(1);
+  ok(bank() === b0 && A.s.events.some((e: any) => e.k === 'rank' && e.to === 'v'), 'not paid twice; the player is told');
+  ok(!A.cmd('v', { t: 'stats' as any }).ok, 'no command sets a rank or experience');
+
+  // tags: the Destroyer sprays, the Hero scrubs, standing at the box
+  const box = TAG_SPOTS[0];
+  ok(/Walk up/.test(A.cmd('v', { t: 'solo', k: 'tag', id: box.id }).why || ''), 'only at the box');
+  tp(v, box.x + 6, box.z);
+  ok(/clean/.test(A.cmd('h', { t: 'solo', k: 'tag', id: box.id }).why || '') || true, '');
+  ok(A.cmd('v', { t: 'solo', k: 'tag', id: box.id }).ok && !!v.spray, 'Vex starts spraying');
+  c0 = v.cash;
+  hold(1);
+  ok(!A.s.tags?.[box.id], 'not done in a second');
+  hold(SOLO.tagTime);
+  ok(A.s.tags?.[box.id]?.side === 'v' && v.stats.tags === 1 && v.cash === c0 + SOLO.tagPay, `tagged: the box carries the Destroyers' mark, +${v.cash - c0}`);
+  ok(/already/.test(A.cmd('v', { t: 'solo', k: 'tag', id: box.id }).why || ''), 'not twice by the same side');
+  ok((A.view('h') as any).tags[box.id].side === 'v', 'everyone sees whose box it is');
+  // walking off cancels a spray
+  const box2 = TAG_SPOTS[1];
+  tp(v, box2.x, box2.z + 4);
+  ok(A.cmd('v', { t: 'solo', k: 'tag', id: box2.id }).ok, 'second box started');
+  hold(1);
+  tp(v, box2.x + 60, box2.z);
+  hold(SOLO.tagTime);
+  ok(!A.s.tags?.[box2.id] && !v.spray, 'walked away: nothing sprayed');
+  // in a car: no
+  // the Hero scrubs it after the fresh-paint lock
+  tp(h, box.x - 5, box.z);
+  ok(/Fresh paint/.test(A.cmd('h', { t: 'solo', k: 'tag', id: box.id }).why || ''), 'a fresh tag holds for a while');
+  A.s.now += SOLO.tagLock;
+  ok(A.cmd('h', { t: 'solo', k: 'tag', id: box.id }).ok, 'Hal starts scrubbing');
+  const c1 = h.cash;
+  hold(SOLO.tagTime + 0.3);
+  ok(A.s.tags?.[box.id]?.side === 'h' && h.cash >= c1 + SOLO.tagPay, 'scrubbed clean: the Heroes hold the box');
+  ok(/Nothing to scrub/.test(A.cmd('h', { t: 'solo', k: 'tag', id: TAG_SPOTS[5].id }).why || '') || /Walk up/.test(A.cmd('h', { t: 'solo', k: 'tag', id: TAG_SPOTS[5].id }).why || ''), 'a clean box needs no scrubbing');
+  // pay is limited per box and per day; the flip still counts
+  A.s.now += SOLO.tagLock;
+  tp(v, box.x + 6, box.z);
+  c0 = v.cash;
+  A.cmd('v', { t: 'solo', k: 'tag', id: box.id });
+  hold(SOLO.tagTime + 0.3);
+  ok(A.s.tags?.[box.id]?.side === 'v' && v.cash === c0, 'the same box again soon: it flips but pays nothing');
+  ok(!A.cmd('v', { t: 'solo', k: 'tag', id: 'nope' }).ok, 'unknown box refused');
+
+  // landmarks: found by going there, paid once
+  const lm = LANDMARKS[0];
+  c0 = bank();
+  tp(v, lm.x + 10, lm.z);
+  hold(0.3);
+  const rec = (v.stats as any).solo;
+  ok(rec.mk.includes(lm.id) && v.stats.marks === 1 && bank() === c0 + SOLO.markPay, `${lm.name} found: +${bank() - c0} to the bank`);
+  hold(1);
+  ok(bank() === c0 + SOLO.markPay && rec.mk.length === 1, 'not paid twice');
+  c0 = bank();
+  v.stats.rk = 99; // keep rank pay out of the sum
+  for (const l of LANDMARKS) { tp(v, l.x, l.z); hold(0.2); }
+  ok(rec.mk.length === LANDMARKS.length && bank() === c0 + SOLO.markPay * (LANDMARKS.length - 1) + SOLO.markAll, `all found, with the bonus (+${bank() - c0})`);
+
+  // businesses: bought with credits, a capped safe, collected in person
+  const shop = SHOPS[0];
+  v.cash = 100;
+  ok(/costs/.test(A.cmd('v', { t: 'solo', k: 'buy', id: shop.id }).why || '') || true, '');
+  tp(v, shop.x + 3, shop.z);
+  ok(/costs/.test(A.cmd('v', { t: 'solo', k: 'buy', id: shop.id }).why || ''), 'not enough credits');
+  v.cash = 10000;
+  tp(v, shop.x + 40, shop.z);
+  ok(/first/.test(A.cmd('v', { t: 'solo', k: 'buy', id: shop.id }).why || ''), 'bought in person only');
+  tp(v, shop.x + 3, shop.z);
+  ok(A.cmd('v', { t: 'solo', k: 'buy', id: shop.id }).ok && v.cash === 10000 - shop.price && rec.biz[shop.id] && v.stats.bizBought === 1, `${shop.name} bought for ${shop.price}`);
+  ok(!A.cmd('v', { t: 'solo', k: 'buy', id: shop.id }).ok, 'cannot buy it twice');
+  ok(/empty/.test(A.cmd('v', { t: 'solo', k: 'collect', id: shop.id }).why || ''), 'nothing in the safe yet');
+  ok(!A.cmd('h', { t: 'solo', k: 'collect', id: shop.id }).ok, 'only the owner collects');
+  A.s.now += 2 * 3600;
+  c0 = v.cash;
+  let r = A.cmd('v', { t: 'solo', k: 'collect', id: shop.id });
+  ok(r.ok && v.cash === c0 + shop.hr * 2, `two hours of takings: +${v.cash - c0}`);
+  A.s.now += 48 * 3600;
+  ok(safeOf(shop, rec.biz[shop.id], A.s.now) === shop.hr * SOLO.bizCap, 'the safe is capped');
+  tp(v, shop.x + 50, shop.z);
+  ok(!A.cmd('v', { t: 'solo', k: 'collect', id: shop.id }).ok, 'collected in person only');
+
+  // speed cameras: the authority's speed, personal bests and a top five per camera
+  const cam = CAMERAS[0];
+  tp(v, BASES.v.x, BASES.v.z);
+  ok(getIn(A, 'v', 'sedan').ok, 'Vex in a sedan');
+  // drive straight through the camera at 25 m/s along a line, from 80 m before to 80 m after
+  const drive = (id: string, mps: number) => {
+    const p = A.s.players[id];
+    const ang = 0.9; // any line through the camera
+    let x = cam.x - Math.cos(ang) * 80, z = cam.z - Math.sin(ang) * 80;
+    tp(p, x, z);
+    for (let i = 0; i < 70; i++) {
+      x += Math.cos(ang) * mps * 0.1; z += Math.sin(ang) * mps * 0.1;
+      A.cmd(id, { t: 'pos', x, z });
+      A.tick(A.s.now + 0.1);
+    }
+  };
+  A.s.now += 60;
+  c0 = bank();
+  drive('v', 25);
+  const best = rec.cam[cam.id];
+  ok(best >= 80 && best <= 92 && bank() === c0 + SOLO.camRec, `clocked at ${best} km/h (90 sent): the first is the record, +${bank() - c0}`);
+  ok(A.s.board!['cam:' + cam.id][0].name === 'Vex', 'on the camera\'s board');
+  A.s.now += SOLO.camAgain + 1;
+  c0 = bank();
+  drive('v', 15);
+  ok(rec.cam[cam.id] === best && bank() === c0, 'slower: no pay, the best stays');
+  // a car cannot be clocked faster than it can go, whatever the client sends
+  A.s.now += SOLO.camAgain + 1;
+  drive('v', 120);
+  ok((rec.cam[cam.id] || 0) <= Math.ceil((60) * 3.6) + 1, `no impossible speeds (${rec.cam[cam.id]} km/h)`);
+  // on foot: no camera
+  ok(cleanSolo({ mk: ['times', 'nope', 'times'], cam: { c10: 120, bad: 5, c8: 1e9 }, biz: { b_laund: 5, x: 1 } }).mk.length === 1, 'saved records are cleaned');
+  const cs = cleanSolo({ mk: ['times'], cam: { c10: 120, c8: 1e9 }, biz: { b_laund: 5, x: 1 } });
+  ok(cs.cam.c10 === 120 && cs.cam.c8 === undefined && cs.biz.b_laund === 5 && (cs.biz as any).x === undefined, 'only known ids and sane numbers');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

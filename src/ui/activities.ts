@@ -12,6 +12,9 @@ import { TRADE, closeMenu, openMenu } from '../vehicles/trade';
 import { toggleShowroom } from '../showroom/showroom';
 import { DRIVE, driving } from '../vehicles/drive';
 import { addClose } from './hud2';
+import { STRIP_PIN, SV } from '../vehicles/strip-ui';
+import { STRIP } from '../conflict/strip';
+import { soloRows } from './solo-ui';
 
 let sheet: HTMLElement | null = null;
 let btn: HTMLButtonElement | null = null;
@@ -108,7 +111,15 @@ function render() {
       else row('Stop crime', 'No robbery right now: you will be alerted when one starts', null, 'info');
     }
   }
+  head('On your own');
+  soloRows(row, pin, d, fmt);
   head('Cars');
+  {
+    const r = SV.r;
+    const live = r && r.st === 'lobby' ? ` · a $${r.stake} race is waiting now` : r && r.st !== 'done' ? ' · a race is on now' : '';
+    const best = TRADE.board && TRADE.board.strip && TRADE.board.strip[0];
+    row('The Strip: street races for stakes', `${STRIP.where} · ${fmt(d(STRIP_PIN.x, STRIP_PIN.z))} · against bots, Heroes and Destroyers${live}${best ? ` · record ${best.name} ${best.time.toFixed(2)} s` : ''}`, () => pin(STRIP_PIN.x, STRIP_PIN.z, 'The Strip', 'strip'), 'act-go');
+  }
   row('Car shop', 'Browse, buy and paint cars (the showroom)', () => {
     close();
     closeMenu();

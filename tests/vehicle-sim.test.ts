@@ -164,5 +164,16 @@ const NONE = { throttle: 0, brake: 0, steer: 0, handbrake: false };
   ok(off.length === 0, `showroom ratings (src/vehicles/ratings.json) match the physics${off.length ? ': stale for ' + off.join(', ') + ' (run npx tsx scripts/vehicles/rate.ts)' : ''}`);
   ok(now.sports.topKmh > now.sedan.topKmh && now.sports.t100 < now.van.t100 && now.van.topKmh < now.compact.topKmh, 'and they rank the way the specs say (sports fastest, van slowest)');
 }
+
+{
+  // The Strip's bots are paced on drag times measured in this simulation: the stored table must match a fresh run
+  const { measureStrip } = await import('../src/vehicles/strip-measure.ts');
+  const { STRIP_TIMES } = await import('../src/vehicles/strip-times.ts');
+  const now = measureStrip(CLASSES);
+  const off = Object.keys(CLASSES).filter((k) => JSON.stringify(STRIP_TIMES[k]) !== JSON.stringify(now[k].t));
+  ok(off.length === 0, `strip times (src/vehicles/strip-times.ts) match the physics${off.length ? ': stale for ' + off.join(', ') + ' (run node --experimental-strip-types scripts/vehicles/strip-times.ts)' : ''}`);
+  const end = (k: string) => STRIP_TIMES[k][STRIP_TIMES[k].length - 1];
+  ok(end('sports') < end('muscle') && end('muscle') < end('sedan') && end('sedan') < end('van'), `and rank the cars (650 m: sports ${end('sports')} s, sedan ${end('sedan')} s, van ${end('van')} s)`);
+}
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

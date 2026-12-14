@@ -2,7 +2,7 @@
 import * as T from 'three';
 import { CIV_BASES, Human, baseLoaded, disposeHuman } from '../characters/humans';
 import { TONES, civilianLook } from '../characters/skins';
-import { groundAt } from '../world/district';
+import { DIST, groundAt } from '../world/district';
 import { G, gb, gbAdd, gbGeo } from '../core/geom';
 import { camera, scene } from '../core/renderer';
 import { TAU, isTouch, pick, rnd } from '../core/util';
@@ -23,6 +23,63 @@ import { tagShadow } from '../environment/shadows';
    the camera are drawn as full skinned people (MakeHuman bodies, everyday clothes, motion-captured walk/run)
    from a small pool, so the street up close is populated by ordinary-looking humans. */
 export const PEDS = [];
+/**
+ * How far from an edge's centre line the sidewalk starts, per side. Most streets are e.w wide, but the width in the
+ * street data does not always match the roadbed drawn from the city's road rasters (12th Ave's divided roadbeds are
+ * one): there people at e.w / 2 + off walked in the traffic lanes. Measured once per edge and side, from
+ * the same rasters the ground is drawn from; falls back to e.w / 2 when there is no sidewalk to be found.
+ */
+const _wb = { x: 0, z: 0, tx: 0, tz: 0 } as any;
+function walkBase(e: any, side: number) {
+  const k = side > 0 ? 'pbR' : 'pbL';
+  if (e[k] !== undefined) return e[k];
+  const gi = DIST.gi;
+  if (!gi) return e.w / 2; // not ready yet: try again next time
+  // how many of five points along the edge have both ends of the walking band (base + 2.1 .. base + 3.7) off the
+  // roadbed, and how many of those on a raised sidewalk or median
+  const score = (base: number) => {
+    let off = 0,
+      up = 0;
+    for (let f = 0.2; f < 0.85; f += 0.15) {
+      edgePoint(e, e.len * f, _wb);
+      let road = false,
+        raised = true;
+      for (const o of [(base + 2.1) * side, (base + 3.7) * side]) {
+        const x = _wb.x - _wb.tz * o,
+          z = _wb.z + _wb.tx * o;
+        const R = gi.isRoad(x, z),
+          M = gi.isRaised(x, z);
+        if (R && !M) road = true;
+        if (!M) raised = false;
+      }
+      if (!road) off++;
+      if (!road && raised) up++;
+    }
+    return { off, up };
+  };
+  let best = e.w / 2;
+  // the street data's width is right almost everywhere: keep it unless it puts people in the road
+  if (score(best).off < 4) {
+    let any = -1;
+    for (let base = 0; base <= e.w / 2 + 16; base += 0.5) {
+      const r = score(base);
+      if (r.up >= 4) {
+        any = base;
+        break;
+      }
+      if (r.off >= 4 && any < 0) any = base;
+    }
+    if (any >= 0) best = any;
+  }
+  e[k] = best;
+  return best;
+}
+/** Set while a road is closed (The Strip during a race): `fn` is true when a step from (x, z) to (nx, nz) would walk
+ * into it, `inside` when a point is on it. */
+export const PED_HOLD = {
+  fn: null as null | ((x: number, z: number, nx: number, nz: number) => boolean),
+  inside: null as null | ((x: number, z: number) => boolean),
+};
 /**
  * Danger the crowd reacts to (City War incidents and gunfire): people inside the radius react, each in their own way:
  * most run from it, some duck into the nearest building until it is over, some stop at a distance and watch.
@@ -153,7 +210,16 @@ export function hitPeds(att, dmg: number, rng: number, arc: number, kn: number, 
     if (++n >= 3) break;
   }
 }
-function hitPed(p, att, dmg: number, kx: number, kz: number, kn: number, strong: boolean, how: 'shot' | 'beaten' = 'beaten') {
+function hitPed(
+  p,
+  att,
+  dmg: number,
+  kx: number,
+  kz: number,
+  kn: number,
+  strong: boolean,
+  how: 'shot' | 'beaten' = 'beaten',
+) {
   p.hp -= dmg;
   p.hurtT = strong ? 0.4 : 0.28;
   p.barT = 10;
@@ -175,7 +241,10 @@ function hitPed(p, att, dmg: number, kx: number, kz: number, kn: number, strong:
     p.yaw = Math.atan2(-kx, -kz);
     p.fallK = 0.93 + Math.random() * 0.07;
     alarm(p.x, p.z, how === 'shot' ? 45 : 30, 12);
-    feedLine((att.name || 'Someone') + (how === 'shot' ? ' shot a passer-by dead' : ' beat a passer-by to death'), att.side);
+    feedLine(
+      (att.name || 'Someone') + (how === 'shot' ? ' shot a passer-by dead' : ' beat a passer-by to death'),
+      att.side,
+    );
     if (how === 'beaten' && att.type === 'player' && PED_HOOK.killed) PED_HOOK.killed('beaten');
     return;
   }
@@ -367,9 +436,18 @@ function pedBars() {
       const g = new T.Group();
       const bk = new T.Mesh(
         new T.PlaneGeometry(0.9, 0.1),
-        new T.MeshBasicMaterial({ color: 0x05070d, transparent: true, opacity: 0.7, depthTest: false, toneMapped: false }),
+        new T.MeshBasicMaterial({
+          color: 0x05070d,
+          transparent: true,
+          opacity: 0.7,
+          depthTest: false,
+          toneMapped: false,
+        }),
       );
-      const fl = new T.Mesh(new T.PlaneGeometry(0.84, 0.065), new T.MeshBasicMaterial({ color: 0xffffff, depthTest: false, toneMapped: false }));
+      const fl = new T.Mesh(
+        new T.PlaneGeometry(0.84, 0.065),
+        new T.MeshBasicMaterial({ color: 0xffffff, depthTest: false, toneMapped: false }),
+      );
       fl.position.z = 0.001;
       bk.renderOrder = 20;
       fl.renderOrder = 21;
@@ -546,7 +624,10 @@ function updPeople(dt) {
       continue;
     }
     const idle = p.fight && p.deadT <= 0 ? 'guard' : 'idle';
-    h.blend(v < 0.1 ? { [idle]: 1 } : run ? { run: 1 } : { walk: 1 }, { walk: v / (cs.walk || 1.6), run: v / (cs.run || 3.5) });
+    h.blend(v < 0.1 ? { [idle]: 1 } : run ? { run: 1 } : { walk: 1 }, {
+      walk: v / (cs.walk || 1.6),
+      run: v / (cs.run || 3.5),
+    });
     if (p.atkSeq !== (s as any).seq) {
       (s as any).seq = p.atkSeq;
       if (p.atkT > 0) h.playOnce(p.atkSeq % 2 ? 'punch' : 'punch_l', 0.45);
@@ -642,7 +723,12 @@ export function updPeds(dt, now) {
       p.fz = lastFight.z;
     }
     for (const d of DANGER)
-      if (d.until > now && Math.abs(p.x - d.x) < d.r && Math.abs(p.z - d.z) < d.r && Math.hypot(p.x - d.x, p.z - d.z) < d.r) {
+      if (
+        d.until > now &&
+        Math.abs(p.x - d.x) < d.r &&
+        Math.abs(p.z - d.z) < d.r &&
+        Math.hypot(p.x - d.x, p.z - d.z) < d.r
+      ) {
         if (p.panic <= 0) p.panic = 3;
         else p.panic = Math.max(p.panic, 1.5);
         p.fx = d.x;
@@ -672,11 +758,15 @@ export function updPeds(dt, now) {
     if (p.free || p.deadT > 0) {
       // off the path: the path point is where they go back to once it is over
       edgePoint(e, p.dir > 0 ? p.s : e.len - p.s, _ep);
-      const o = (e.w / 2 + p.off) * p.side;
+      const o = (walkBase(e, p.side) + p.off) * p.side;
       if (pedCombat(p, i, dt, _ep.x + -_ep.tz * o, _ep.z + _ep.tx * o)) continue;
     }
     const watching = p.panic > 0 && p.react === 2 && threatD > 32;
-    const v = p.hid ? 0 : watching ? 0 : p.panic > 0 ? (p.react === 1 ? 2.6 : 4.6) : p.v;
+    // a closed road (The Strip during a race): wait at the curb rather than step into it, even when running from something
+    const held = PED_HOLD.fn && PED_HOLD.fn(p.x, p.z, p.x + Math.sin(p.yaw) * 1.2, p.z + Math.cos(p.yaw) * 1.2);
+    let v = p.hid || held ? 0 : watching ? 0 : p.panic > 0 ? (p.react === 1 ? 2.6 : 4.6) : p.v;
+    // caught on the closed road when it shut: run for the curb (a crossing is ~15 m: clear before the lights go green)
+    if (v > 0 && v < 4.6 && PED_HOLD.inside && PED_HOLD.inside(p.x, p.z)) v = 4.6;
     p.cv = v;
     if (watching) p.yaw = Math.atan2(p.fx - p.x, p.fz - p.z);
     p.s += v * dt;
@@ -698,7 +788,7 @@ export function updPeds(dt, now) {
     edgePoint(e, p.dir > 0 ? p.s : e.len - p.s, _ep);
     const tx = _ep.tx * p.dir,
       tz = _ep.tz * p.dir;
-    const o = (e.w / 2 + p.off) * p.side;
+    const o = (walkBase(e, p.side) + p.off) * p.side;
     p.x = _ep.x + -_ep.tz * o;
     p.z = _ep.z + _ep.tx * o;
     if (!watching) p.yaw = Math.atan2(tx, tz);
@@ -730,4 +820,8 @@ export function updPeds(dt, now) {
       true;
 }
 /** For tests: the people slots by body and how many are showing someone. */
-export const crowdInfo = () => ({ bases: CROWD.slice(), slots: PEOPLE.length, shown: PEOPLE.filter((s) => s.ped >= 0).length });
+export const crowdInfo = () => ({
+  bases: CROWD.slice(),
+  slots: PEOPLE.length,
+  shown: PEOPLE.filter((s) => s.ped >= 0).length,
+});

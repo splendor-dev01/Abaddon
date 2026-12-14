@@ -290,6 +290,32 @@ taken from map data). They follow the designs in the owner's key art and contain
     runtime on canvases (`src/showroom/stage.ts`). No external image is used.
 - **UI sounds** are synthesised with the Web Audio API at runtime. No audio files are used.
 
+## The Strip and the solo activities (`src/conflict/strip.ts`, `src/conflict/solo.ts`)
+
+- **The Strip's course** (12th Ave, W 32nd to W 40th St, the northbound roadbed): the lanes were placed by sampling
+  the district's own road and raised-surface rasters (built from the NYC Planimetric Database and TIGER data above)
+  across 12th Ave every 100 m, and by keeping 1 m clear of the signal and lamp poles on the median kerb
+  (`src/world/posts.ts`). Parked cars and through traffic are kept off the course; cross-street traffic is not.
+- **Race times.** `src/vehicles/strip-times.ts` holds the time each car class takes, flat out from a standstill, to
+  each 25 m mark up to 650 m. It is **measured** by driving each class in the game's own simulation
+  (`src/vehicles/strip-measure.ts`, run by `scripts/vehicles/strip-times.ts`); `tests/vehicle-sim.test.ts` fails if
+  the file no longer matches the physics. Bots race at a pace taken from these curves; stakes, the house's daily cap
+  and bot skill steps are game design numbers.
+- **Places.** Signal boxes, speed cameras and the six shops stand at real Midtown intersections (or mid-block between
+  two of them) taken from `src/conflict/places.ts` (corners from the district's NYC street centrelines). The 17
+  landmarks are real places at the corner or block they stand on (for example Times Square at 7th Ave & W 45th St,
+  Carnegie Hall at 7th Ave & W 57th St); "Grand Central (Madison Ave side)" is marked at Madison Ave & E 42nd St,
+  a block west of the terminal, because the district ends at Madison Ave.
+- **Fictional.** The six businesses ("Kitchen Suds Laundromat", "Twelve Corners Deli", "Slice of Hell Pizza",
+  "Garment Row Alterations", "Westside Auto Glass", "Fifth Ave Shoe Repair") are invented names; their prices and
+  takings, the camera and tag rewards and the rank ladder are game design numbers (in-game credits only).
+- **Art.** The signal-box tag, the scrubbed box with its "Clean City" sticker, the plain box, the sandwich boards and
+  the "Speed camera in use" sign are drawn on canvases at run time (`src/ui/solo-ui.ts`); the box, camera pole and
+  housing are three.js primitives. No image or model file is added.
+- Where people walk: each sidewalk path's distance from its street's centre line is measured once, per side, from
+  the same NYC road and sidewalk polygons the ground is drawn from, where the street centre-line width disagrees
+  with them (12th Ave's divided roadbeds). Before, people walked in 12th Ave's traffic lanes.
+
 ## Splash screen (`index.html` `#loading`)
 
 | Asset | Source | Licence |

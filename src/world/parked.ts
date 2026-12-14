@@ -12,6 +12,7 @@ import { seen } from '../core/cull';
 import { camera } from '../core/renderer';
 import { DIST } from './district';
 import { tagShadow } from '../environment/shadows';
+import { STRIP, onStrip } from '../conflict/strip';
 
 export type Slot = { x: number; z: number; yaw: number; kind: VehicleKind; color: number; L: number; W: number; idx: number; hidden?: boolean;
   /** drawn by its real model (vehicles/drive.ts): still solid, but the stand-in is not drawn */
@@ -162,6 +163,9 @@ export function planParking() {
         if (ok) {
           const yaw = Math.atan2(tx, tz) + (r() < 0.5 ? 0 : Math.PI); // parked facing the traffic direction (unknown here)
           const slot: Slot = { x, z, yaw, kind, color: kind === 'taxi' ? 0xf2b705 : VEHICLE_PAINTS[Math.floor(r() * VEHICLE_PAINTS.length)], L: tp.L, W: tp.W, idx: -1 };
+          // The Strip (12th Ave, W 32nd to W 40th St) is closed to parking: its lanes are the race course
+          const o = onStrip(x, z);
+          if (o.d > -30 && o.d < STRIP.len + 40 && o.off < STRIP.half + 3) slot.hidden = true;
           SLOTS.push(slot);
           PARKED.slots++;
           const k = gkey(x, z);

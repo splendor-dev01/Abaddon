@@ -11,6 +11,8 @@ import {
   WEAPONS, ARMORS, ARMORY_R, DEPOTS, LOADOUT_WINDOW, cleanLoadout, falloff, hitChance, pickZone, absorb, ZONE_MUL,
   type Loadout, type Zone,
 } from './arms.ts';
+import { soloCmd, soloMove, tickSolo, tagsView, type TagState } from './solo.ts';
+import { stripGo, stripJoin, stripLeave, stripOpen, stripView, tickStrip, type StripRace } from './strip.ts';
 
 export type Side = 'h' | 'v';
 export type PState = 'ACTIVE' | 'DOWNED' | 'ARRESTED' | 'IMPRISONED';
@@ -322,7 +324,12 @@ export function guardSees(i: number, t: number, x: number, z: number, du = 0, ds
 
 /* ---------------------------------------------------------------- state */
 export type Stats = { captures: number; arrested: number; escapes: number; won: number; lost: number; bribes: number; incidents: number; rep?: number; jobs?: number; races?: number; activeCar?: string;
+  /** The Strip: races won, and net wins against bots (their skill follows it) */
+  stripWon?: number; stripBot?: number;
   /** launch: meals eaten, first-aid kits used, days played in a row, the last day played, today's contracts */
+  /** Solo (solo.ts): boxes tagged or scrubbed, landmarks found, camera bests set, shops bought, the rank paid for, and
+   * the record (landmarks, camera bests, shops) */
+  tags?: number; marks?: number; camPb?: number; bizBought?: number; rk?: number; solo?: import('./solo.ts').SoloRec;
   meals?: number; kitsUsed?: number; streak?: number; lastDay?: number; dly?: { day: number; base: Record<string, number>; done: string[] } };
 /** Launch: three contracts a day, the same for everyone, drawn from this pool by the day's number. Progress is counted
  * from the authority's own stats, so only things the authority decided count. */
@@ -426,6 +433,14 @@ export type Player = {
   run?: Run;
   paidAt?: Record<string, number>;
   best?: Record<string, number>;
+  /** The Strip: when they last raced, and today's winnings from the house (capped). */
+  stripAt?: number;
+  stripDay?: { d: number; net: number };
+  /** Solo (solo.ts): a box being sprayed or scrubbed, when each camera and box last counted, today's paid tags. */
+  spray?: { id: string; t: number };
+  camT?: Record<string, number>;
+  tagT?: Record<string, number>;
+  tagDay?: { d: number; n: number };
 };
 /** What a player carries, as the authority keeps it. */
 export type Kit = {
@@ -525,6 +540,10 @@ export type WorldState = {
   pulse?: Pulse | null;
   pulseNext?: number;
   pulseLast?: string;
+  /** The Strip: the race lined up or running on 12th Ave (one at a time). */
+  strip?: StripRace | null;
+  /** Solo: who holds each signal box (solo.ts). */
+  tags?: TagState;
 };
 export type PulseKind = 'bag' | 'crate' | 'hotlap' | 'rush';
 /** rare: 0 common, 1 rare, 2 jackpot */
@@ -587,6 +606,8 @@ export type Run = { id: string; i: number; t0: number; score: number; heat: stri
 export type Cmd =
   | { t: 'buy' | 'sell' | 'chop' | 'insure' | 'mod' | 'fetch' | 'release' | 'job' | 'race' | 'quit' | 'use' | 'paint'; cls?: string; color?: number; k?: string; id?: string; look?: Look; n?: number }
   | { t: 'eat' | 'medkit'; k?: 'buy' | 'use'; n?: number }
+  | { t: 'strip'; k: 'open' | 'join' | 'leave' | 'go'; stake?: number; bots?: number; n?: number }
+  | { t: 'solo'; k: 'tag' | 'buy' | 'collect'; id: string; n?: number }
   | { t: 'join'; name: string; side: Side; bot?: boolean; gd?: number; n?: number }
   | { t: 'pos'; x: number; z: number; ry?: number; a?: number; n?: number }
   | { t: 'veh'; on: boolean; kind?: string; vid?: string; slot?: { x: number; z: number; k: string }; jack?: { x: number; z: number; k: string; c?: number }; color?: number; n?: number }
@@ -621,7 +642,7 @@ export type WarEvent =
   | { k: 'escape'; who: string; how: 'bribe' | 'tunnel' }
   | { k: 'district'; from: CityStatus; to: CityStatus; control: number };
 
-const newStats = (): Stats => ({ captures: 0, arrested: 0, escapes: 0, won: 0, lost: 0, bribes: 0, incidents: 0, rep: 0, jobs: 0, races: 0 });
+const newStats = (): Stats => ({ captures: 0, arrested: 0, escapes: 0, won: 0, lost: 0, bribes: 0, incidents: 0, rep: 0, jobs: 0, races: 0, tags: 0, marks: 0, camPb: 0, bizBought: 0, rk: 1 });
 const dist = (ax: number, az: number, bx: number, bz: number) => Math.hypot(ax - bx, az - bz);
 
 export class Authority {
@@ -729,6 +750,10 @@ export class Authority {
         return this.startJob(p, c.k);
       case 'race':
         return this.startRun(p, c.id);
+      case 'strip':
+        return c.k === 'open' ? stripOpen(this as any, p, c.stake, c.bots) : c.k === 'join' ? stripJoin(this as any, p) : c.k === 'leave' ? stripLeave(this as any, p) : c.k === 'go' ? stripGo(this as any, p) : { ok: false, why: 'unknown' };
+      case 'solo':
+        return soloCmd(this as any, p, c);
       case 'quit':
         return this.quit(p);
       case 'hurt':
@@ -920,6 +945,8 @@ export class Authority {
       p.spdT = (p.spdT || 0) + dt;
       if (p.spdT > CFG.speedingFor && this.policeNear(x, z, CFG.witnessR)) this.offence(p, 'speeding', 1, `${p.name} was clocked speeding.`);
     } else p.spdT = 0;
+    // speed cameras: the speed is the authority's own (from accepted positions), never above what the car can do
+    if (p.veh) soloMove(this as any, p, p.x, p.z, x, z, Math.min(k.spd, (VEH_VMAX[p.veh] || CFG.vehMaxSpeed) * (1 + 0.05 * (this.carOf(p)?.mods?.eng || 0))));
     p.x = x;
     p.z = z;
     if (p.veh) {
@@ -2622,6 +2649,8 @@ export class Authority {
     this.tickPolice(dt);
     this.tickPullOver(dt);
     this.tickConvoy(dt);
+    tickStrip(this as any, dt);
+    tickSolo(this as any);
     this.tickPulse();
     this.tickBurn();
     if (s.heats) for (const k of Object.keys(s.heats)) if (now - s.heats[k].t > 600) delete s.heats[k];
@@ -3082,7 +3111,7 @@ export class Authority {
     if (s.taken) for (const k in s.taken) if (s.taken[k] > s.now && taken.length < 200) taken.push(k);
     return {
       now: s.now, seq: s.seq, city: s.city, incidents: s.incidents, officers: s.officers, prison: s.prison, siteCool: s.siteCool, players, events: s.events, items: s.items || {}, taken,
-      units: s.units || {}, blocks: s.blocks || {}, board: s.board || {}, convoy: s.convoy || null, pulse: s.pulse && s.pulse.st !== 'done' ? s.pulse : null,
+      units: s.units || {}, blocks: s.blocks || {}, board: s.board || {}, convoy: s.convoy || null, strip: stripView(s.strip), tags: tagsView(s.tags), pulse: s.pulse && s.pulse.st !== 'done' ? s.pulse : null,
       // players' own cars parked in the street (everyone sees them; only the owner can open them)
       parked: Object.values(s.cars || {})
         .filter((c) => c.owner && !c.driver && !c.impound && s.players[c.owner])

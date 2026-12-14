@@ -7,6 +7,7 @@
 // only near the player (spatial relevance: models within RELEVANT metres, the rest are not built at all). They are
 // solid (drive.ts EXTRA) so a roadblock really blocks and a police car can be rammed.
 import { applyLook } from './look';
+import { STRIP_HD, laneXZ } from '../conflict/strip';
 import type { Look } from '../conflict/rules';
 import { player, S } from '../core/state';
 import { isTouch } from '../core/util';
@@ -183,6 +184,14 @@ export function setPuppets(v: any, me: string) {
   // other players' own cars parked in the street (their owner's game has the real, enterable car; the authority
   // refuses anyone else: "Locked")
   for (const c of v.parked || []) if (c.own !== me) PUPPET_IN.push({ id: 'o:' + c.id, cls: c.cls, color: c.color, look: c.look, x: c.x, z: c.z, hd: c.hd || 0, parked: true });
+  // The Strip: the authority's bot racers, on their lanes at the distance it has them at
+  const sr = v.strip;
+  if (sr && sr.racers)
+    for (const q of sr.racers)
+      if (q.bot && q.st !== 'dq') {
+        const p = laneXZ(q.lane, q.d);
+        PUPPET_IN.push({ id: 's:' + sr.id + ':' + q.id, cls: q.cls, color: q.color ?? 0x888888, x: p.x, z: p.z, hd: STRIP_HD });
+      }
   const mine = v.players && v.players[me];
   DRIVE.desc = (mine && mine.desc) || null;
   DRIVE.seenAt = (mine && mine.seenAt) ?? -1e9;

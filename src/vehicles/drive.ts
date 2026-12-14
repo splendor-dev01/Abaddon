@@ -29,7 +29,7 @@ import { BREAKIN, CLASSES, DriveSpec, JACKABLE, classForSlot, slotKey, tierForSl
 import { CARS as TRAFFIC, setHornCtx, simClock } from '../traffic/traffic';
 import { NODES } from '../world/streets';
 import { sigPhase } from '../world/furniture';
-import { DANGER } from '../crowds/peds';
+import { DANGER, PED_HOLD } from '../crowds/peds';
 import { KEY, LAYER } from '../environment/shadows';
 import { SIG, indicate, updVehicleFx } from './fx';
 import { initGarages } from './garages';
@@ -84,7 +84,15 @@ export const DRIVE = {
   heat: 0,
   taken: [] as string[],
   /** V4: what the police have on file about the player (the authority's description), for the HUD. */
-  desc: null as null | { cls: string; color: number; plate: string; where?: string; dir?: string; t: number; foot?: boolean },
+  desc: null as null | {
+    cls: string;
+    color: number;
+    plate: string;
+    where?: string;
+    dir?: string;
+    t: number;
+    foot?: boolean;
+  },
   seenAt: -1e9,
   /** a police unit can see the player right now (the authority's call) */
   inSight: false,
@@ -118,7 +126,10 @@ function applyTaken(dt: number) {
     }
   if (!keys.size) return;
   slotsNear(player.x, player.z, 250, (sl) => {
-    if (keys.has(slotKey(sl.x, sl.z)) && !(DRIVE.car && DRIVE.car.box && Math.hypot(DRIVE.car.box.x - sl.x, DRIVE.car.box.z - sl.z) < 0.5)) {
+    if (
+      keys.has(slotKey(sl.x, sl.z)) &&
+      !(DRIVE.car && DRIVE.car.box && Math.hypot(DRIVE.car.box.x - sl.x, DRIVE.car.box.z - sl.z) < 0.5)
+    ) {
       hideSlot(sl, true);
       hiddenTaken.add(sl);
       const k = SHOW.findIndex((q) => q.slot === sl);
@@ -167,7 +178,9 @@ let loader: GLTFLoader | null = null;
 export function loadCarModel(file = 'sedan.glb') {
   if (!loading[file]) {
     loader = loader || new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-    loading[file] = loader.loadAsync(import.meta.env.BASE_URL + 'assets/vehicles/' + file).then((g) => (protos[file] = g.scene));
+    loading[file] = loader
+      .loadAsync(import.meta.env.BASE_URL + 'assets/vehicles/' + file)
+      .then((g) => (protos[file] = g.scene));
     loading[file].catch((e) => {
       console.warn('vehicle model', file, e);
       delete loading[file]; // try again next time
@@ -177,7 +190,15 @@ export function loadCarModel(file = 'sedan.glb') {
 }
 const proto = () => protos['sedan.glb'];
 const LAMPS = ['head', 'tail', 'brake', 'reverse', 'ind_L', 'ind_R'];
-export function makeCar(spec: DriveSpec, kind: string, color: number, x: number, z: number, yaw: number, look?: Look): Car {
+export function makeCar(
+  spec: DriveSpec,
+  kind: string,
+  color: number,
+  x: number,
+  z: number,
+  yaw: number,
+  look?: Look,
+): Car {
   const root = new T.Group();
   root.name = 'car:' + kind;
   const m = protos[spec.model]!.clone(true);
@@ -224,7 +245,14 @@ export function makeCar(spec: DriveSpec, kind: string, color: number, x: number,
     const front = n[0] === 'F',
       left = n[1] === 'L';
     // sim wheel order: 0 front on the car's -S side (its right), 1 front left, 2 rear right, 3 rear left
-    wheels.push({ node, spin, front, sign: left ? 1 : -1, idx: (front ? 0 : 2) + (left ? 1 : 0), base: node.quaternion.clone() });
+    wheels.push({
+      node,
+      spin,
+      front,
+      sign: left ? 1 : -1,
+      idx: (front ? 0 : 2) + (left ? 1 : 0),
+      base: node.quaternion.clone(),
+    });
   }
   const ao = new T.Mesh(aoGeometry(spec.L, spec.W), AO_MAT);
   ao.renderOrder = 1;
@@ -445,7 +473,21 @@ function newZone() {
   BRK.zone = [a, a + w];
 }
 function startBreakin(sl: Slot, spec: DriveSpec, tier: number) {
-  Object.assign(BRK, { slot: sl, spec, tier, hits: 0, need: tier + 1, noise: 0, t: 0, wait: BREAKIN.time[tier], x: 0, dir: 1, speed: 0.8 + tier * 0.3, flash: 0, done: false });
+  Object.assign(BRK, {
+    slot: sl,
+    spec,
+    tier,
+    hits: 0,
+    need: tier + 1,
+    noise: 0,
+    t: 0,
+    wait: BREAKIN.time[tier],
+    x: 0,
+    dir: 1,
+    speed: 0.8 + tier * 0.3,
+    flash: 0,
+    done: false,
+  });
   newZone();
   if (DRIVE.send) DRIVE.send({ t: 'breakin', x: sl.x, z: sl.z, k: sl.kind });
 }
@@ -481,8 +523,8 @@ function updBreakin(dt: number) {
   if (BRK.flash > 0) BRK.flash = Math.max(0, BRK.flash - dt);
   else if (BRK.flash < 0) BRK.flash = Math.min(0, BRK.flash + dt);
   BRK.x += BRK.dir * BRK.speed * dt;
-  if (BRK.x > 1) (BRK.x = 1), (BRK.dir = -1);
-  if (BRK.x < 0) (BRK.x = 0), (BRK.dir = 1);
+  if (BRK.x > 1) ((BRK.x = 1), (BRK.dir = -1));
+  if (BRK.x < 0) ((BRK.x = 0), (BRK.dir = 1));
   // open once the pins are done and the lock's time has passed
   if (BRK.done && BRK.t >= BRK.wait + 0.25) {
     const spec = BRK.spec!;
@@ -529,7 +571,7 @@ function jackCar(tc: any) {
   for (const p of PEDS as any[]) {
     if (p.hid || p.deadT > 0) continue;
     const d = Math.hypot(p.x - tc.x, p.z - tc.z);
-    if (d < bd) (bd = d), (best = p);
+    if (d < bd) ((bd = d), (best = p));
   }
   const sx = Math.cos(tc.yaw),
     sz = -Math.sin(tc.yaw);
@@ -811,7 +853,8 @@ export function updDriving(dt: number) {
   gPrev = !!keys.KeyG;
   // damage (V2): the engine loses power below 60, dies at 0; below 40 the steering loses lock and pulls to one side
   applyCondition(c);
-  if (c.cond <= 0 && Math.abs(inp.throttle) > 0.1 && DRIVE.msgT <= 0) say('The engine is dead. Get out, or have it towed to a garage.');
+  if (c.cond <= 0 && Math.abs(inp.throttle) > 0.1 && DRIVE.msgT <= 0)
+    say('The engine is dead. Get out, or have it towed to a garage.');
   c.st.grip = ENV.rain ? 0.72 : 1;
   const imp = simulate(c, inp, dt);
   place(c);
@@ -852,7 +895,11 @@ export function updDriving(dt: number) {
   DRIVE.garage = null;
   if (Math.hypot(c.st.vx, c.st.vz) < 2.5) {
     const g = GARAGES.find((q) => Math.hypot(q.x - player.x, q.z - player.z) < CFG.repairRange);
-    if (g) DRIVE.garage = { name: g.name, price: c.cond < 99.5 ? Math.max(CFG.repairMin, Math.ceil((100 - c.cond) * CFG.repairPerPt)) : 0 };
+    if (g)
+      DRIVE.garage = {
+        name: g.name,
+        price: c.cond < 99.5 ? Math.max(CFG.repairMin, Math.ceil((100 - c.cond) * CFG.repairPerPt)) : 0,
+      };
   }
   if (keys.KeyR && !rPrev && DRIVE.garage && DRIVE.garage.price) requestRepair();
   rPrev = !!keys.KeyR;
@@ -881,11 +928,13 @@ function watchOffences(c: Car, imp: Impact | null, dt: number) {
   if (!sigNodes) sigNodes = NODES.filter((n: any) => n.sig && n.inD);
   const p = c.box;
   let at: any = null;
-  for (const n of sigNodes) if (Math.abs(n.x - p.x) < 14 && Math.abs(n.z - p.z) < 14 && Math.hypot(n.x - p.x, n.z - p.z) < n.maxW / 2) at = n;
+  for (const n of sigNodes)
+    if (Math.abs(n.x - p.x) < 14 && Math.abs(n.z - p.z) < 14 && Math.hypot(n.x - p.x, n.z - p.z) < n.maxW / 2) at = n;
   if (at && at !== inNode && v > 4) {
     const axis = Math.abs((c.st.vx * AW.x + c.st.vz * AW.z) / v) > 0.7 ? 0 : 1;
     const ph = sigPhase(simClock);
-    if (ph[0] !== axis) {
+    // The Strip is a closed course while a race is on: its lights are not enforced there
+    if (ph[0] !== axis && !(PED_HOLD.inside && PED_HOLD.inside(p.x, p.z))) {
       report('red');
       say('You ran a red light.');
     }
@@ -918,7 +967,7 @@ function watchOffences(c: Car, imp: Impact | null, dt: number) {
     for (const o of TRAFFIC as any[]) {
       if (o.gone) continue;
       const d = Math.hypot(o.x - imp.x, o.z - imp.z);
-      if (d < bd) (bd = d), (tc = o);
+      if (d < bd) ((bd = d), (tc = o));
     }
     if (tc) {
       tc.stopT = 12; // traffic.ts: the other car stops, hazards on, its driver annoyed
@@ -933,7 +982,8 @@ function watchOffences(c: Car, imp: Impact | null, dt: number) {
   }
   if (S.time - CRASH.t < 20 && !CRASH.told) {
     if (v < 1) CRASH.stopped += dt;
-    if (CRASH.stopped >= 2) CRASH.told = true; // stopped at the scene: fine
+    if (CRASH.stopped >= 2)
+      CRASH.told = true; // stopped at the scene: fine
     else if (Math.hypot(p.x - CRASH.x, p.z - CRASH.z) > 60) {
       CRASH.told = true;
       report('hitrun');
@@ -952,7 +1002,16 @@ export function requestRespray() {
 }
 /** A car the authority put somewhere for this player (bought, fetched, released from the impound, a job's car):
  * a real car in the street with the authority's id, so getting in is checked against that record. */
-export async function placeCar(cls: string, x: number, z: number, yaw: number, color: number, vid: string, plate = '', look?: Look) {
+export async function placeCar(
+  cls: string,
+  x: number,
+  z: number,
+  yaw: number,
+  color: number,
+  vid: string,
+  plate = '',
+  look?: Look,
+) {
   const sp = CLASSES[cls];
   if (!sp) return null;
   for (const c of FREE) if (c.vid === vid) return c; // already there
@@ -987,7 +1046,12 @@ export function applyMods(c: Car, mods: { eng?: number; tyre?: number } | undefi
   const key = e + ':' + t;
   if ((c as any).modKey === key) return;
   (c as any).modKey = key;
-  c.spec = { ...base, torque: base.torque * (1 + 0.08 * e), mu: base.mu * (1 + 0.05 * t), vmax: base.vmax * (1 + 0.05 * e) };
+  c.spec = {
+    ...base,
+    torque: base.torque * (1 + 0.08 * e),
+    mu: base.mu * (1 + 0.05 * t),
+    vmax: base.vmax * (1 + 0.05 * e),
+  };
 }
 /** Ask the authority for a repair (R, or the touch button at a garage); it checks the place, the car and the credits. */
 export function requestRepair() {
@@ -1096,8 +1160,8 @@ function relight(o: any) {
   const a = n.array as Float32Array;
   for (let i = 0; i < a.length; i += 3) {
     if (a[i] * a[i] + a[i + 1] * a[i + 1] + a[i + 2] * a[i + 2] > 0.25) continue;
-    if (n0) (a[i] = n0[i]), (a[i + 1] = n0[i + 1]), (a[i + 2] = n0[i + 2]);
-    else (a[i] = 0), (a[i + 1] = 1), (a[i + 2] = 0);
+    if (n0) ((a[i] = n0[i]), (a[i + 1] = n0[i + 1]), (a[i + 2] = n0[i + 2]));
+    else ((a[i] = 0), (a[i + 1] = 1), (a[i + 2] = 0));
   }
   n.needsUpdate = true;
 }
@@ -1187,7 +1251,8 @@ function pushPeople(c: Car) {
     }
   };
   for (const p of PEDS as any[]) if (!p.hid && Math.abs(p.x - c.box.x) < 6 && Math.abs(p.z - c.box.z) < 6) shove(p);
-  for (const g of FIGHTERS as any[]) if (g !== player && g.type !== 'remote' && Math.abs(g.x - c.box.x) < 6 && Math.abs(g.z - c.box.z) < 6) shove(g);
+  for (const g of FIGHTERS as any[])
+    if (g !== player && g.type !== 'remote' && Math.abs(g.x - c.box.x) < 6 && Math.abs(g.z - c.box.z) < 6) shove(g);
 }
 // fighters and passers-by are kept out of cars left in the street, like parked ones
 PUSHERS.push((f: { x: number; z: number }, r: number) => {
@@ -1269,7 +1334,11 @@ export function driveCamera(dt: number) {
       dist -= 0.6;
       if (dist < 2.5) break;
     }
-    camera.position.set(p.x - Math.sin(yaw) * dist, h + (S.shake > 0 ? (Math.random() - 0.5) * S.shake : 0), p.z - Math.cos(yaw) * dist);
+    camera.position.set(
+      p.x - Math.sin(yaw) * dist,
+      h + (S.shake > 0 ? (Math.random() - 0.5) * S.shake : 0),
+      p.z - Math.cos(yaw) * dist,
+    );
     _tgt.set(p.x + Math.sin(yaw) * 3, 0.95, p.z + Math.cos(yaw) * 3);
     camera.lookAt(_tgt);
     if (S.shake > 0) S.shake = Math.max(0, S.shake - dt * 1.6);
@@ -1340,7 +1409,11 @@ function engine(rpm: number, cls: string, thr: number, on: boolean, cond = 100) 
   eng.lp.frequency.setTargetAtTime((cyl >= 8 ? 260 : 380) + thr * 1400 + load * 900, t, 0.06);
   // a damaged engine misfires: the level drops out now and then
   const miss = cond <= 0 ? 0 : cond < 30 && Math.random() < 0.18 ? 0.25 : 1;
-  eng.g.gain.setTargetAtTime((cond <= 0 ? 0 : 0.035 + thr * 0.05) * miss * (cyl >= 8 ? 1.25 : 1), t, cond < 30 ? 0.02 : 0.08);
+  eng.g.gain.setTargetAtTime(
+    (cond <= 0 ? 0 : 0.035 + thr * 0.05) * miss * (cyl >= 8 ? 1.25 : 1),
+    t,
+    cond < 30 ? 0.02 : 0.08,
+  );
 }
 let hornNode: null | { g: GainNode } = null;
 function horn(on: boolean) {
@@ -1392,13 +1465,13 @@ export const DRIVE_DEBUG = {
   /** body damage and its repair, as a crash and a garage do them */
   dent,
   undent,
-  /** the nearest parked sedan or taxi within r of (x, z) */
-  slot(x: number, z: number, r = 80) {
+  /** the nearest parked sedan or taxi within r of (x, z); with open, the nearest unlocked one */
+  slot(x: number, z: number, r = 80, open = false) {
     let best: Slot | null = null,
       bd = 1e9;
     slotsNear(x, z, r, (s) => {
       const d = Math.hypot(s.x - x, s.z - z);
-      if (classForSlot(s.kind, s.x, s.z) && d < bd) {
+      if (classForSlot(s.kind, s.x, s.z) && (!open || tierForSlot(s.kind, s.x, s.z) === 0) && d < bd) {
         bd = d;
         best = s;
       }

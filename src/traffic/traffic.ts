@@ -11,15 +11,26 @@ import { seen } from '../core/cull';
 import { EDGES, NODES, edgePoint } from '../world/streets';
 import { tagShadow } from '../environment/shadows';
 import { PUSHERS } from '../world/collision';
+import { STRIP, onStrip } from '../conflict/strip';
 
 /* ================= traffic ================= */
 export const CARS = [];
 export const _ep = { x: 0, z: 0, tx: 0, tz: 0 };
+/** The Strip (12th Ave, W 32nd to W 40th St) is closed to traffic: the stretch of avenue between its lines, cached per edge. */
+const _sp = { x: 0, z: 0, tx: 0, tz: 0 };
+function onTheStrip(e) {
+  if (e.strip === undefined) {
+    edgePoint(e, e.len / 2, _sp);
+    const o = onStrip(_sp.x, _sp.z);
+    e.strip = o.d > -25 && o.d < STRIP.len + 40 && o.off < STRIP.half + 6;
+  }
+  return e.strip;
+}
 export function carEdges() {
-  return EDGES.filter((e) => e.cls <= 3 && e.inD && e.len > 18);
+  return EDGES.filter((e) => e.cls <= 3 && e.inD && e.len > 18 && !onTheStrip(e));
 }
 export function canDrive(e, fromNode) {
-  if (e.cls > 3) return false;
+  if (e.cls > 3 || onTheStrip(e)) return false;
   if (e.ow === 0) return true;
   return e.ow === 1 ? e.a === fromNode : e.b === fromNode;
 }
