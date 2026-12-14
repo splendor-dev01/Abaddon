@@ -497,30 +497,37 @@ if(grid) {
 window.applyABADDONSkin = function() { alert("ABADDON Skin equipped — full 3D mesh integration requires Blender pipeline (see ABADDON_PRODUCTION.md)"); };
 </script>
 <div id="command" class="screen clear" hidden>
-  <div class="cmd">
+  <div class="cmd hub">
     <header class="ctop">
-      <div class="cbrand"><span class="clogo">ABADDON</span><span class="cfac h" id="cFaction">Save the World</span><span id="cName" class="cname"></span></div>
-      <nav class="cnav">
-        <button class="gi" type="button" data-pane="war" aria-label="Global war" title="Global war"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20 20 4M14 4h6v6M4 4l6 6M14 14l6 6"/></svg></button>
-        <button class="gi" type="button" data-pane="hist" aria-label="World history" title="World history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2M3 12a9 9 0 1 0 3-6.7M3 4v4h4"/></svg></button>
-        <button class="gi" type="button" data-pane="cities" aria-label="Cities" title="Cities"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21ZM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/></svg></button>
-        <button class="gi" type="button" data-pane="acct" aria-label="Account" title="Account"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0"/></svg></button>
-        <button class="gi" id="cSet" type="button" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3.1 14H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 3.1V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg></button>
-      </nav>
+      <button class="hprof" type="button" data-pane="acct" aria-label="Profile"><i class="hav" id="hAv">?</i><span class="hpn"><b id="cName" class="cname"></b><small class="cfac h" id="cFaction">Save</small></span></button>
+      <div class="cwar" id="cWar" role="button" tabindex="0" data-pane="war" aria-label="Global war score"><em class="h" id="cWarH">–</em><div class="bbar"><i id="cBattleBar"></i></div><em class="v" id="cWarV">–</em></div>
+      <div class="hcur"><span class="hchip" id="hCash" hidden><i>$</i><b id="hCashN">0</b></span><span class="hchip st"><i>★</i><b id="hStarN">0</b></span>
+        <button class="gi" id="cSet" type="button" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3.1 14H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 3.1V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg></button></div>
     </header>
-    <div class="cwar" id="cWar" role="button" tabindex="0" data-pane="war" aria-label="Global war score">
-      <em class="h" id="cWarH">–</em><div class="bbar"><i id="cBattleBar"></i></div><em class="v" id="cWarV">–</em>
-    </div>
-    <div class="cmain">
-      <div class="qplay" id="cQuick"></div>
-      <div class="cbtns"><button class="go2 gl" id="cPlay" type="button">Enter New York</button><button class="gl cchar" id="cChar" type="button">Character</button></div>
+    <div class="hmain">
+      <section class="hplay">
+        <div class="hmodes" role="radiogroup" aria-label="How you play">
+          <button class="hmode" type="button" role="radio" data-m="solo" id="mSolo"><span class="hk">Solo</span><b>Your city</b><small id="mSoloM">Your life, your money. Saved on this device.</small></button>
+          <button class="hmode" type="button" role="radio" data-m="live" id="mLive"><span class="hk"><i class="hlive"></i>Live</span><b>World war</b><small id="mLiveM">One city, players worldwide.</small></button>
+        </div>
+        <div class="qplay" id="cQuick"></div>
+        <div class="cbtns"><button class="go2" id="cPlay" type="button">Free roam</button></div>
+      </section>
+      <section class="htiles">
+        <button class="htile" type="button" data-pane="missions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg><b>Missions</b><small id="tMis"></small></button>
+        <button class="htile" type="button" data-go="garage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 17h14M6 17l1.5-5.5A2 2 0 0 1 9.4 10h5.2a2 2 0 0 1 1.9 1.5L18 17M5 17v2M19 17v2M7.5 14.5h.01M16.5 14.5h.01"/></svg><b>Garage</b><small id="tGar"></small></button>
+        <button class="htile" type="button" data-go="armory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h13l2-2h3v4h-3l-1 1v2h-4l-1 4H8l1-4H3z"/></svg><b>Armory</b><small id="tArm"></small></button>
+        <button class="htile" type="button" id="cChar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0"/></svg><b>Character</b><small id="tChr"></small></button>
+        <button class="htile" type="button" data-pane="war"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20 20 4M14 4h6v6M4 4l6 6M14 14l6 6"/></svg><b>War</b><small id="tWar"></small></button>
+        <button class="htile" type="button" data-pane="hist"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2M3 12a9 9 0 1 0 3-6.7M3 4v4h4"/></svg><b>History</b><small id="tHis"></small></button>
+      </section>
     </div>
     <aside class="cpane gl" id="cPane" hidden>
       <button class="cpx" id="cPaneX" type="button" aria-label="Close">×</button>
-      <section data-pane="war"><h3>Global war</h3><p id="cBattle" class="cnote"></p><p class="cnote dim" id="cWarHow">Points come only from what the server sees happen in play. The war never resets.</p></section>
+      <section data-pane="missions"><h3>Missions</h3><div id="hMis" class="hmis"></div></section>
+      <section data-pane="war"><h3>Global war</h3><p id="cBattle" class="cnote"></p><p class="cnote dim" id="cWarHow">Points come only from what the server sees happen in play. The war never resets.</p><h3 class="sub">Cities</h3><div id="cCities" class="cities"></div></section>
       <section data-pane="hist"><h3>World history</h3><ol id="cHist" class="whist"></ol></section>
-      <section data-pane="cities"><h3>Cities</h3><div id="cCities" class="cities"></div></section>
-      <section data-pane="acct"><h3>Account</h3><p class="cnote" id="cAcct"></p></section>
+      <section data-pane="acct"><h3>Profile</h3><div id="hProfile" class="hpro"></div><p class="cnote" id="cAcct"></p><button class="go2 sm" type="button" id="hEdit">Edit character &amp; account</button></section>
     </aside>
   </div></div>
 <div id="flyHint" class="flyhint" hidden>Tap to skip</div>

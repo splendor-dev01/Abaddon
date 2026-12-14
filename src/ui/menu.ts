@@ -1,4 +1,5 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
+import { FLY_HOOK } from '../core/hooks';
 import { camTarget } from '../camera/camera';
 import {
   BODIES,
@@ -168,6 +169,8 @@ export function loadProfile() {
     }
   } catch (e) {}
 }
+/** Things the home screen asked for, done once the player is in the city (open the garage, the armory, a play). */
+export const AFTER_ENTER: (() => void)[] = [];
 export function enterCity() {
   S.name = cleanName($('callsign').value) || S.name || 'Rookie-' + (1000 + Math.floor(Math.random() * 9000));
   S.skin = cleanSkin(S.skin, S.side);
@@ -210,7 +213,9 @@ export function enterCity() {
     $('hint').style.opacity = '0';
   }, 14000);
   cv.focus();
+  for (const f of AFTER_ENTER.splice(0)) setTimeout(f, 300);
 }
+FLY_HOOK.enter = enterCity;
 export function openWardrobe() {
   if (S.mode !== 'play') return;
   S.mode = 'wardrobe';

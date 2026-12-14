@@ -116,3 +116,58 @@ document.getElementById('cPaneX')?.addEventListener('click', () => {
   if (pane) pane.hidden = true;
   for (const b of Array.from(document.querySelectorAll('#command [data-pane]'))) b.classList.remove('on');
 });
+
+// settings: one glass sheet with categories down the side (the rows themselves are unchanged, settings.ts drives them)
+{
+  const box = document.getElementById('settings');
+  if (box && !box.querySelector('.stabs')) {
+    const groups: Record<string, string> = { World: 'World', Graphics: 'Graphics', Controls: 'Controls', Game: 'Game' };
+    const byInput: Record<string, string> = { sAuto: 'World', sAdapt: 'Graphics', sStats: 'Graphics', sHudClassic: 'Game', sClips: 'Game', sBulletCam: 'Game' };
+    const byHead = (t: string) => (/time|weather/i.test(t) ? 'World' : /graphic|shadow/i.test(t) ? 'Graphics' : /steer/i.test(t) ? 'Controls' : '');
+    const panes: Record<string, HTMLElement> = {};
+    const nav = document.createElement('nav');
+    nav.className = 'stabs';
+    const body = document.createElement('div');
+    body.className = 'sbody';
+    for (const g of Object.keys(groups)) {
+      const p = document.createElement('div');
+      p.className = 'spane';
+      p.dataset.g = g;
+      panes[g] = p;
+      body.append(p);
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = g;
+      b.dataset.g = g;
+      nav.append(b);
+    }
+    let cur = 'World';
+    for (const el of Array.from(box.children) as HTMLElement[]) {
+      if (el.classList.contains('shead') || el.id === 'sClose') continue;
+      const h = el.classList.contains('srow') ? byHead(el.textContent || '') : '';
+      const inp = el.querySelector('input');
+      if (h) cur = h;
+      else if (el.id === 'sLite') cur = 'Graphics';
+      else if (inp && byInput[inp.id]) cur = byInput[inp.id];
+      else if (el.classList.contains('slegal')) cur = 'Game';
+      panes[cur].append(el);
+    }
+    // a pane with nothing for this device (steering on a PC) loses its tab
+    for (const g of Object.keys(panes))
+      if (!panes[g].children.length || Array.from(panes[g].children).every((c) => c.classList.contains('touch-only') && !matchMedia('(pointer:coarse)').matches)) {
+        nav.querySelector(`[data-g="${g}"]`)?.remove();
+      }
+    const head = box.querySelector('.shead');
+    head?.after(nav, body);
+    const show = (g: string) => {
+      for (const b of Array.from(nav.children) as HTMLElement[]) b.classList.toggle('on', b.dataset.g === g);
+      for (const p of Object.values(panes)) p.hidden = p.dataset.g !== g;
+    };
+    nav.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest('button');
+      if (b) show(b.dataset.g!);
+    });
+    show('Graphics');
+    box.classList.add('dls');
+  }
+}

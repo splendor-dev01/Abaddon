@@ -76,6 +76,8 @@ export function updLifeline(v: any, me: any, dt: number) {
   const n = me.lives || 0;
   (box.querySelector('#hxLivN') as HTMLElement).textContent = String(n);
   (box.querySelector('#hxLivP') as HTMLElement).textContent = n < CFG.lifeMax ? '+$' + CFG.lifeCost : '';
+  // the spare-life chip only when it means something: you hold lives, or you are badly hurt and could buy one
+  lv.hidden = !(n > 0 || f <= 0.5);
   lv.classList.toggle('full', n >= CFG.lifeMax);
   lv.classList.toggle('none', n === 0);
   lv.classList.toggle('poor', n < CFG.lifeMax && (me.cash || 0) < CFG.lifeCost);

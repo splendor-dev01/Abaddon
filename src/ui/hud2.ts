@@ -73,7 +73,8 @@ export function buildHud2() {
     });
   }
   // P4: a PC screen has room: chat & feed start open there (the phone keeps it in the Menu)
-  if (!isTouch && innerWidth >= 1200 && localStorage.getItem('abaddon.chat') !== 'off') document.body.classList.add('hx-chat');
+  // chat & feed start closed everywhere (Menu › Chat & feed opens them; the short feed still shows what happens)
+  if (localStorage.getItem('abaddon.chat') === 'on') document.body.classList.add('hx-chat');
   // the score chip is the old control bar: a tap shows the objective again
   const ctl = hud.querySelector('.ctl') as HTMLElement;
   ctl?.addEventListener('click', () => showObj(true));
@@ -91,6 +92,16 @@ export function buildHud2() {
     b.addEventListener('click', fn);
     btns.appendChild(b);
   };
+  // the play screen keeps one Menu button: Phone, Dance, Activities and Clip (added by their own modules) move into it;
+  // their keys (P, T, Tab, N) still work
+  const quick = $('hxQuick');
+  const tuck = () => {
+    for (const b of Array.from(quick.children) as HTMLElement[]) if (b.id !== 'hxMenu') btns.insertBefore(b, btns.firstChild);
+  };
+  new MutationObserver(tuck).observe(quick, { childList: true });
+  tuck();
+  const home = document.getElementById('worldBtn');
+  if (home) home.textContent = 'Home';
   extra('hxChat', 'Chat & feed', () => localStorage.setItem('abaddon.chat', document.body.classList.toggle('hx-chat') ? 'on' : 'off'));
   extra('hxBig', 'Map', () => $('mini').classList.toggle('big'));
   const close = () => {

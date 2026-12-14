@@ -9,7 +9,12 @@ import { openWardrobe, saveProfile } from './menu';
 import { WARV, ago, fetchWar, fmtN, heroShare } from '../conflict/warfront';
 import { cwServerUrl, signedIn } from '../net/account';
 import { CW } from '../conflict/citywar';
-import { renderHome, wireHome } from './play-ui';
+import { homeStats, renderHome, renderMissions, wireHome } from './play-ui';
+import { PLAY, setPlayMode } from '../conflict/citywar';
+import { AFTER_ENTER } from './menu';
+import { openShowroom } from '../showroom/showroom';
+import { openLoadout } from '../conflict/gunplay';
+import { SOLOV } from './solo-ui';
 import { GFX } from '../globe/globe';
 import './cine';
 export function showChoose() {
@@ -53,7 +58,10 @@ export function renderCommand() {
   document.body.classList.toggle('vil', S.side === 'v');
   $('cFaction').textContent = S.side === 'h' ? 'Save' : 'Destroy';
   $('cFaction').className = 'cfac ' + S.side;
-  $('cName').textContent = S.name || '';
+  $('cName').textContent = S.name || 'Rookie';
+  $('hAv').textContent = (S.name || '?').trim().charAt(0).toUpperCase() || '?';
+  $('hAv').className = 'hav ' + S.side;
+  renderHub();
   renderWar();
   const box = $('cCities');
   box.textContent = '';
@@ -77,7 +85,69 @@ export function renderCommand() {
   }
   $('cPlay').textContent = S.entered ? 'Resume' : 'Free roam';
   renderHome();
+  const go = document.querySelector('#cQuickGo span');
+  if (go) go.textContent = (PLAY.eff() === 'live' ? 'Live · ' : 'Solo · ') + go.textContent;
 }
+/** The hub around Play: the two ways to play, money and stars, and the tiles' one-line status. */
+function renderHub() {
+  const st = homeStats();
+  $('hStarN').textContent = String(st.stars);
+  $('hCash').hidden = st.cash === null;
+  if (st.cash !== null) $('hCashN').textContent = Math.round(st.cash).toLocaleString('en-US');
+  const live = PLAY.canLive();
+  for (const b of Array.from(document.querySelectorAll<HTMLElement>('.hmode'))) {
+    const on = b.dataset.m === PLAY.eff();
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-checked', String(on));
+  }
+  ($('mLive') as HTMLButtonElement).disabled = !live;
+  const v = CW.link && CW.link.kind === 'server' ? CW.link.v : null;
+  const ps = v ? Object.values<any>(v.players || {}).filter((p) => p.online) : [];
+  $('mLiveM').textContent = !live
+    ? 'Not available in this build.'
+    : CW.link && CW.link.kind === 'local' && PLAY.mode === 'live'
+      ? 'Server unreachable · playing solo for now.'
+      : v
+      ? `${ps.filter((p) => p.side === 'h').length} Heroes · ${ps.filter((p) => p.side !== 'h').length} Destroyers online`
+      : 'One city, players worldwide.';
+  $('mSoloM').textContent = 'Your life, your money. Saved on this device.';
+  const n = renderMissions($('hMis'), () => toCity());
+  $('tMis').textContent = n + ' plays';
+  $('tGar').textContent = st.garage !== null ? st.garage + (st.garage === 1 ? ' car' : ' cars') : 'Cars & showroom';
+  $('tArm').textContent = 'Guns & loadout';
+  $('tChr').textContent = 'Look & callsign';
+  const w = WARV.war;
+  $('tWar').textContent = w ? `${fmtN(w.h)} – ${fmtN(w.v)}` : 'Heroes vs Destroyers';
+  $('tHis').textContent = WARV.history.length ? WARV.history.length + ' events' : 'The world so far';
+  $('hProfile').innerHTML = [
+    ['Callsign', S.name || 'Not set'],
+    ['Side', S.side === 'h' ? 'Save the World' : 'Destroy the World'],
+    ['Playing', PLAY.eff() === 'live' ? 'Live' : 'Solo'],
+    ['Cash', st.cash === null ? '–' : '$' + Math.round(st.cash).toLocaleString('en-US')],
+    ['Stars', String(st.stars)],
+  ]
+    .map(([k, x]) => `<div><span>${k}</span><b>${String(x).replace(/[<>&]/g, '')}</b></div>`)
+    .join('');
+}
+/** Leave the hub for the city, then do what was asked there (open the garage, the armory, start a play). */
+function toCity(after?: () => void) {
+  if (after) {
+    if (S.entered) setTimeout(after, 250);
+    else AFTER_ENTER.push(after);
+  }
+  $('cPlay').click();
+}
+for (const b of Array.from(document.querySelectorAll<HTMLElement>('.hmode')))
+  b.addEventListener('click', () => {
+    setPlayMode(b.dataset.m as 'solo' | 'live');
+    renderCommand();
+  });
+document.querySelector('[data-go="garage"]')?.addEventListener('click', () => toCity(() => openShowroom('garage')));
+document.querySelector('[data-go="armory"]')?.addEventListener('click', () => toCity(() => openLoadout()));
+$('hEdit').addEventListener('click', () => $('cChar').click());
+setInterval(() => {
+  if (!$('command').hidden) renderHub();
+}, 2000);
 wireHome(() => $('cPlay').click());
 $('cPlay').addEventListener('click', () => {
   $('command').hidden = true;
@@ -88,7 +158,7 @@ $('cPlay').addEventListener('click', () => {
     $('hud').hidden = false;
     $('abaddon-hud').hidden = false;
     cv.focus();
-  } else startFlyover();
+  } else startFlyover(false, S.skinSet);
 });
 $('cChar').addEventListener('click', () => {
   $('command').hidden = true;
@@ -104,6 +174,7 @@ const plural = (n: number, w: string) => fmtN(n) + ' ' + w + (n === 1 ? '' : 's'
 function renderWar() {
   const w = WARV.war,
     st = WARV.state;
+  $('cWar').hidden = !w; // no war data (offline / no server): no empty bar
   $('cWarH').textContent = w ? fmtN(w.h) : '–';
   $('cWarV').textContent = w ? fmtN(w.v) : '–';
   $('cBattleBar').style.width = Math.round(heroShare(w) * 100) + '%';

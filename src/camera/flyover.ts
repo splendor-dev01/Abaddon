@@ -1,4 +1,5 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
+import { FLY_HOOK } from '../core/hooks';
 import { cleanSkin } from '../characters/skins';
 import { attachRig } from '../combat/fighters';
 import { camera, cv } from '../core/renderer';
@@ -10,7 +11,9 @@ import { refreshMenu, setMenuMode } from '../ui/menu';
 import { NODES } from '../world/streets';
 /* flyover into the city */
 export let fly = null;
-export function startFlyover(quick?) {
+let direct = false;
+export function startFlyover(quick?, straight = false) {
+  direct = straight && !!FLY_HOOK.enter;
   S.view = 'city';
   S.mode = 'flyover';
   placePreview();
@@ -49,7 +52,8 @@ export function updFly(dt) {
   if (u >= 1) {
     fly = null;
     $('flyHint').hidden = true;
-    openBuilder();
+    if (direct && FLY_HOOK.enter) FLY_HOOK.enter();
+    else openBuilder();
   }
 }
 export function placePreview() {

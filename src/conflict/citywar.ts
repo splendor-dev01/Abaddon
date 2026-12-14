@@ -197,9 +197,49 @@ function miniScreen(ctx: CanvasRenderingContext2D, px: number, pz: number, rot: 
     ctx.fill();
   }
 }
+/** Solo (this device runs the city, with bots; saved on this device) or Live (the shared online city and the global
+ *  war). Chosen on the home screen; Live needs a City War server in this build. */
+export const PLAY = {
+  mode: ((): 'solo' | 'live' => {
+    try {
+      return localStorage.getItem('abaddon.mode') === 'solo' ? 'solo' : 'live';
+    } catch (e) {
+      return 'live';
+    }
+  })(),
+  canLive: () => !!cwServerUrl(),
+  /** The mode actually chosen: Live is only possible when this build has a server. */
+  eff: (): 'solo' | 'live' => (PLAY.mode === 'live' && PLAY.canLive() ? 'live' : 'solo'),
+};
+/** Home screen: switch between Solo and Live. Live reconnects to the server; Solo hands the city to this device. */
+export function setPlayMode(m: 'solo' | 'live') {
+  if (m === 'live' && !PLAY.canLive()) m = 'solo';
+  PLAY.mode = m;
+  try {
+    localStorage.setItem('abaddon.mode', m);
+  } catch (e) {}
+  if (!CW.link) return;
+  if (m === 'solo' && CW.link.kind !== 'local') goSolo('choice');
+  else if (m === 'live' && CW.link.kind === 'local') goLive();
+}
 function connect() {
+  const url = PLAY.mode === 'live' ? cwServerUrl() : '';
+  if (url) goLive(true);
+  else {
+    // solo: this device runs the rules; a shorter side-switch lock suits playing alone
+    CFG.sideLock = 60;
+    CW.serverStatus = 'solo';
+    CW.link = new LocalLink(BASES);
+    CW.link.onResult = onResult;
+    CW.link.send({ t: 'join', name: S.name || 'You', side: S.side as Side, gd: S.skin && S.skin.gd === 1 ? 1 : 0 });
+  }
+}
+let accountHooked = false;
+/** Join the online city (from the start, or from a solo city on this device). */
+function goLive(first = false) {
   const url = cwServerUrl();
-  if (url) {
+  if (!url) return;
+  {
     const l = new NetLink(url, { name: S.name || 'Player', side: S.side as Side, gd: S.skin && S.skin.gd === 1 ? 1 : 0 });
     l.onStatus = (s) => {
       CW.serverStatus = s;
@@ -221,20 +261,22 @@ function connect() {
     l.onUnavailable = (why) => goSolo(why);
     CHAT.send = (ch, text) => l.chat(ch, text);
     CW.link = l;
+    CW.v = null;
+    CW.evN = 0;
+    if (!first) CW.serverStatus = 'connecting';
     // signing in or out in the menu reconnects as that identity
-    addEventListener('abaddon-account', () => {
-      if (CW.link === l) l.reconnect();
-    });
-  } else {
-    // solo: this device runs the rules; a shorter side-switch lock suits playing alone
-    CFG.sideLock = 60;
-    CW.link = new LocalLink(BASES);
+    if (!accountHooked) {
+      accountHooked = true;
+      addEventListener('abaddon-account', () => {
+        if (CW.link && CW.link.kind !== 'local') (CW.link as NetLink).reconnect();
+      });
+    }
   }
   CW.link.onResult = onResult;
   CW.link.send({ t: 'join', name: S.name || 'You', side: S.side as Side, gd: S.skin && S.skin.gd === 1 ? 1 : 0 });
 }
 /** Hand over from the online city to a solo one on this device (the bots come back to play the other side). */
-export function goSolo(why: 'full' | 'offline') {
+export function goSolo(why: 'full' | 'offline' | 'choice') {
   if (CW.link && CW.link.kind === 'local') return;
   if (CW.link) (CW.link as NetLink).close();
   CW.serverStatus = 'solo';
@@ -247,7 +289,8 @@ export function goSolo(why: 'full' | 'offline') {
   CW.link.onResult = onResult;
   CW.link.send({ t: 'join', name: S.name || 'You', side: S.side as Side, gd: S.skin && S.skin.gd === 1 ? 1 : 0 });
   if (!FIGHTERS.some((f) => f.type === 'bot')) resetBots(S.side, 7, 8);
-  cwToast(
+  if (why !== 'choice')
+    cwToast(
     why === 'full'
       ? 'The online city is full right now. You are playing a solo city with bots.'
       : 'The online city cannot be reached. You are playing a solo city with bots.',

@@ -50,6 +50,31 @@ const todayStars = (sn: ReturnType<typeof seen>, id: string) => (sn && sn.d === 
 const nextRung = (sn: ReturnType<typeof seen>) => LADDER.find((g) => !(sn?.u || []).includes(g.id));
 
 /* ---------------------------------------------------------------- the home screen */
+/** The hub's numbers before and after the city loads (display only). */
+export function homeStats() {
+  const sn = seen();
+  return { stars: sn ? sn.stars : 0, cash: SOLOV.me ? Number(SOLOV.me.cash) || 0 : null, garage: SOLOV.me && SOLOV.me.garage ? SOLOV.me.garage.length : null };
+}
+/** The hub's Missions drawer: every play this side can do, today's stars, the featured ones marked. */
+export function renderMissions(box: HTMLElement, go: () => void) {
+  const side = sideOf();
+  const sn = seen();
+  const feat = new Set(featuredFor(today()).map((id) => sideId(id, side)));
+  const list = PLAYS.filter((q) => q.not !== side);
+  box.innerHTML = list
+    .map(
+      (q) =>
+        `<button type="button" class="hm-row" data-id="${q.id}"><span><b>${esc(q.name)}</b>${feat.has(q.id) ? '<em>2×</em>' : ''}<small>${esc(q.how)}</small></span><span class="hm-r">${stars(todayStars(sn, q.id))}<small>${Math.round(q.secs / 60)} min</small></span></button>`,
+    )
+    .join('');
+  box.onclick = (e) => {
+    const b = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
+    if (!b) return;
+    PL.pending = b.dataset.id || '';
+    go();
+  };
+  return list.length;
+}
 export function renderHome() {
   const box = document.getElementById('cQuick');
   if (!box) return;
