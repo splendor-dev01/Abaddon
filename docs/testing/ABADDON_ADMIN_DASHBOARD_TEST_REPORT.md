@@ -107,8 +107,9 @@ Verified against actual data during the run:
   server's progress save (≤30 s on Cloudflare). The Node server keeps progress in its state file and does not
   write `player_progress`, so on a Node-only deployment all-time faction counts reflect the last Cloudflare save.
 - **Email-unconfirmed accounts** count in `all_time_players` (they exist) but not in `active_accounts` — they
-  cannot sign in, so they are not eligible; with this project's settings ("Confirm email" on, no custom SMTP)
-  that is the live state of all three current accounts (§9). They can never appear in any active count.
+  cannot sign in, so they are not eligible. At live verification (§9) that was all three existing accounts; the
+  project has since switched to autoconfirm, so new accounts are confirmed at signup, while the three created
+  before the switch remain not-eligible until confirmed (they have never signed in).
 - **One environmental failure during development:** a first run of `npm run test:server` failed at the
   two-incident timing section after a previously killed test run had left a stray process on the machine. The
   same command passes cleanly on re-run and on the unmodified base commit (60/60); no mechanism links
@@ -158,11 +159,14 @@ and executed through the Supabase migration tool; rolled back automatically on f
 | Schema | `public.admin_users` and `public.player_presence` created with RLS enabled; index `player_presence_last_seen` in place; pre-existing tables untouched (`citywar_state`, `player_progress`, `profiles`, `world_history`, `world_war`) |
 | `admin_statistics(120)` | Returns exactly the seven integer keys + `updated_at`: `all_time_players` **3**, everything else **0** (incl. `active_accounts` **0**) |
 | Independent recount | `count(auth.users)` = **3** — matches `all_time_players`; eligible-account recount (the same rule the function applies) = **0** — matches `active_accounts`; `player_progress` = **0 rows** — matches both faction cards; no `player_presence` rows — matches all active cards |
-| Why `active_accounts` = 0 | All three real accounts were signed up with "Confirm email" on and have never completed confirmation (`confirmation_sent_at` set, `email_confirmed_at` null) — the eligibility rule of §6, verified against the real data |
+| Why `active_accounts` = 0 (at first run) | All three accounts that existed then were signed up with "Confirm email" on and had never completed confirmation (`confirmation_sent_at` set, `email_confirmed_at` null) — the eligibility rule of §6, verified against the real data |
 | `presence_sync()` round trip | A fixture heartbeat row was written through the real function → `active_players` = 1, `active_villains` = 1 (sum invariant holds live) → row deleted → counts returned to 0. **No test data left in the project** |
 | EXECUTE privileges | `has_function_privilege` for `admin_statistics` and `presence_sync`: `anon` **false**, `authenticated` **false**, `service_role` **true** |
 | Table access | `has_table_privilege('anon', …)` on `player_presence` and `admin_users`: **false**; `relrowsecurity` = **true**; `pg_policies` count for both tables = **0** (deny-all) |
 | Accounts inspected | 3 `auth.users` rows, none banned, none deleted, none anonymous — so the anonymous/deleted/banned exclusions are column-guarded for future data, and the unconfirmed rule is what currently drives `active_accounts` |
+| Administrator account | Created for `splendorbenjamin4@gmail.com` (confirmed at creation), granted one row in `admin_users`; re-run of `admin_statistics(120)` afterwards: `all_time_players` **4**, `active_accounts` **1**, everything else **0** — matches independent recounts (4 `auth.users` rows, exactly 1 eligible) |
+| Project auth settings | Switched to autoconfirm (`mailer_autoconfirm: true`) on the user's decision that a game does not need email confirmation — new signups are confirmed instantly; the three pre-existing unconfirmed accounts remain not-eligible until confirmed (unchanged, not modified) |
+| Remaining live step | End-to-end through the deployed Worker (`GET /admin/api/statistics` with a real admin token in the browser) once this branch merges and the Worker is redeployed with its `SUPABASE_URL` / `SUPABASE_SERVICE_KEY` secrets |
 
 ## 10. How to re-run
 

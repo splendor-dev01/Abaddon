@@ -195,8 +195,10 @@ the page, the route and the server together.
   Cloudflare; the Node server keeps progress in its state file and does not write `player_progress`).
 - An account that was asked to confirm its email but has not cannot sign in: it counts in `all_time_players`
   (it exists) but not in `active_accounts` (not eligible), and it can never appear in any active count while
-  confirmation blocks sign-in. With this project's settings ("Confirm email" on, no custom SMTP) such accounts
-  stay that way until confirmed.
+  confirmation blocks sign-in. The project switched to autoconfirm (`mailer_autoconfirm = true`) on
+  14 December 2026, so every account created from then on is confirmed at signup and counts immediately;
+  accounts created before the switch stay unconfirmed — and therefore not eligible — until they confirm or
+  reset their password.
 - If the game were split across several independent *deployments* with colliding player ids, guests key on
   `instance + player id` (correct), but two deployments' guests are different players by definition; accounts
   still deduplicate globally by user id.
