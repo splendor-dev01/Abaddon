@@ -2626,11 +2626,14 @@ export class Authority {
     const ch = hitChance(w, d, aim, moving);
     const f = falloff(w, d);
     let hits = 0,
-      total = 0;
+      total = 0,
+      zn: Zone | '' = '';
     for (let i = 0; i < w.pellets; i++) {
       if (this.rng() >= ch) continue;
       hits++;
       const zone = pickZone(this.rng(), aim ? w.headAim : 0);
+      // W1: the zone that took the round is told back to the shooter alone (their bullet camera shows it)
+      if (!zn || zone === 'head') zn = zone;
       const dmg = w.dmg * f * ZONE_MUL[zone];
       if (o) total += dmg;
       else total += this.damage(t!, dmg, p.id, zone);
@@ -2641,7 +2644,7 @@ export class Authority {
       o.hp -= total;
       if (o.hp <= 0) this.officerDown(o, p);
     }
-    return { ok: true, a: { m: a.m, hits, dmg: Math.round(total), hp: o ? Math.max(0, o.hp) : t!.hp } };
+    return { ok: true, a: { m: a.m, hits, dmg: Math.round(total), hp: o ? Math.max(0, o.hp) : t!.hp, ...(zn ? { zn } : {}) } };
   }
   /** Put the weapon in hand down on the street (someone else can pick it up). */
   drop(p: Player): Result {

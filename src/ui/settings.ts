@@ -168,3 +168,17 @@ export function updLocation(dt) {
   const z = zoneAt(player.x, player.z);
   $('loc').textContent = (r && r.name ? r.name + ' · ' : '') + z;
 }
+// W1: the bullet camera on or off (combat/killcam.ts reads the same key)
+{
+  const bc = $('sBulletCam') as HTMLInputElement;
+  try {
+    bc.checked = localStorage.getItem('fl_bulletcam') !== '0';
+  } catch (e) {
+    bc.checked = true;
+  }
+  bc.addEventListener('change', () => {
+    try {
+      localStorage.setItem('fl_bulletcam', bc.checked ? '1' : '0');
+    } catch (e) {}
+  });
+}

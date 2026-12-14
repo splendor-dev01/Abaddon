@@ -2452,5 +2452,29 @@ section('N18: the banking app (deposit, withdraw, transfers; idempotent, never n
   ok(cleanBank(1e12, []).bank === 1e9, 'and an absurd balance is clamped');
 }
 
+section('W1: the shooter is told the zone its round struck (for the bullet camera), nothing more');
+{
+  const A = mk(77);
+  A.cmd('h', { t: 'join', name: 'H', side: 'h' });
+  A.cmd('v', { t: 'join', name: 'V', side: 'v' });
+  const h = A.s.players.h, v = A.s.players.v;
+  h.x = 0; h.z = 0; v.x = 0; v.z = 6; h.ry = 0; v.ry = Math.PI;
+  run(A, 1);
+  const zones = new Set<string>();
+  let hits = 0, missesWithZone = 0;
+  for (let i = 0; i < 60; i++) {
+    run(A, 0.3);
+    v.hp = 100; v.st = 'ACTIVE';
+    const r: any = A.cmd('h', { t: 'shoot', to: 'v', ry: 0, aim: true });
+    if (A.kit(h).ammo.rifle.m < 3) A.kit(h).ammo.rifle.m = 30;
+    if (!r.ok) continue;
+    if (r.a.hits > 0) { hits++; if (r.a.zn) zones.add(r.a.zn); }
+    else if (r.a.zn) missesWithZone++;
+  }
+  ok(hits > 10 && zones.size >= 2, `hits report the zone struck (${[...zones].join(', ')})`);
+  ok(missesWithZone === 0, 'a miss reports no zone');
+  ok([...zones].every((z) => ['head', 'torso', 'arms', 'legs', 'feet'].includes(z)), 'only the authority’s own zones');
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

@@ -3,6 +3,9 @@
 // motion-captured body), aim and low-ready poses, recoil, slide/bolt/pump cycling, reloads (magazine out and in, shell
 // by shell for the shotgun), muzzle flash, tracers, ejected casings, and synthesized fire/reload sounds.
 // Only what is drawn and heard lives here: every shot, hit, round and reload is decided by the authority (rules.ts).
+import { initGunSound, playAt } from './gunsound';
+import { bulletImpact } from './impacts';
+import { buildingAt } from '../world/collision';
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { meshoptDecoder } from '../characters/humans';
@@ -618,6 +621,8 @@ export function gunFired(f, to: T.Vector3 | null, hit: boolean) {
     for (let i = 0; i < n; i++) {
       const sp = g.id === 'shotgun' ? 0.9 : hit ? 0 : 0.6;
       tracer(_mz, _a.copy(_to).add(_b.set((Math.random() - 0.5) * sp, (Math.random() - 0.5) * sp, (Math.random() - 0.5) * sp)));
+      // W1: where it stopped: glass, a wall, the street, or a person
+      if (to || i > 0 || !hit) bulletImpact(_mz, hit && i === 0 ? _to : extendToSurface(_mz, _a), hit && i === 0);
     }
     // the shotgun's hull comes out on the pump stroke
     const ej = g.held.eject;
@@ -844,6 +849,13 @@ function shotSound(id: string, f) {
   const c = sfxCtx();
   const v = VOICE[id];
   if (!c || !v) return;
+  // W1: the physically modelled shot (gunsound.ts) with the street's echo; the older synthesis stays as the fallback
+  initGunSound(c);
+  if (playAt(id, f ? f.x : undefined, f ? f.z : undefined, 1)) {
+    if (id === 'shotgun') sfxAt('pump', f, 0.3);
+    if (id === 'sniper') sfxAt('bolt', f, 0.35);
+    return;
+  }
   const w = where(f);
   if (w.d > 260) return;
   // many guns at once: no more than one start every 12 ms
@@ -930,4 +942,19 @@ function reloadSounds(id: string, f, dur: number, shells: number) {
   sfxAt('magout', f, dur * 0.14);
   sfxAt('magin', f, dur * 0.74);
   sfxAt(id === 'sniper' || id === 'rifle' || id === 'smg' ? 'bolt' : 'slide', f, dur * 0.8);
+}
+
+const _xs = new T.Vector3();
+/** A miss carries on past its aim point: follow it (up to 30 m more) to the wall or the street it really hits. */
+function extendToSurface(a: T.Vector3, b: T.Vector3) {
+  _xs.subVectors(b, a);
+  const L = _xs.length();
+  if (L < 0.01) return b;
+  _xs.divideScalar(L);
+  const p = new T.Vector3().copy(b);
+  for (let t = 0; t < 30; t += 0.4) {
+    if (p.y < groundAt(p.x, p.z) || buildingAt(p.x, p.z, p.y)) return p;
+    p.addScaledVector(_xs, 0.4);
+  }
+  return b;
 }

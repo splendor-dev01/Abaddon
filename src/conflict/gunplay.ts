@@ -19,7 +19,8 @@ import { gunDry, gunFired, gunFiredSoon, gunReload, gunState, holdWeapon, loadWe
 import { fighterLook } from '../characters/skins';
 import { groundAt } from '../world/district';
 import { buildingAt } from '../world/collision';
-import { alarm, shootPeds } from '../crowds/peds';
+import { alarm, shootPeds, PED_SHOT, pedHuman } from '../crowds/peds';
+import { killCam } from '../combat/killcam';
 import { SHOULDER } from '../camera/follow';
 import {
   ARMORS,
@@ -320,6 +321,12 @@ function shoot(f, w: any, id: string) {
   if (civ) {
     // the bullet stopped in a passer-by: it reaches no one behind them
     gunFiredSoon(f, civ, true);
+    // W1: a kill or a head shot plays the bullet camera, for the shooter alone
+    if (PED_SHOT.kill || PED_SHOT.zone === 'head') {
+      const p = PED_SHOT.ped;
+      const pv = new T.Vector3();
+      killCam(muzzleOf(f), p ? pedHuman(p) : null, () => pv.set(p.x, groundAt(p.x, p.z), p.z), PED_SHOT.zone, PED_SHOT.zone === 'head' ? 'HEADSHOT' : 'KILL SHOT');
+    }
     G.hitT = 0.18;
     cam.pitch = clamp(cam.pitch - w.recoil * (GUN_IN.ads ? 0.6 : 1), 0.05, 1.1);
     cam.yaw += (Math.random() - 0.5) * w.recoil * 0.5;
@@ -364,6 +371,15 @@ export function gunResult(c: any, r: any) {
     if (r.a && r.a.hits > 0) {
       G.hitT = 0.18;
       if (r.a.hp !== undefined && r.a.hp <= 0) G.killT = 0.5;
+      // W1: the authority says this shot killed or took the head: the bullet camera, for the shooter alone
+      const kill = r.a.hp !== undefined && r.a.hp <= 0;
+      if ((kill || r.a.zn === 'head') && c.to && player && !player.veh) {
+        const g = FIGHTERS.find((x: any) => x.cw === c.to);
+        if (g && g.rig) {
+          const gv = new T.Vector3();
+          killCam(muzzleOf(player), g.rig.human || null, () => gv.set(g.x, g.y || groundAt(g.x, g.z), g.z), r.a.zn || 'torso', r.a.zn === 'head' ? (kill ? 'HEADSHOT' : 'HEAD HIT') : 'KILL SHOT');
+        }
+      }
     }
     if (r.a && typeof r.a.m === 'number') G.pred.m = Math.min(G.pred.m, r.a.m);
   }
@@ -779,4 +795,15 @@ function renderLoadoutStatus(k: any, v: View) {
   const ok = k.win > v.now || k.armory;
   b.disabled = !ok;
   if (!ok && !st.textContent) st.textContent = 'Go to your base or a supply depot to change it.';
+}
+
+const _muz = new T.Vector3();
+/** Where the player's weapon's muzzle is (the bullet camera starts there). */
+function muzzleOf(f: any) {
+  const g = f.gs;
+  if (g && g.held && g.held.muzzle) {
+    g.held.root.updateMatrixWorld(true);
+    return g.held.muzzle.getWorldPosition(_muz);
+  }
+  return _muz.set(f.x + Math.sin(f.yaw) * 0.5, groundAt(f.x, f.z) + 1.4, f.z + Math.cos(f.yaw) * 0.5);
 }

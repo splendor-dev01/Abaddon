@@ -65,6 +65,9 @@ import { CORE_BASES, cullHumans, loadHumans, loadLaterBases, startCharacterDownl
 import { cleanSkin } from './characters/skins';
 import { resetBots } from './combat/ai';
 import { FAULT_C, updBlood, updFlash, updParticles, updRings } from './combat/effects';
+import { updImpacts, IMPACT_STAT, bulletImpact } from './combat/impacts';
+import { KC, updKillCam, killCam, cancelKillCam } from './combat/killcam';
+import { buildingAt } from './world/collision';
 import { FIGHTERS, attachRig, mkFighter } from './combat/fighters';
 import { FITS } from './characters/gear';
 import { keys } from './combat/player';
@@ -349,6 +352,8 @@ function update(dt) {
     S.hitstop -= dt;
     sdt *= 0.12;
   }
+  // W1: the bullet camera slows the player's own world while it plays
+  if (KC.on) sdt *= KC.scale;
   S.time += sdt;
   if (S.mode === 'menu' || S.mode === 'wardrobe' || S.mode === 'flyover') {
     for (const f of FIGHTERS) if (f.type === 'bot') f.active = true;
@@ -389,6 +394,7 @@ function update(dt) {
   updPeds(sdt, S.time);
   updParticles(sdt);
   updBlood(sdt);
+  updImpacts(sdt);
   updRings(sdt);
   updRain(dt);
   updBillboards(dt, ENV.night);
@@ -434,6 +440,8 @@ function update(dt) {
   }
   if (S.mode === 'play') netTick(dt);
   updCamera(dt);
+  if (KC.on && (!player || player.dead > 0 || driving() || S.mode !== 'play')) cancelKillCam();
+  updKillCam(dt);
   // in prison the city keeps streaming around the spot where the player was taken
   const fx = S.mode === 'flyover' ? { x: camera.position.x, z: camera.position.z } : player.inPrison ? CW.cityPos : player;
   updEnv(dt, player);
@@ -487,6 +495,11 @@ import { FSTAT } from './street/facades';
 import { GUN_IN } from './combat/gunInput';
 import { TSTAT } from './world/streaming';
 window.__fl = {
+  KC,
+  IMPACT_STAT,
+  get W1() {
+    return { bulletImpact, killCam, buildingAt };
+  },
   CLIPS,
   cwBanner,
   clipNow,

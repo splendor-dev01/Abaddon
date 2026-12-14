@@ -397,3 +397,17 @@ body.incmd #plStrip,body.incmd #plCard,body.incmd #pulsePill,body.incmd #pad,bod
 body.incmd #phone{display:none!important}
 /* the phone takes the right side: the other side cards wait behind it until it is put away */
 body.phone-open #shopCard,body.phone-open #soloCard,body.phone-open #hvCard,body.phone-open #stripCard,body.phone-open #plCard,body.phone-open #actSheet{display:none!important}
+
+/* W1: the bullet camera (src/combat/killcam.ts): letterbox bars, a dark vignette, a cold tint while the x-ray shows */
+#kcam { position: fixed; inset: 0; z-index: 95; pointer-events: none; opacity: 0; transition: opacity .18s; }
+#kcam.on { opacity: 1; pointer-events: auto; }
+#kcam .kb { position: absolute; left: 0; right: 0; height: 11vh; background: #000; transition: transform .28s cubic-bezier(.2,.8,.2,1); }
+#kcam .kb.t { top: 0; transform: translateY(-100%); }
+#kcam .kb.b { bottom: 0; transform: translateY(100%); }
+#kcam.on .kb { transform: none; }
+#kcam .kv { position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 45%, rgba(0,0,0,.55) 100%); transition: background .2s; }
+#kcam.xr .kv { background: radial-gradient(ellipse at center, rgba(10,40,80,.12) 30%, rgba(2,10,24,.82) 100%); }
+#kcam .kl { position: absolute; left: 50%; bottom: calc(11vh + 18px); transform: translateX(-50%); font: 800 clamp(18px, 3.2vw, 34px)/1 system-ui, sans-serif; letter-spacing: .32em; color: #fff; text-shadow: 0 2px 14px rgba(0,0,0,.8); opacity: 0; transition: opacity .2s .25s; }
+#kcam.on .kl { opacity: .92; }
+#kcam .ks { position: absolute; right: 18px; bottom: calc(11vh - 30px); font: 600 12px system-ui, sans-serif; color: rgba(255,255,255,.6); letter-spacing: .08em; }
+body.killcam #hud, body.killcam #touch, body.killcam #abaddon-hud, body.killcam #gunHud, body.killcam #pad, body.killcam #steer, body.killcam #hxQuick, body.killcam #plStrip, body.killcam #pulsePill, body.killcam #mini, body.killcam #cwPrompt, body.killcam #vehPrompt, body.killcam #vehHud, body.killcam #shopCard, body.killcam #soloCard, body.killcam #hvCard, body.killcam #stripCard, body.killcam #plCard, body.killcam #actSheet, body.killcam #phone { opacity: 0 !important; transition: opacity .15s; pointer-events: none; }
