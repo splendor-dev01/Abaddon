@@ -5,6 +5,22 @@
 <title>ABADDON: W 125th St, Harlem (vertical slice)</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
+<script>
+// Traffic beacon (same as index.html): one count per device for the dashboard's All-Time Traffic, sent the
+// moment this page opens. Never affects the game.
+(function () {
+  try {
+    var d = localStorage.getItem('abaddon.device');
+    if (!d) {
+      d = crypto.randomUUID ? crypto.randomUUID() : 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 14);
+      localStorage.setItem('abaddon.device', d);
+    }
+    var body = JSON.stringify({ device_id: d });
+    if (navigator.sendBeacon) navigator.sendBeacon('/api/track', new Blob([body], { type: 'application/json' }));
+    else fetch('/api/track', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: body }).catch(function () {});
+  } catch (e) {}
+})();
+</script>
 <style>
   html,body{margin:0;height:100%;background:#05070d;color:#e9eef8;font:14px/1.4 system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
   #view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}

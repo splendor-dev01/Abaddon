@@ -23,6 +23,23 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <script>
+// Traffic beacon: one count per device for the admin dashboard's All-Time Traffic, sent the moment any page of
+// the game opens — the splash screen counts. The device id lives in localStorage and also travels with the hello
+// handshake, so "actually played" is confirmed by the game server, never claimed here. Never affects the game.
+(function () {
+  try {
+    var d = localStorage.getItem('abaddon.device');
+    if (!d) {
+      d = crypto.randomUUID ? crypto.randomUUID() : 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 14);
+      localStorage.setItem('abaddon.device', d);
+    }
+    var body = JSON.stringify({ device_id: d });
+    if (navigator.sendBeacon) navigator.sendBeacon('/api/track', new Blob([body], { type: 'application/json' }));
+    else fetch('/api/track', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: body }).catch(function () {});
+  } catch (e) {}
+})();
+</script>
+<script>
 // Boot guard: a phone that cannot run the game says why on the loading screen, with a Reload button, instead of
 // leaving a blank page.
 (function () {

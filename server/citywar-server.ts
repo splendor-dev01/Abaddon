@@ -30,7 +30,7 @@ import { CFG } from '../src/conflict/rules.ts';
 import { Hub, basesFromGrid, MAX_MESSAGE } from './hub.ts';
 import type { Saved } from './hub.ts';
 import { makeVerifier } from './auth.ts';
-import { makeSupabaseDb, makeStatisticsHandler } from './admin.ts';
+import { makeSupabaseDb, makeStatisticsHandler, makeTrackHandler, makePlayReporter } from './admin.ts';
 import { makePresenceSync } from './presence.ts';
 import { makeWalls } from '../src/conflict/walls.ts';
 
@@ -90,6 +90,9 @@ const stats = makeStatisticsHandler({
   cacheMs: num(process.env.ADMIN_CACHE_MS, 5000),
   log: (s) => console.log('[citywar] ' + s),
 });
+// the traffic counters: the page-open beacon (POST /api/track) and the server-side "this device played" report
+const track = makeTrackHandler({ db, log: (s) => console.log('[citywar] ' + s) });
+const play = db ? makePlayReporter({ db, log: (s) => console.log('[citywar] ' + s) }) : null;
 const hub = new Hub(BASES, saved, {
   scale: Number(process.env.CITYWAR_TIME_SCALE) || 1,
   maxPlayers: Number(process.env.CITYWAR_MAX_PLAYERS) || undefined,
@@ -97,6 +100,7 @@ const hub = new Hub(BASES, saved, {
   verify: verify || undefined,
   war: warSaved,
   onClientsChange: presence ? () => presence!.changed(hub) : undefined,
+  onPlayed: play || undefined,
 });
 function write(file: string, data: string) {
   mkdirSync(dirname(file), { recursive: true });
@@ -209,6 +213,39 @@ const http = createServer((req, res) => {
     // public settings the game and the admin dashboard need for sign-in (Supabase URL and publishable key)
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'public, max-age=300' });
     return res.end(JSON.stringify({ supabaseUrl: SB_URL, publishableKey: process.env.SUPABASE_PUBLISHABLE_KEY || '' }));
+  }
+  if (path === '/api/track') {
+    // the traffic beacon from the game page (one device id per browser, posted the moment the page opens)
+    if (req.method !== 'POST') {
+      res.writeHead(405, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      return res.end('{"error":"POST only"}');
+    }
+    const ip = req.socket.remoteAddress || 'x';
+    let body = '';
+    let over = false;
+    req.on('data', (c) => {
+      if (body.length > 1024) over = true;
+      else body += c;
+    });
+    req.on('end', () => {
+      const run = over
+        ? Promise.resolve({ status: 413, body: { error: 'too large' } })
+        : track.handle(body, ip);
+      run
+        .then((r) => {
+          if (r.status === 204) {
+            res.writeHead(204, { 'cache-control': 'no-store' });
+            return res.end();
+          }
+          res.writeHead(r.status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+          res.end(JSON.stringify(r.body || {}));
+        })
+        .catch(() => {
+          res.writeHead(500, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+          res.end('{"error":"server error"}');
+        });
+    });
+    return;
   }
   if (path === '/admin/api/statistics') {
     // the admin dashboard's seven metrics: verified Supabase token + admin_users row required (server/admin.ts)

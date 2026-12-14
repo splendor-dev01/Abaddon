@@ -114,6 +114,14 @@ export class NetLink implements Link {
     }
     return t;
   }
+  /** The device id the page-open traffic beacon created (index.html / street.html), for the hello handshake. */
+  device() {
+    try {
+      return localStorage.getItem('abaddon.device') || '';
+    } catch (e) {
+      return '';
+    }
+  }
   lastSend = 0;
   pinger = 0;
   open() {
@@ -122,7 +130,10 @@ export class NetLink implements Link {
       // signed in: the server checks the account's access token (server/auth.ts); otherwise a guest token
       const jwt = await accessToken();
       if (ws !== this.ws || ws.readyState !== 1) return;
-      ws.send(JSON.stringify({ t: 'hello', token: this.token(), ...(jwt ? { jwt } : {}), ...this.hello }));
+      // the device id from the traffic beacon: the server reports it to the dashboard as "actually played"
+      // (server/hub.ts onPlayed → SQL game_visit_play), so the play count is confirmed, not claimed
+      const dev = this.device();
+      ws.send(JSON.stringify({ t: 'hello', token: this.token(), ...(jwt ? { jwt } : {}), ...(dev ? { device: dev } : {}), ...this.hello }));
       this.lastSend = performance.now();
     };
     ws.onclose = (e) => {

@@ -5,8 +5,10 @@
 // The request must carry the administrator's Supabase access token (Authorization: Bearer …). The token is
 // verified against the project's public signing keys (server/auth.ts — signature, issuer, audience, expiry, role),
 // then the account is checked against the admin_users table with the server's secret key, on every request. A
-// client-supplied claim is never trusted. The answer is seven aggregate counts from the admin_statistics SQL
+// client-supplied claim is never trusted. The answer is eight aggregate counts from the admin_statistics SQL
 // function (one round trip, database-side aggregation) — never individual player records, never the service key.
+// This module also owns the two traffic counters: makeTrackHandler (the public page-open beacon, POST
+// /api/track) and makePlayReporter (the game server reporting that a device actually played).
 //
 // Loose types on purpose: this file is typechecked with both Node's and Cloudflare's type definitions.
 import type { Account } from './hub.ts';
@@ -15,7 +17,7 @@ import type { Account } from './hub.ts';
 export type Db = (path: string, init?: any) => Promise<any>;
 export type Verify = (jwt: string) => Promise<Account | null>;
 
-/** The seven metrics, in the order the dashboard shows them. */
+/** The eight metrics, in the order the dashboard shows them. */
 export const STATS_KEYS = [
   'active_players',
   'all_time_players',
@@ -24,7 +26,11 @@ export const STATS_KEYS = [
   'all_time_heroes',
   'active_heroes',
   'active_accounts',
+  'all_time_traffic',
 ] as const;
+
+/** A device id exactly as the SQL checks it: 16–40 chars of [A-Za-z0-9_-] (see game_visits). */
+const DEVICE_RE = /^[A-Za-z0-9_-]{16,40}$/;
 
 /** A Supabase REST helper with the secret key, the same way the Durable Object sends it. */
 export function makeSupabaseDb(url: string, key: string): Db {
@@ -98,7 +104,7 @@ export function makeStatisticsHandler(o: {
       }
       if (!admin) return fail(403, 'This account is not an administrator.');
 
-      // the seven counts: one aggregate call, briefly cached so several dashboards or a burst share one query
+      // the eight counts: one aggregate call, briefly cached so several dashboards or a burst share one query
       if (cacheBody && t - cacheAt < cacheMs) return { status: 200, body: cacheBody };
       try {
         const res = await o.db('rpc/admin_statistics', {
@@ -123,5 +129,83 @@ export function makeStatisticsHandler(o: {
         return fail(503, 'Statistics are temporarily unavailable.');
       }
     },
+  };
+}
+
+/**
+ * The traffic beacon: POST /api/track with {"device_id": …}, sent by the game page the moment it opens —
+ * splash screen included — so All-Time Traffic counts every device that ever opened the game. One row per
+ * device (the SQL upserts), so reloads never inflate the number. This endpoint is deliberately public and
+ * deliberately boring: it accepts nothing but a well-formed device id, is rate-limited per address, and
+ * returns 204 with no body. The play half of the pipeline (game_visit_play) is server-reported instead —
+ * a page cannot claim it played without actually completing the handshake.
+ */
+export function makeTrackHandler(o: {
+  /** Supabase REST with the secret key; null when the server is not connected to Supabase. */
+  db: Db | null;
+  /** Beacons per minute per client address before 429. Default 60. */
+  ratePerMin?: number;
+  log?: (s: string) => void;
+}) {
+  const rate = o.ratePerMin || 60;
+  const rl = new Map<string, { n: number; t: number }>();
+  const now = () => Date.now();
+
+  return {
+    async handle(body: string | null, ip: string): Promise<{ status: number; body?: any }> {
+      const t = now();
+      let r = rl.get(ip);
+      if (!r || t - r.t > 60_000) rl.set(ip, (r = { n: 0, t }));
+      if (++r.n > rate) return { status: 429, body: { error: 'Too many requests.' } };
+      if (rl.size > 5000) rl.clear();
+
+      let device = '';
+      try {
+        const parsed = JSON.parse(String(body || ''));
+        device = parsed && typeof parsed.device_id === 'string' ? parsed.device_id : '';
+      } catch (e) {
+        device = '';
+      }
+      if (!DEVICE_RE.test(device)) return { status: 400, body: { error: 'bad device id' } };
+
+      if (!o.db) return { status: 503, body: { error: 'Traffic counting is not configured on this server.' } };
+      try {
+        const res = await o.db('rpc/game_visit_open', {
+          method: 'POST',
+          body: JSON.stringify({ p_device: device }),
+          signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(8000) : undefined,
+        });
+        if (!res || !res.ok) throw new Error('game_visit_open answered ' + (res && res.status));
+        return { status: 204 };
+      } catch (e) {
+        o.log && o.log('track failed: ' + ((e as Error).message || e));
+        return { status: 503, body: { error: 'Traffic counting is temporarily unavailable.' } };
+      }
+    },
+  };
+}
+
+/**
+ * The server-side half of the traffic pipeline: after the game server accepts a hello that carried a device
+ * id, it reports (device, account-or-blank) exactly once per connection. Fire-and-forget — a failed report
+ * never touches gameplay; the next reconnect reports again and the SQL upsert is idempotent.
+ */
+export function makePlayReporter(o: { db: Db; log?: (s: string) => void }) {
+  return (device: string, sub: string) => {
+    if (!DEVICE_RE.test(device)) return;
+    try {
+      void o
+        .db('rpc/game_visit_play', {
+          method: 'POST',
+          body: JSON.stringify({ p_device: device, p_user: sub || null }),
+          signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(8000) : undefined,
+        })
+        .then((res) => {
+          if (!res || !res.ok) throw new Error('game_visit_play answered ' + (res && res.status));
+        })
+        .catch((e) => o.log && o.log('play report failed: ' + ((e && e.message) || e)));
+    } catch (e) {
+      o.log && o.log('play report failed: ' + ((e as Error).message || e));
+    }
   };
 }

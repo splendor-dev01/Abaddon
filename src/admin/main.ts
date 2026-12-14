@@ -19,6 +19,7 @@ type Stats = {
   all_time_heroes: number;
   active_heroes: number;
   active_accounts: number;
+  all_time_traffic: number;
   updated_at: string;
 };
 
@@ -33,6 +34,7 @@ const KEYS: (keyof Stats)[] = [
   'all_time_heroes',
   'active_heroes',
   'active_accounts',
+  'all_time_traffic',
 ];
 
 const $ = (id: string) => document.getElementById(id)!;

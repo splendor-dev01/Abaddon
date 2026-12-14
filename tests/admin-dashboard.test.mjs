@@ -1,10 +1,11 @@
-// Admin dashboard test: the seven statistics, live presence, administrator authorization and failure handling.
+// Admin dashboard test: the eight statistics (incl. traffic and players), live presence, administrator
+// authorization and failure handling.
 //
-// Runs the real stack offline: tests/mock-supabase.mjs stands in for Supabase (tables, the admin_statistics and
-// presence_sync SQL functions mirrored in-process, signing keys, and the token endpoint the page signs in
-// through), server/citywar-server.ts is the real game server, and headless Chromium drives the real built
-// dashboard page from dist/. Every scenario the test report lists (docs/testing/ABADDON_ADMIN_DASHBOARD_TEST_REPORT.md)
-// is executed here:
+// Runs the real stack offline: tests/mock-supabase.mjs stands in for Supabase (tables, the admin_statistics,
+// presence_sync and game_visit_* SQL functions mirrored in-process, signing keys, and the token endpoint the
+// page signs in through), server/citywar-server.ts is the real game server, and headless Chromium drives the
+// real built dashboard page from dist/. Every scenario the test report lists
+// (docs/testing/ABADDON_ADMIN_DASHBOARD_TEST_REPORT.md) is executed here:
 //   1  no registered players (nobody but the administrator's own account, nobody online)
 //   2  one registered Hero         3  one registered Villain        4  multiple registered players
 //   5  multiple simultaneous Heroes   6  multiple simultaneous Villains   7  online + offline mixture
@@ -13,6 +14,7 @@
 //   14 an unauthorized visitor on the dashboard      15 an unauthorized API call
 //   16 an administrator using the dashboard          17 a database failure
 //   18 a network failure           19 multiple game instances in one global count
+//   20 traffic vs players (every open counts, only real play counts, one row per device)
 //
 // Run: npm run test:admin   (builds first: the dashboard page is served from dist/)
 import { spawn } from 'node:child_process';
@@ -123,6 +125,8 @@ async function startServer(port, data) {
   await new Promise((res, rej) => {
     const to = setTimeout(() => rej(new Error('server ' + port + ' did not start')), 20000);
     p.stdout.on('data', (d) => {
+      // surface background failures (presence/play reports log to stdout); the start line resolves below
+      if (String(d).includes('failed')) process.stderr.write(`[server:${port}] ${d}`);
       if (String(d).includes('City War server on')) {
         clearTimeout(to);
         res();
@@ -154,9 +158,14 @@ async function getStats(token, port = PORT) {
   const r = await fetch(statsUrl(port), { headers: token ? { authorization: 'Bearer ' + token } : {} });
   return { status: r.status, body: await r.json().catch(() => ({})) };
 }
-/** The seven metrics computed independently from the stand-in's rows, the way the SQL function defines them. */
+/** The eight metrics computed independently from the stand-in's rows, the way the SQL function defines them. */
 async function expectedStats(presenceSeconds = 120) {
-  const [users, prog, pres] = await Promise.all([getRows('auth_users'), getRows('player_progress'), getRows('player_presence')]);
+  const [users, prog, pres, visits] = await Promise.all([
+    getRows('auth_users'),
+    getRows('player_progress'),
+    getRows('player_presence'),
+    getRows('game_visits'),
+  ]);
   const cutoff = Date.now() - presenceSeconds * 1000;
   const fresh = pres.filter((r) => Date.parse(r.last_seen) > cutoff);
   const one = new Map();
@@ -176,12 +185,14 @@ async function expectedStats(presenceSeconds = 120) {
   const factioned = prog.filter((p) => !anonIds.has(p.user_id));
   return {
     active_players: rows.length,
-    all_time_players: users.filter(registered).length,
+    // device metrics: every device that played (regardless of accounts) and every device that opened the game
+    all_time_players: visits.filter((v) => v.played_at).length,
     all_time_villains: factioned.filter((p) => p.side === 'v').length,
     active_villains: rows.filter((r) => r.side === 'v').length,
     all_time_heroes: factioned.filter((p) => p.side === 'h').length,
     active_heroes: rows.filter((r) => r.side === 'h').length,
     active_accounts: users.filter(eligible).length,
+    all_time_traffic: visits.length,
   };
 }
 function checkMetrics(body, exp, label) {
@@ -195,7 +206,11 @@ function connectPlayer({ name, side, token, jwt, port = PORT }) {
     const ws = new WebSocket(`ws://localhost:${port}`);
     const st = { name, side, token, jwt, id: '', sideGot: '', closed: null, ws, pinger: null };
     const to = setTimeout(() => reject(new Error('no welcome for ' + name)), 8000);
-    ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', token, name, side, ...(jwt ? { jwt } : {}) })));
+    // like the game page: the hello carries the traffic beacon's device id, so the server reports the play
+    // (one device per token here — a reconnect is the same browser and must not add a player). 35 chars:
+    // 'td-' + the 32-char guest token, within the 16–40 the SQL accepts.
+    const device = 'td-' + token;
+    ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', token, name, side, device, ...(jwt ? { jwt } : {}) })));
     ws.on('message', (m) => {
       const d = JSON.parse(String(m));
       if (d.t === 'welcome') {
@@ -252,17 +267,21 @@ async function main() {
 
   let r = await getStats(adminTok);
   ok(r.status === 200, 'the administrator gets 200');
-  const KEYS7 = ['active_players', 'all_time_players', 'all_time_villains', 'active_villains', 'all_time_heroes', 'active_heroes', 'active_accounts'];
+  const KEYS8 = ['active_players', 'all_time_players', 'all_time_villains', 'active_villains', 'all_time_heroes', 'active_heroes', 'active_accounts', 'all_time_traffic'];
   ok(
-    r.body && KEYS7.every((k) => Number.isInteger(r.body[k]) && r.body[k] >= 0) && typeof r.body.updated_at === 'string' && !isNaN(Date.parse(r.body.updated_at)),
-    'the answer is exactly the seven metrics plus an ISO-8601 updated_at',
+    r.body && KEYS8.every((k) => Number.isInteger(r.body[k]) && r.body[k] >= 0) && typeof r.body.updated_at === 'string' && !isNaN(Date.parse(r.body.updated_at)),
+    'the answer is exactly the eight metrics plus an ISO-8601 updated_at',
   );
-  ok(Object.keys(r.body).length === 8, 'no extra fields leak into the response (aggregate counts only, no player records)');
-  // scenario 1: no registered players beyond the administrator's own account, nobody online
-  checkMetrics(r.body, { active_players: 0, all_time_players: 1, all_time_villains: 0, active_villains: 0, all_time_heroes: 0, active_heroes: 0, active_accounts: 1 }, 'scenario 1 (empty game)');
+  ok(Object.keys(r.body).length === 9, 'no extra fields leak into the response (aggregate counts only, no player records)');
+  // scenario 1: nobody online, nobody ever opened the game, the administrator's account exists but has not played
+  checkMetrics(
+    r.body,
+    { active_players: 0, all_time_players: 0, all_time_traffic: 0, all_time_villains: 0, active_villains: 0, all_time_heroes: 0, active_heroes: 0, active_accounts: 1 },
+    'scenario 1 (empty game: no traffic, no players, only the administrator exists)',
+  );
 
   /* ---------------- scenarios 2, 3, 4, 12, 13: the registered population ---------------- */
-  section('registered accounts: all-time metrics (scenarios 2, 3, 4, 12, 13)');
+  section('registered accounts: factions and account status (scenarios 2, 3, 4, 12, 13)');
   await seed('auth_users', [
     { id: PLAYER_SUB, email: 'player@abaddon.test', password: 'player-pass-1', email_confirmed_at: NOW },
     { id: BANNED_SUB, email: 'banned@abaddon.test', password: 'banned-pass-1', email_confirmed_at: NOW, banned_until: new Date(Date.now() + 86400000).toISOString() },
@@ -275,14 +294,44 @@ async function main() {
     { user_id: DELETED_SUB, name: 'Gone', side: 'h', cash: 0, stats: {} }, // a deleted account's faction still counts until the account goes
   ]);
   r = await getStats(adminTok);
-  // scenario 4: five registered players created, two Heroes, one Villain; banned, deleted and never-confirmed
-  // accounts exist but are not eligible to access the game (ban and deletion are Supabase Auth's only
-  // "disabled" states; a confirmation that was sent but not completed means the account cannot sign in)
+  // scenario 4: five accounts created, two Heroes, one Villain; banned, deleted and never-confirmed accounts
+  // exist but are not eligible to access the game (ban and deletion are Supabase Auth's only "disabled" states;
+  // a confirmation that was sent but not completed means the account cannot sign in). The device counters stay
+  // at zero here: creating an account is not opening or playing the game.
   checkMetrics(
     r.body,
-    { active_players: 0, all_time_players: 5, all_time_heroes: 2, all_time_villains: 1, active_accounts: 2, active_heroes: 0, active_villains: 0 },
-    'scenario 4 + 12 + 13 (accounts, ban, deletion, unconfirmed)',
+    { active_players: 0, all_time_players: 0, all_time_traffic: 0, all_time_heroes: 2, all_time_villains: 1, active_accounts: 2, active_heroes: 0, active_villains: 0 },
+    'scenario 4 + 12 + 13 (accounts, ban, deletion, unconfirmed; no device has opened or played yet)',
   );
+
+  /* ---------------- scenario 20: traffic vs players, one row per device ---------------- */
+  section('traffic and players (scenario 20)');
+  const openedOnly = 'splashvisitor0001';
+  const playedGuest = 'playedvisitor0001';
+  const playedAccount = 'playedaccountdev01';
+  const openedAt = new Date(Date.now() - 60000).toISOString();
+  await seed('game_visits', [
+    { device_id: openedOnly, opened_at: openedAt, last_seen: openedAt, played_at: null, user_id: null },
+    { device_id: playedGuest, opened_at: openedAt, last_seen: openedAt, played_at: openedAt, user_id: null },
+    { device_id: playedAccount, opened_at: openedAt, last_seen: openedAt, played_at: openedAt, user_id: PLAYER_SUB },
+  ]);
+  r = await getStats(adminTok);
+  // traffic = every device that opened the game (splash included); players = every device that actually
+  // played — including the one that played with an account (the accounts number is NOT subtracted from players)
+  checkMetrics(r.body, { all_time_traffic: 3, all_time_players: 2 }, 'scenario 20 (3 opened, 2 played — the account device counts as a player)');
+  ok(r.body.all_time_players <= r.body.all_time_traffic, 'players can never exceed traffic (a player is a device that opened first)');
+
+  // the public page-open beacon: same-device dedupe, splash-only rows never become players, bad ids refused
+  const beacon = (device_id) =>
+    fetch(`http://localhost:${PORT}/api/track`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device_id }) }).then((x) => x.status);
+  ok((await beacon('beacontestdevice01')) === 204, 'the traffic beacon answers 204 for a well-formed device id');
+  ok((await beacon('beacontestdevice01')) === 204, 'a repeat open answers 204 as well');
+  let gv = await getRows('game_visits');
+  ok(gv.filter((v) => v.device_id === 'beacontestdevice01').length === 1, 'one row per device: a repeat open never adds a count');
+  ok(!gv.find((v) => v.device_id === 'beacontestdevice01').played_at, 'an open alone never makes the device a player');
+  ok((await beacon('short')) === 400, 'a malformed device id is refused');
+  r = await getStats(adminTok);
+  checkMetrics(r.body, { all_time_traffic: 4, all_time_players: 2 }, 'the beacon added exactly one device to traffic and none to players');
 
   /* ---------------- scenarios 5, 6, 7, 8, 9, 10: live presence ---------------- */
   section('live presence through real WebSocket players (scenarios 5, 6, 7, 8, 9, 10)');
@@ -292,6 +341,8 @@ async function main() {
   await sleep(FLUSH);
   r = await getStats(adminTok);
   checkMetrics(r.body, { active_players: 3, active_heroes: 2, active_villains: 1, all_time_heroes: 2, all_time_villains: 1 }, 'scenarios 5 + 6 (two Heroes and a Villain online)');
+  // the three hello handshakes carried their devices, so the server reported all three as having played
+  checkMetrics(r.body, { all_time_traffic: 7, all_time_players: 5 }, 'the connected devices were reported as played through the hello handshake (4 + 3 opened, 2 + 3 played)');
   let pres = await getRows('player_presence');
   const inst1 = 'node:' + hostname() + ':' + PORT;
   const mine = pres.filter((x) => x.instance_id === inst1);
@@ -377,7 +428,7 @@ async function main() {
     await page.waitForSelector('#signin:not([hidden])', { timeout: 10000 });
     // scenario 14: an unauthorized visitor gets the sign-in form and no numbers at all
     const before = await page.$$eval('.card .value', (els) => els.map((e) => e.textContent.trim()));
-    ok(before.length === 7 && before.every((t) => t === '—'), 'an unauthorized visitor sees the sign-in form and seven empty slots, no numbers');
+    ok(before.length === 8 && before.every((t) => t === '—'), 'an unauthorized visitor sees the sign-in form and eight empty slots, no numbers');
     ok(await page.locator('#cards').isHidden(), 'the statistics cards are not shown before sign-in');
     await page.screenshot({ path: join(SHOTS, '01-signin.png') });
 
@@ -404,14 +455,14 @@ async function main() {
     const direct = await page.evaluate(() => fetch('/admin/api/statistics').then((x) => x.status));
     ok(direct === 401, 'calling the API directly without a token from the browser answers 401');
 
-    // scenario 16: the administrator signs in and sees the seven real numbers
+    // scenario 16: the administrator signs in and sees the eight real numbers
     await page.fill('#email', 'admin@abaddon.test');
     await page.fill('#password', 'correct-horse-battery');
     await page.click('#signin-submit');
     await page.waitForSelector('#cards:not([hidden])', { timeout: 15000 });
     const expPage = await expectedStats();
     const shown = await page.$$eval('.card .value', (els) => els.map((e) => ({ k: e.dataset.key, v: e.textContent.trim() })));
-    ok(shown.length === 7, 'seven cards are shown');
+    ok(shown.length === 8, 'eight cards are shown');
     let allMatch = true;
     for (const s of shown) {
       const want = Number(expPage[s.k]).toLocaleString('en-US');
@@ -420,12 +471,21 @@ async function main() {
         console.log(`        ${s.k}: page "${s.v}" vs database "${want}"`);
       }
     }
-    ok(allMatch, 'all seven displayed values match the underlying database and presence rows');
+    ok(allMatch, 'all eight displayed values match the underlying database, presence and visit rows');
     const titles = await page.$$eval('.card h2', (els) => els.map((e) => e.textContent.trim()));
     ok(
       JSON.stringify(titles) ===
-        JSON.stringify(['Active Players', 'All-Time Players', 'All-Time Villains', 'Active Villains', 'All-Time Heroes', 'Active Heroes', 'Active Accounts']),
-      'the cards are the seven required metrics, in order',
+        JSON.stringify([
+          'Active Players',
+          'All-Time Players',
+          'All-Time Villains',
+          'Active Villains',
+          'All-Time Heroes',
+          'Active Heroes',
+          'Active Accounts',
+          'All-Time Traffic',
+        ]),
+      'the cards are the eight required metrics, in order',
     );
     ok((await page.textContent('#updated')).includes('Last updated'), 'the last-updated time is shown');
     await page.screenshot({ path: join(SHOTS, '02-dashboard.png') });
@@ -471,10 +531,20 @@ async function main() {
     await browser.close();
   }
 
-  /* ---------------- rate limiting (last: it spends the per-minute budget) ---------------- */
+  /* ---------------- rate limiting (last: it spends the per-minute budgets) ---------------- */
   section('abuse resistance');
   const burst = await Promise.all(Array.from({ length: 130 }, () => fetch(statsUrl(), { headers: { authorization: 'Bearer ' + adminTok } }).then((x) => x.status)));
   ok(burst.includes(429), 'a burst of requests is cut off with 429 (the database is not a public faucet)');
+  const trackBurst = await Promise.all(
+    Array.from({ length: 70 }, () =>
+      fetch(`http://localhost:${PORT}/api/track`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ device_id: 'burstdevice00000001' }),
+      }).then((x) => x.status),
+    ),
+  );
+  ok(trackBurst.includes(429), 'the public traffic beacon is rate-limited too (429 under a burst)');
 }
 
 /* ---------------------------------------------------------------- headless Chromium */
