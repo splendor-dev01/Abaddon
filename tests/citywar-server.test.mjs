@@ -425,6 +425,15 @@ async function main() {
     ok(rl.ok ? rl.a.lives === 1 && rl.a.cash === before - 650 : /spare life is \$650/.test(rl.why || ''), 'a spare life is sold by the server at its price, or refused for want of money');
   }
 
+  // W4: the server takes the shield commands (none owned: nothing raised, nothing taken)
+  {
+    const before = H2.p.cash;
+    const ru = await H2.send({ t: 'shield', k: 'up', w: 'g' });
+    ok(!ru.ok && /do not have/.test(ru.why || '') && H2.p.cash === before, 'a shield not bought cannot be raised on the server');
+    const rb = await H2.send({ t: 'shield', k: 'buy', w: 'x' });
+    ok(!rb.ok, 'only the two shields exist');
+  }
+
   section('incident 1: bodega robbery, Heroes respond and capture both Destroyers');
   const walked = await Promise.all([V1.walk(SITE.bodega44.x, SITE.bodega44.z), V2.walk(SITE.bodega44.x + 3, SITE.bodega44.z)]);
   if (!walked.every((w) => w.ok)) console.log('        walk:', JSON.stringify(walked));

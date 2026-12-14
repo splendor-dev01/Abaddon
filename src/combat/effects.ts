@@ -29,7 +29,7 @@ export const DOT_TEX = (() => {
 export const pPts = new T.Points(
   pGeo,
   new T.PointsMaterial({
-    size: 0.26,
+    size: 0.11, // W4: small hot points (0.26 read as snowballs at fight distance)
     map: DOT_TEX,
     vertexColors: true,
     transparent: true,

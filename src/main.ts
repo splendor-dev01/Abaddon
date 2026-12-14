@@ -6,6 +6,8 @@ initReports();
 import { updPulse } from './conflict/pulse-ui';
 import { updActivities } from './ui/activities';
 import { updLifeFx } from './ui/lifeline';
+import { SHIELD_STAT, ricochetAt, updShieldFx } from './combat/shields-fx';
+import { startAttack } from './combat/attacks';
 import { postCount, postsNear } from './world/posts';
 import { FOOD } from './conflict/rules';
 import { CLIPS, clipFrame, clipNow, updClips } from './share/clips';
@@ -398,6 +400,7 @@ function update(dt) {
   updParticles(sdt);
   updBlood(sdt);
   updImpacts(sdt);
+  updShieldFx(sdt);
   if (player) {
     updPain(player.hp / (player.max || 100), S.mode === 'play' && player.dead <= 0 && !player.inPrison, dt);
     if (player.lockT > 0) player.lockT -= dt;
@@ -503,6 +506,9 @@ import { FSTAT } from './street/facades';
 import { GUN_IN } from './combat/gunInput';
 import { TSTAT } from './world/streaming';
 window.__fl = {
+  get W4() {
+    return { SHIELD_STAT, startAttack, ricochetAt };
+  },
   get INPUT() {
     return input;
   },

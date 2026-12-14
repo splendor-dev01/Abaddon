@@ -18,6 +18,7 @@ import { soloRows } from './solo-ui';
 import { storeRows } from './stores-ui';
 import { havocRows } from './havoc-ui';
 import { playRows } from './play-ui';
+import { shieldRows } from './shield-ui';
 
 let sheet: HTMLElement | null = null;
 let btn: HTMLButtonElement | null = null;
@@ -105,6 +106,7 @@ function render() {
     if (n) row('Find a pharmacy', `First-aid kits · ${n.q.where} · ${fmt(n.d)}`, () => pin(n.q.x, n.q.z, 'Pharmacy', 'rx'));
   }
   row('Rest', `Stay out of trouble for ${CFG.restDelay} s: health comes back up to ${Math.round(CFG.restCap * 100)}%`, null, 'info');
+  shieldRows(row, head, m);
   head('Make money');
   row('Jobs', 'Deliveries, taxi fares, recoveries, races', () => {
     close();

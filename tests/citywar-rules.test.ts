@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 // Scenario tests for the City War rules (src/conflict/rules.ts). Run: node --experimental-strip-types tests/citywar-rules.test.ts
+import { RECOIL, SHIELDS, cleanShd } from '../src/conflict/shields.ts';
 import { Authority, CFG, EMOTES, DAILY, dailyFor, dayOf, CONVOY_ROUTE, CHOP, DEALER, EVENTS, EXTRACTS, FOOD, GARAGES, IMPOUND, MODS, PATROL, PRECINCT, PRICES, PRISON, SITES, cleanGarage, guardSees, refillPrice } from '../src/conflict/rules.ts';
 import { badName, cleanText } from '../src/conflict/filter.ts';
 import { COPS } from '../src/conflict/cops.ts';
@@ -2518,6 +2519,74 @@ section('W3: health refills and spare lives are bought from the authority, price
   ok(vw.players.v.lives === 0 && vw.players.v.refAt !== undefined && vw.players.h.lives === undefined, 'only the owner sees their lives');
   // a saved count is kept within limits by the hub; the rules only ever spend what was bought
   ok(!A.cmd('v', { t: 'life', k: 'buy', n: 99 } as any).ok || v.stats.lives === 1, 'a client cannot ask for more than one at a time');
+}
+
+section('W4: gun shield and combat shield: owned, timed, front only; the authority decides every block');
+{
+  const A = mk(93);
+  A.cmd('h', { t: 'join', name: 'H', side: 'h' });
+  A.cmd('v', { t: 'join', name: 'V', side: 'v' });
+  const h = A.s.players.h, v = A.s.players.v;
+  h.x = 0; h.z = 0; v.x = 0; v.z = 6; h.ry = 0; v.ry = Math.PI; // facing each other
+  run(A, 1);
+  const S = (id: string, c: any) => A.cmd(id, { t: 'shield', ...c }) as any;
+  ok(!S('v', { k: 'up', w: 'g' }).ok, 'no shield to raise before buying one');
+  v.cash = 100;
+  ok(!S('v', { k: 'buy', w: 'g' }).ok && v.cash === 100, 'not without the money');
+  v.cash = 5000;
+  ok(S('v', { k: 'buy', w: 'g' }).ok && v.cash === 5000 - SHIELDS.g.cost, 'the gun shield is bought');
+  ok(!S('v', { k: 'buy', w: 'g' }).ok && v.cash === 5000 - SHIELDS.g.cost, 'once');
+  ok(S('v', { k: 'buy', w: 'c' }).ok && /g/.test(v.stats.shd) && /c/.test(v.stats.shd), 'and the combat shield');
+  ok(!S('v', { k: 'up', w: 'x' }).ok, 'only the two kinds');
+  // bullets from the front are stopped
+  ok(S('v', { k: 'up', w: 'g' }).ok, 'the gun shield goes up');
+  ok(!S('v', { k: 'up', w: 'c' }).ok, 'one shield at a time');
+  const hp0 = v.hp;
+  let blk = 0, got = 0;
+  for (let i = 0; i < 12; i++) {
+    run(A, 0.35);
+    if (A.kit(h).ammo.rifle && A.kit(h).ammo.rifle.m < 3) A.kit(h).ammo.rifle.m = 30;
+    const r: any = A.cmd('h', { t: 'shoot', to: 'v', ry: 0, aim: true });
+    if (r.ok && r.a) { blk += r.a.blk || 0; got += r.a.hits || 0; }
+  }
+  ok(blk > 0 && got === 0 && v.hp === hp0, `rounds from the front are stopped (${blk} blocked, health unchanged)`);
+  ok((A.view('h') as any).players.v.shu === 'g', 'everyone sees the shield up');
+  ok((A.view('v') as any).players.h.shB > 0, 'the shooter’s blocked count is public with the shot (the ricochets are drawn for everyone)');
+  // from behind it does not help
+  v.ry = 0; // turned away
+  let hitBack = 0;
+  for (let i = 0; i < 10 && !hitBack; i++) {
+    run(A, 0.35);
+    if (A.kit(h).ammo.rifle && A.kit(h).ammo.rifle.m < 3) A.kit(h).ammo.rifle.m = 30;
+    const r: any = A.cmd('h', { t: 'shoot', to: 'v', ry: 0, aim: true });
+    if (r.ok && r.a && r.a.hits) hitBack++;
+  }
+  ok(hitBack > 0, 'a round from behind gets through');
+  // timed: it drops, then recharges
+  run(A, SHIELDS.g.up + 0.3);
+  ok(!(A.view('h') as any).players.v.shu, `it drops after ${SHIELDS.g.up} s`);
+  const rc: any = S('v', { k: 'up', w: 'c' });
+  ok(!rc.ok && /Recharging/.test(rc.why), 'then a recharge before any shield goes up again');
+  run(A, SHIELDS.g.cool + 0.3);
+  // combat shield: the attacker hurts themself
+  v.ry = Math.PI; h.x = 0; h.z = 4.2; v.hp = 100; h.hp = 100;
+  ok(S('v', { k: 'up', w: 'c' }).ok, 'the combat shield goes up after the recharge');
+  run(A, 0.4);
+  const r: any = A.cmd('h', { t: 'hit', to: 'v', dmg: 20, k: 'p1', ry: Math.PI });
+  ok(r.ok && r.a.blk === 1 && v.hp === 100 && h.hp < 100, 'a punch on it costs the target nothing and hurts the puncher');
+  ok(A.s.events.some((e: any) => e.k === 'ouch' && e.by === 'h'), 'everyone sees the puncher hurt');
+  run(A, 0.4);
+  const r2: any = A.cmd('h', { t: 'hit', to: 'v', dmg: 20, k: 'p1', ry: Math.PI });
+  ok(!r2.ok && r2.why === 'hurt', `and they cannot strike for ${RECOIL.stun} s`);
+  run(A, RECOIL.stun);
+  v.ry = 0; // turned away: the shield is on the wrong side
+  const r3: any = A.cmd('h', { t: 'hit', to: 'v', dmg: 20, k: 'p1', ry: Math.PI });
+  ok(r3.ok && !r3.a.blk && v.hp < 100, 'from behind the blow lands');
+  // the owner's clock and what they own are theirs alone
+  const vv = A.view('v') as any, hv = A.view('h') as any;
+  ok(vv.players.v.shd && vv.players.v.shd.own === 'gc' && !hv.players.v.shd, 'only the owner sees what they own and the clock');
+  ok(cleanShd('ccxxg') === 'gc' && cleanShd(null) === '', 'a saved record keeps only the two letters');
+  ok(!S('h', { k: 'up', w: 'g' }).ok, 'someone who never bought one has none');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -1,4 +1,5 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
+import { shieldClang, shieldFace } from './shields-fx';
 import { S, shake } from '../core/state';
 import { $, HERO, VILL } from '../core/util';
 import { hitPeds, lastFight } from '../crowds/peds';
@@ -29,6 +30,8 @@ export const ATK = {
 export const ACODE = { p1: 1, p2: 2, k: 3, s: 4, b1: 1, b2: 3, e: 5, h: 6, hk: 7 },
   KFROM = [null, 'p1', 'p2', 'k', 's', 'e', 'h', 'hk'];
 export function startAttack(f, k, visualOnly?) {
+  // W4: still hurting from a combat shield: no new blow
+  if (!visualOnly && (f.ouchT || 0) > 0) return;
   const d = ATK[k];
   Object.assign(lastFight, { x: f.x, z: f.z, t: S.time });
   f.atk = { k, t: 0, done: !!visualOnly, d };
@@ -103,6 +106,15 @@ export function hit(att, tg, dmg, kx, kz, kn, strong) {
     return;
   }
   const mine = att.type === 'player' || tg.type === 'player';
+  // W4: a raised combat shield facing the attacker takes the blow: a clang, and the attacker's hand (or foot) pays.
+  // The authority decides it (rules.hit -> shields.ts); this is the same rule, shown at once.
+  if (shieldFace(tg, att.x, att.z, 'c')) {
+    const ak0 = att.atk ? att.atk.k : 'p1';
+    if (CW_HOOK.hit && CW_HOOK.on() && att.cw && tg.cw) CW_HOOK.hit(att, tg, dmg);
+    shieldClang(att, tg, ak0 === 'k' || ak0 === 's');
+    if (mine) S.hitstop = Math.max(S.hitstop, 0.09);
+    return;
+  }
   // W2: what struck them and from where, so the body answers the blow (pose.ts), and the sound and flash of contact
   const ak = att.atk ? att.atk.k : 'p1';
   tg.hitK = ak;

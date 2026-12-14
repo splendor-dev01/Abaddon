@@ -2,6 +2,7 @@
 // (fire, aim, reload, switch, drop, pick up), aim assist, the weapon and armour HUD, the loadout screen, items on the
 // street, supply depots, bots that shoot, armour drawn on every character. The authority (rules.ts) decides every shot,
 // hit, round and piece of armour: this file asks and draws.
+import { shieldFace, shieldPoint } from '../combat/shields-fx';
 import { copTargets } from '../vehicles/puppets';
 import { buildGunHud, drawGunHud, drawReticle } from '../ui/gunhud';
 import * as T from 'three';
@@ -109,6 +110,8 @@ export function updGunplay(v: View, L: Link, fighters: Map<string, any>, dt: num
     if (!f || !f.rig) continue;
     const mine = f === player;
     if (mine) f.isLocal = true;
+    // W4: the shield up, if any (shields-fx draws it; attacks.ts and the shots below use it)
+    f.shu = p.st === 'ACTIVE' ? p.shu || '' : '';
     const id = p.st === 'ACTIVE' || p.st === 'IMPRISONED' ? (p.st === 'IMPRISONED' ? '' : p.w || '') : '';
     if (!mine || !selPending()) holdWeapon(f, id);
     const g = gunState(f);
@@ -120,7 +123,9 @@ export function updGunplay(v: View, L: Link, fighters: Map<string, any>, dt: num
       if (!mine && n > 0 && g.held) {
         const t = p.shT ? byCw.get(p.shT) || (p.shT === L.me ? player : null) : null;
         const to = t ? new T.Vector3(t.x, groundAt(t.x, t.z) + 1.25, t.z) : null;
-        for (let i = 0; i < n; i++) gunFired(f, to, (p.shH || 0) > 0);
+        // W4: a gun shield stopped them: the rounds glance off its face
+        if (t && (p.shB || 0) > 0) for (let i = 0; i < n; i++) gunFired(f, shieldPoint(t, f.x, f.z), false, true);
+        else for (let i = 0; i < n; i++) gunFired(f, to, (p.shH || 0) > 0);
         alarm(f.x, f.z, 45, 9);
         f.gunRaiseT = 2.5;
         if (t) f.yaw = f.tyaw = Math.atan2(t.x - f.x, t.z - f.z);
@@ -337,7 +342,9 @@ function shoot(f, w: any, id: string) {
   }
   const r: any = L.send({ t: 'shoot', ...(t ? { to: t.cw } : {}), ry: +ry.toFixed(3), ...(GUN_IN.ads ? { aim: true } : {}) });
   // the shot is drawn now (the authority answers within a round trip); in solo play its answer is immediate
-  gunFiredSoon(f, to, !!(r && r.a && r.a.hits));
+  // W4: at a raised gun shield facing us, the round glances off it (the authority's answer, or the same rule online)
+  if (t && ((r && r.a && r.a.blk) || (!r && shieldFace(t, f.x, f.z, 'g')))) gunFiredSoon(f, shieldPoint(t, f.x, f.z), false, true);
+  else gunFiredSoon(f, to, !!(r && r.a && r.a.hits));
   // the camera kicks up and sideways with the weapon's recoil
   cam.pitch = clamp(cam.pitch - w.recoil * (GUN_IN.ads ? 0.6 : 1), 0.05, 1.1);
   cam.yaw += (Math.random() - 0.5) * w.recoil * 0.5;
@@ -451,6 +458,16 @@ function botGun(f, g, d: number, dt: number): boolean {
   const p = A && A.s.players[f.cw];
   if (!p || !p.kit) return false;
   const k = p.kit;
+  // W4: bots carry both shields: the combat shield against a fist coming in, the gun shield when hurt under fire
+  f.shCk = (f.shCk || 0) - dt;
+  if (f.shCk <= 0 && p.st === 'ACTIVE') {
+    f.shCk = 1.2 + Math.random() * 0.8;
+    const h = p.shd;
+    if (!h || A.s.now >= h.rd) {
+      if (d < 2.8 && g.atk && Math.random() < 0.45) A.cmd(f.cw, { t: 'shield', k: 'up', w: 'c' });
+      else if (d > 4 && (g.gunRaiseT || 0) > 0 && p.hp < p.max * 0.85 && Math.random() < 0.3) A.cmd(f.cw, { t: 'shield', k: 'up', w: 'g' });
+    }
+  }
   // draw the primary (or the sidearm) when a fight starts at range; close in with the melee weapon or fists
   const want = d > 4 ? (k.w[2] && hasAmmo(k, k.w[2]) ? 2 : k.w[1] && hasAmmo(k, k.w[1]) ? 1 : k.w[0] ? 0 : -1) : k.w[0] ? 0 : -1;
   if (want !== k.sel && (f.gunSwapT || 0) <= 0) {

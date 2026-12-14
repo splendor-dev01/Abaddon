@@ -5,6 +5,7 @@
 // Only what is drawn and heard lives here: every shot, hit, round and reload is decided by the authority (rules.ts).
 import { initGunSound, playAt } from './gunsound';
 import { bulletImpact } from './impacts';
+import { ricochetAt } from './shields-fx';
 import { buildingAt } from '../world/collision';
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -266,7 +267,7 @@ export type GunState = {
   aimDir: T.Vector3;
   ads: boolean; // aiming down the sights (the player's aim button)
   /** a shot to draw after the next pose (gunFiredSoon) */
-  q?: { to: T.Vector3 | null; hit: boolean } | null;
+  q?: { to: T.Vector3 | null; hit: boolean; rico?: boolean } | null;
   hidden: boolean;
   /** the animated rotations of the bones this module moved, put back before the next animation update */
   saved: { b: T.Object3D; q: T.Quaternion }[];
@@ -356,19 +357,19 @@ export function poseGun(f, dt: number, raise: boolean) {
   if (g && g.q) {
     const q = g.q;
     g.q = null;
-    gunFired(f, q.to, q.hit);
+    gunFired(f, q.to, q.hit, q.rico);
   }
 }
 /**
  * The player's own shot: the weapon snaps up into the aim and the flash and tracer are drawn after this frame's
  * pose, so a shot fired from low ready never comes out of a barrel pointing at the ground or the player's own legs.
  */
-export function gunFiredSoon(f, to: T.Vector3 | null, hit: boolean) {
+export function gunFiredSoon(f, to: T.Vector3 | null, hit: boolean, rico = false) {
   const g = f.gs as GunState | undefined;
   if (!g || !g.held) return;
-  if (g.q) gunFired(f, g.q.to, g.q.hit);
+  if (g.q) gunFired(f, g.q.to, g.q.hit, g.q.rico);
   g.up = Math.max(g.up, 0.92);
-  g.q = { to: to ? to.clone() : null, hit };
+  g.q = { to: to ? to.clone() : null, hit, rico };
 }
 function poseGunNow(f, dt: number, raise: boolean) {
   const g = f.gs as GunState | undefined;
@@ -596,7 +597,7 @@ function animParts(g: GunState, held: Held, dt: number) {
 const _mz = new T.Vector3(),
   _to = new T.Vector3();
 /** A shot to draw: flash, tracer towards `to` (or straight ahead), a casing, the sound, recoil and cycling. */
-export function gunFired(f, to: T.Vector3 | null, hit: boolean) {
+export function gunFired(f, to: T.Vector3 | null, hit: boolean, rico = false) {
   const g = f.gs as GunState | undefined;
   if (!g || !g.held) return;
   const w = WEAPONS[g.id];
@@ -618,6 +619,15 @@ export function gunFired(f, to: T.Vector3 | null, hit: boolean) {
     if (to) _to.copy(to);
     else _to.copy(_mz).addScaledVector(_c.set(0, 0, -1).applyQuaternion(g.held.root.quaternion), w.range);
     const n = g.id === 'shotgun' ? 4 : 1;
+    // W4: stopped by a gun shield: the rounds end on its face and glance off
+    if (rico && to) {
+      for (let i = 0; i < n; i++) {
+        _a.copy(_to);
+        if (i) _a.add(_b.set((Math.random() - 0.5) * 0.35, (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.35));
+        tracer(_mz, _a);
+        ricochetAt(_a, _c.subVectors(_a, _mz).normalize());
+      }
+    } else
     for (let i = 0; i < n; i++) {
       const sp = g.id === 'shotgun' ? 0.9 : hit ? 0 : 0.6;
       tracer(_mz, _a.copy(_to).add(_b.set((Math.random() - 0.5) * sp, (Math.random() - 0.5) * sp, (Math.random() - 0.5) * sp)));

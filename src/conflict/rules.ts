@@ -3,6 +3,7 @@
 // Clients only send intents (commands); the authority checks each against its own state and positions and answers
 // with the new state. The same code runs in the page for solo play (with bots) and in server/citywar-server.ts for
 // shared multiplayer, so the rules cannot drift apart. It has no DOM and no three.js; its only import is a type.
+import { blocks, shieldCmd, shieldMelee, shieldView, stunned } from './shields.ts';
 import type { Walls } from './walls.ts';
 import { badName } from './filter.ts';
 import { AVE_T, ST_S, fromGrid, heading, nextWaypoint, roadName, snapRoad, toGrid } from '../vehicles/grid.ts';
@@ -350,7 +351,7 @@ export type Stats = { captures: number; arrested: number; escapes: number; won: 
    * the record (landmarks, camera bests, shops) */
   tags?: number; marks?: number; camPb?: number; bizBought?: number; rk?: number; solo?: import('./solo.ts').SoloRec;
   tix?: number; homes?: number; hvD?: number; hvN?: number; wrecked?: number; rebuilt?: number; shop?: import('./stores.ts').ShopRec;
-  meals?: number; kitsUsed?: number; refills?: number; lives?: number; streak?: number; lastDay?: number; days?: number; stars?: number; cb?: import('./comeback.ts').CbRec;
+  meals?: number; kitsUsed?: number; refills?: number; lives?: number; shd?: string; streak?: number; lastDay?: number; days?: number; stars?: number; cb?: import('./comeback.ts').CbRec;
   /** N18: only in the saved account row (server/hub.ts progress), never kept in stats while playing */
   bank?: number; led?: import('./econ.ts').Tx[]; dly?: { day: number; base: Record<string, number>; done: string[] } };
 /** Launch: three contracts a day, the same for everyone, drawn from this pool by the day's number. Progress is counted
@@ -493,6 +494,7 @@ export type Kit = {
   sh: number; // shots fired (others play them)
   shT: string; // target of the last shot ('' none)
   shH: number; // pellets / bullets of the last shot that hit
+  shB?: number; // W4: rounds of the last shot a gun shield stopped
   shW: string; // weapon of the last shot
 };
 export type Item = { id: string; k: 'w' | 'ammo'; w?: string; m?: number; r?: number; x: number; z: number; t: number };
@@ -645,6 +647,7 @@ export type Cmd =
   | { t: 'buy' | 'sell' | 'chop' | 'insure' | 'mod' | 'fetch' | 'release' | 'job' | 'race' | 'quit' | 'use' | 'paint'; cls?: string; color?: number; k?: string; id?: string; look?: Look; n?: number }
   | { t: 'eat' | 'medkit'; k?: 'buy' | 'use'; n?: number }
   | { t: 'life'; k: 'refill' | 'buy'; n?: number }
+  | { t: 'shield'; k: 'buy' | 'up' | 'down'; w: 'g' | 'c'; n?: number }
   | { t: 'strip'; k: 'open' | 'join' | 'leave' | 'go'; stake?: number; bots?: number; n?: number }
   | { t: 'solo'; k: 'tag' | 'buy' | 'collect'; id: string; n?: number }
   | { t: 'shop'; k: string; id?: string; item?: string; n?: number }
@@ -776,6 +779,8 @@ export class Authority {
         return this.eat(p);
       case 'medkit':
         return c.k === 'buy' ? this.buyKit(p) : this.useKit(p);
+      case 'shield':
+        return shieldCmd(this as any, p, c.k, c.w);
       case 'life':
         return c.k === 'buy' ? this.buyLife(p) : this.refill(p);
       case 'buy':
@@ -2308,6 +2313,8 @@ export class Authority {
     if (a.st !== 'ACTIVE') return { ok: false, why: 'not active' };
     if (a.veh) return { ok: false, why: 'driving' };
     if (!(dmg > 0)) return { ok: false, why: 'bad damage' };
+    // W4: still nursing a hand that hit a combat shield
+    if (stunned(this as any, a)) return { ok: false, why: 'hurt' };
     // a melee weapon in hand: its own damage, reach and pace (the authority's numbers, not the client's)
     const mw = WEAPONS[this.inHand(a)];
     const melee = mw && mw.cls === 'melee' && k !== 's' && k !== 'k';
@@ -2330,6 +2337,9 @@ export class Authority {
     if (dist(a.x, a.z, t.x, t.z) > reach) return { ok: false, why: 'out of range' };
     const why = this.sightOk(a, t.x, t.z, k, ry);
     if (why) return { ok: false, why };
+    // W4: a raised combat shield takes the blow, and the attacker feels it
+    const sb = shieldMelee(this as any, a, t, k);
+    if (sb) return sb;
     a.lastHit = s.now;
     const got = this.damage(t, dmg, a.id);
     return { ok: true, a: { hp: t.hp, dmg: Math.round(got) } };
@@ -2630,6 +2640,7 @@ export class Authority {
     k.sh++;
     k.shT = '';
     k.shH = 0;
+    k.shB = 0;
     k.shW = id;
     if (Number.isFinite(ry)) p.ry = ry;
     // shooting gives Destroyers away to the police
@@ -2681,6 +2692,13 @@ export class Authority {
     const aim = aimed && k.spd < 3.6;
     const ch = hitChance(w, d, aim, moving);
     const f = falloff(w, d);
+    // W4: a raised gun shield facing the shooter stops every round that would have struck
+    if (t && blocks(this as any, t, 'g', p.x, p.z)) {
+      let blk = 0;
+      for (let i = 0; i < w.pellets; i++) if (this.rng() < Math.max(ch, 0.6)) blk++;
+      k.shB = Math.max(1, blk);
+      return { ok: true, a: { m: a.m, hits: 0, blk: k.shB, hp: t.hp } };
+    }
     let hits = 0,
       total = 0,
       zn: Zone | '' = '';
@@ -3222,6 +3240,8 @@ export class Authority {
         shT: k.shT,
         shH: k.shH,
         shW: k.shW,
+        ...(k.shB ? { shB: k.shB } : {}),
+        ...shieldView(this as any, p, own),
         rl: k.rel ? 1 : 0,
         ar: Object.keys(k.worn),
         ...(own

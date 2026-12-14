@@ -59,6 +59,8 @@ export function playerInput(f, dt) {
     keys.KeyQ = false;
     keys.ControlLeft = false;
   }
+  // W4: a hand (or foot) still hurting from a combat shield throws nothing
+  if (input.aim && (f.ouchT || 0) > 0) input.aim = null;
   if (input.aim && !f.atk && f.dodge <= 0 && f.hurt <= 0) {
     const q = input.aim;
     input.aim = null;
