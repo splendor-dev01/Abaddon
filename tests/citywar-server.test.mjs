@@ -588,6 +588,14 @@ async function main() {
     ok(V1.p.cash === cash0 && !(H1.p.stats || {}).relic, 'nothing was charged and no stone appeared');
   }
 
+  section('W9: help from the street is given only as the server allows');
+  {
+    let q = await V1.send({ t: 'donate', k: 'ask' });
+    ok(!q.ok, 'a Destroyer is not given money (' + q.why + ')');
+    q = await H1.send({ t: 'donate', k: 'ask' });
+    ok(!q.ok || H1.p.cash + 0 < 300, 'a Hero who is not broke is refused (' + (q.why || 'broke') + ')');
+  }
+
   section('accounts (Supabase sign-in) and saved progress');
   const U1 = '0b6a1c2e-1111-4a5b-9c8d-0123456789ab';
   const vexId = V1.me,

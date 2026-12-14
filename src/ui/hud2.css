@@ -533,3 +533,16 @@ body.killcam #fanBubble{display:none}
 #relicFlash.go{animation:relicFlash 1.6s ease-out}
 @keyframes relicFlash{0%{opacity:0}8%{opacity:1}100%{opacity:0}}
 body.touch #relicBar .sh-b em{display:none}
+
+/* W9: a broke Hero asks the street for help */
+body.hud2 #donateBtn{position:fixed;left:14px;top:calc(var(--st,0px) + 108px);z-index:31;display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:7px 13px 7px 12px;border-radius:12px;border:1px solid rgba(120,220,150,.55);background:linear-gradient(180deg,rgba(18,60,34,.92),rgba(10,36,20,.92));color:#d9ffe4;font:600 13px/1.15 Inter,system-ui,sans-serif;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.35);animation:dnPulse 2.2s ease-in-out infinite;pointer-events:auto}
+body.hud2 #donateBtn[hidden]{display:none}
+body.hud2 #donateBtn b{font-weight:700;letter-spacing:.02em}
+body.hud2 #donateBtn em{font-style:normal;font-size:11px;opacity:.75}
+body.hud2 #donateBtn.on{border-color:#ffd77a;background:linear-gradient(180deg,rgba(70,52,10,.94),rgba(40,28,4,.94));color:#ffe9b0;animation:none}
+body.hud2 #donateBtn.on em{font-size:15px;opacity:1;color:#ffd75a;font-weight:800}
+body.hud2 #donateBtn.off{opacity:.6;animation:none;filter:saturate(.4)}
+body.hud2.wrecked #donateBtn{top:calc(var(--st,0px) + 140px)}
+@keyframes dnPulse{0%,100%{box-shadow:0 4px 14px rgba(0,0,0,.35),0 0 0 0 rgba(110,230,150,.0)}50%{box-shadow:0 4px 14px rgba(0,0,0,.35),0 0 0 6px rgba(110,230,150,.18)}}
+.giftPop{position:fixed;z-index:40;transform:translate(-50%,-50%);color:#ffe066;font:800 22px/1 Oswald,Inter,system-ui,sans-serif;text-shadow:0 2px 6px rgba(0,0,0,.7),0 0 12px rgba(255,200,60,.5);pointer-events:none;animation:giftUp 1.6s ease-out forwards}
+@keyframes giftUp{0%{opacity:0;transform:translate(-50%,-30%) scale(.7)}15%{opacity:1;transform:translate(-50%,-60%) scale(1.1)}100%{opacity:0;transform:translate(-50%,-260%) scale(1)}}

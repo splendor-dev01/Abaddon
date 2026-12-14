@@ -13,6 +13,7 @@ import { CB, LADDER, PLAYS, cleanCb, featuredFor, needOf, playDef, playEvent, si
 import { BLAST, FIREHOUSES, FUSE, HAVOC, HSITES, PLACES, RUIN, TOWERS, devastation, havocOf } from '../src/conflict/havoc.ts';
 import { SCAR, scarAt } from '../src/conflict/scars.ts';
 import { RELIC } from '../src/conflict/relic.ts';
+import { DONATE } from '../src/conflict/donate.ts';
 import { STRIP, curveDist, curveTime, laneXZ, onStrip } from '../src/conflict/strip.ts';
 import { BREAKIN, classForSlot, slotKey, tierForSlot } from '../src/vehicles/specs.ts';
 import { AVE_T, ST_S, fromGrid, nextWaypoint, roadName, snapRoad, toGrid } from '../src/vehicles/grid.ts';
@@ -2866,6 +2867,71 @@ section('W8: the Dawnstone, an ancient relic a Hero raises to restore the city a
   h.st = 'DOWNED';
   run(A, 0.3);
   ok(!h.relic && h.stats.relic === 1, 'a Hero knocked down drops it before it is done');
+}
+
+section('W9: people on the street give money to a broke Hero; the authority decides who, how much and how often');
+{
+  const A = mk(909);
+  A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  A.cmd('h', { t: 'join', name: 'Hal', side: 'h' });
+  const v = A.s.players.v, h = A.s.players.h;
+  run(A, 0.3);
+  const tp = (p: any, x: number, z: number) => { p.x = x; p.z = z; p.pt = A.s.now; };
+  tp(v, 3000, 3000); tp(h, 100, 100);
+  econ(A, h).bank = 0;
+  const ask = (id = 'h') => A.cmd(id, { t: 'donate', k: 'ask' }) as any;
+  ok(!ask('v').ok, 'Destroyers are not given money');
+  h.cash = 5000;
+  ok(!ask().ok, 'a Hero with money is not broke');
+  h.cash = 100; econ(A, h).bank = 900;
+  ok(!ask().ok, 'money in the bank counts too');
+  econ(A, h).bank = 0;
+  h.lastHurt = A.s.now;
+  ok(!ask().ok, 'nobody comes over during a fight');
+  run(A, DONATE.quiet + 0.5);
+  tp(v, h.x + 10, h.z);
+  ok(!ask().ok, 'nor with a Destroyer close by');
+  tp(v, 3000, 3000);
+  run(A, 0.2);
+  const c0 = h.cash;
+  const r = ask();
+  ok(r.ok && h.dn && r.a.n >= DONATE.donors[0] && r.a.n <= DONATE.donors[1], `a broke Hero asks; ${r.a && r.a.n} people will come over`);
+  ok(!ask().ok, 'not twice at once');
+  ok((A.view('v') as any).players.h?.dk != null, 'everyone sees the Hero asking');
+  const seq0 = A.s.seq;
+  run(A, 20);
+  const gives = A.s.events.filter((e: any) => e.n > seq0 && e.k === 'donate' && e.a?.st === 'give');
+  const sum = gives.reduce((a: number, e: any) => a + e.a.amt, 0);
+  ok(!h.dn && gives.length === r.a.n, `${gives.length} people each walked up and gave`);
+  ok(h.cash - c0 === sum && sum > 0 && gives.every((e: any) => e.a.amt >= DONATE.gift[0] && e.a.amt <= DONATE.gift[1] * 2), `$${sum} given, every dollar paid by the authority`);
+  ok(A.s.events.some((e: any) => e.n > seq0 && e.k === 'donate' && e.a?.st === 'done') && h.stats.helped === 1 && h.stats.gifted === sum, 'then it is over, and counted');
+  ok(econ(A, h).led.some((t: any) => t.k === 'gift'), 'the gifts are in the money history');
+  h.cash = 50;
+  ok(!ask().ok, `one ask every ${DONATE.cool / 60} min`);
+  // walking off, and trouble, cut it short (what was given is kept)
+  run(A, DONATE.cool);
+  ok(ask().ok, 'asking again later');
+  run(A, DONATE.first + 0.2);
+  const got = h.dn.got, cash1 = h.cash;
+  tp(h, h.x + DONATE.moveR + 3, h.z);
+  run(A, 0.3);
+  ok(!h.dn && h.cash === cash1 && got >= 1, 'walking off ends it; the money already given is kept');
+  run(A, DONATE.cool);
+  h.cash = 50;
+  ok(ask().ok, 'a third ask');
+  run(A, 0.5);
+  tp(v, h.x + 12, h.z);
+  run(A, 0.3);
+  ok(!h.dn && A.s.events.some((e: any) => e.k === 'donate' && e.a?.st === 'scare'), 'a Destroyer walking up scares the givers off');
+  tp(v, 3000, 3000);
+  run(A, DONATE.cool);
+  h.cash = 50;
+  ok(!ask().ok, `${DONATE.perDay} asks a day`);
+  // the daily total is capped
+  h.stats.dnd = { day: Math.floor(A.s.now / 86400), n: 0, sum: DONATE.dayMax - 30 };
+  ok(ask().ok, 'a new allowance');
+  run(A, 20);
+  ok(h.stats.dnd.sum <= DONATE.dayMax, `never more than $${DONATE.dayMax} a day`);
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

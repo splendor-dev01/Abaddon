@@ -14,6 +14,7 @@ import { cleanShd } from '../src/conflict/shields.ts';
 import { cleanSolo } from '../src/conflict/solo.ts';
 import { FRAG, cleanShop } from '../src/conflict/stores.ts';
 import { RELIC } from '../src/conflict/relic.ts';
+import { DONATE } from '../src/conflict/donate.ts';
 import { cleanCb } from '../src/conflict/comeback.ts';
 import { cleanBank, econ } from '../src/conflict/econ.ts';
 import type { Cmd, Side, Stats } from '../src/conflict/rules.ts';
@@ -66,7 +67,7 @@ export type HubOpts = {
 };
 type Client = { sock: Sock; id: string; sub: string; chatAt: number; known: Set<string>; last: number; sent?: Map<string, string> };
 
-const COMMANDS = new Set(['pos', 'start', 'hit', 'arrest', 'bribe', 'dig', 'distract', 'join', 'leave', 'hurt', 'loadout', 'equip', 'reload', 'shoot', 'drop', 'pickup', 'veh', 'vdmg', 'ram', 'repair', 'breakin', 'offence', 'respray', 'buy', 'sell', 'chop', 'insure', 'mod', 'fetch', 'release', 'job', 'race', 'quit', 'use', 'paint', 'eat', 'medkit', 'life', 'shield', 'throw', 'strip', 'solo', 'shop', 'havoc', 'play', 'bank', 'relic']);
+const COMMANDS = new Set(['pos', 'start', 'hit', 'arrest', 'bribe', 'dig', 'distract', 'join', 'leave', 'hurt', 'loadout', 'equip', 'reload', 'shoot', 'drop', 'pickup', 'veh', 'vdmg', 'ram', 'repair', 'breakin', 'offence', 'respray', 'buy', 'sell', 'chop', 'insure', 'mod', 'fetch', 'release', 'job', 'race', 'quit', 'use', 'paint', 'eat', 'medkit', 'life', 'shield', 'throw', 'strip', 'solo', 'shop', 'havoc', 'play', 'bank', 'relic', 'donate']);
 // a player's slow-changing details: sent once a second and to a client that has not had them yet
 const STATIC_KEYS = ['name', 'side', 'bot', 'max', 'stats', 'ar'];
 /** Largest client message the hub reads; hosts should refuse larger frames before they get here. */
@@ -346,6 +347,10 @@ export class Hub {
       // W8: Dawnstones carried, and how many raised
       { const rl = Number((prog.stats as any)?.relic); if (Number.isInteger(rl) && rl > 0) (p.stats as any).relic = Math.min(RELIC.max, rl); }
       { const rs = Number((prog.stats as any)?.relics); if (Number.isInteger(rs) && rs > 0) (p.stats as any).relics = Math.min(1e6, rs); }
+      // W9: today's help from the street (so a reconnect does not reset the daily limits), and the totals
+      { const q = (prog.stats as any)?.dnd; const dd = Number(q?.day), dn = Number(q?.n), ds = Number(q?.sum);
+        if (Number.isInteger(dd) && Number.isInteger(dn) && Number.isInteger(ds) && dn >= 0 && ds >= 0) (p.stats as any).dnd = { day: dd, n: Math.min(DONATE.perDay, dn), sum: Math.min(DONATE.dayMax, ds) }; }
+      for (const k of ['gifted', 'helped']) { const v = Number((prog.stats as any)?.[k]); if (Number.isInteger(v) && v > 0) (p.stats as any)[k] = Math.min(1e9, v); }
       // W3: spare lives bought (whole number, at most lifeMax)
       { const lv = Number((prog.stats as any)?.lives); if (Number.isInteger(lv) && lv > 0) p.stats.lives = Math.min(CFG.lifeMax, lv); }
       if (prog.stats && (prog.stats as any).bank !== undefined) {

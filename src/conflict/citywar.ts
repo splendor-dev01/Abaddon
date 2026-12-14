@@ -49,6 +49,7 @@ import { lifeEvent, lifeResult, updLifeline } from '../ui/lifeline';
 import { ouchEvent, shieldResult, updShieldUi } from '../ui/shield-ui';
 import { fragResult, updFragUi } from '../ui/frag-ui';
 import { relicEvent, relicResult, setRelic, updRelicUi } from '../ui/relic-ui';
+import { donateEvent, donateResult, updDonateUi } from '../ui/donate-ui';
 
 const params = new URLSearchParams(location.search);
 export const CW = {
@@ -263,6 +264,7 @@ function onResult(c, r) {
   if (c.t === 'shield') return shieldResult(c, r);
   if (c.t === 'throw') return fragResult(c, r);
   if (c.t === 'relic') return relicResult(c, r);
+  if (c.t === 'donate') return donateResult(c, r);
   if (c.t === 'strip') return void (!r.ok && r.why && cwToast(r.why));
   if (c.t === 'shop') {
     const why = shopResult(c, r);
@@ -360,6 +362,7 @@ export function updCityWar(dt: number) {
   updShieldUi(v, me);
   updFragUi(me);
   updRelicUi(me);
+  updDonateUi(me);
   setPulse(v, L.me);
   tradeClock(v.now);
   // the authority took the car away (pulled over and impounded, or arrested): out of it
@@ -731,6 +734,10 @@ function events(v: View) {
       continue;
     }
     // W6: the city burns, falls, stands again (the devastation meter is under the score)
+    if (e.k === 'donate') {
+      donateEvent(e);
+      continue;
+    }
     if (e.k === 'relic') {
       relicEvent(e);
       if ((e as any).a && (e as any).a.st === 'done') feedLine(e.m, 'h');

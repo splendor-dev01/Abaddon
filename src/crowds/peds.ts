@@ -692,7 +692,7 @@ function updPeople(dt) {
         h.addWorldRot('Spine', _fw, 0.12);
       }
     }
-    if (p.fan && FAN_HOOK.pose && !dead) {
+    if ((p.fan || p.give) && FAN_HOOK.pose && !dead) {
       h.root.updateMatrixWorld();
       _lat.set(Math.cos(p.yaw), 0, -Math.sin(p.yaw));
       FAN_HOOK.pose(p, h, _lat);
@@ -806,6 +806,11 @@ export function updPeds(dt, now) {
         p.hid = 0;
         p.off = 2.1 + (i % 5) * 0.35;
       }
+    }
+    // W9: walking over to give a broke Hero money (donate-ui.ts moves them; a scare ends it)
+    if (p.give && p.deadT <= 0) {
+      if (p.panic > 0 || p.hurtT > 0 || p.fight || p.fleeT > 0) p.give = null;
+      else continue;
     }
     // W7: one of a Hero's crowd (fans.ts moves them; a scare sends them running like anyone else)
     if (p.fan && p.deadT <= 0) {
