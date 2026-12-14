@@ -15,7 +15,9 @@
 --     delete from public.admin_users where user_id = (select id from auth.users where email = 'you@example.com');
 --
 -- Metric definitions (also in docs/ADMIN_DASHBOARD.md):
---   all_time_players    every account ever created (auth.users rows; guests are never included).
+--   all_time_players    every registered account ever created (auth.users rows), excluding unconverted anonymous
+--                       sign-ins — ABADDON's browser guests never reach auth.users, and an anonymous auth user
+--                       only counts once formally converted (is_anonymous = false).
 --   all_time_heroes/-v  registered accounts whose current authoritative faction (player_progress.side) is 'h'/'v'.
 --                       An account that has never entered the city has no faction row and is counted in neither.
 --   active_players      unique players with a server-confirmed session in the last p_presence_seconds (default 120),
@@ -23,8 +25,11 @@
 --                       player (one account counts once even across instances).
 --   active_heroes/-v    the same active players by their current in-game side; every active player has exactly one
 --                       side, so active_heroes + active_villains = active_players always.
---   active_accounts     accounts that exist and are neither soft-deleted nor banned (Supabase Auth has no other
---                       "disabled" state); an account-status metric, not an online count.
+--   active_accounts     accounts eligible to access the game right now: created, not soft-deleted, not banned,
+--                       not an unconverted anonymous sign-in, and either email-confirmed or never asked to
+--                       confirm (autoconfirm-style signups) and not a pending invitation. Supabase Auth has no
+--                       other "disabled" state; every column is guarded by existence so the function runs on any
+--                       GoTrue version. An account-status metric, not an online count.
 -- Faction attribution rule: the CURRENT authoritative assignment everywhere (live side for active counts,
 -- player_progress.side for all-time counts). A side switch moves the player on the next heartbeat/progress save.
 
@@ -112,21 +117,43 @@ declare
   v_players bigint;
   v_heroes bigint;
   v_villains bigint;
+  v_anon_h bigint := 0;
+  v_anon_v bigint := 0;
   v_active bigint;
   v_active_h bigint;
   v_active_v bigint;
   v_accounts bigint;
   v_cols text[];
-  v_where text := '';
+  v_where text := ' where true';
 begin
-  -- all-time players: every account ever successfully created (auth.users). A deleted account leaves no row.
-  select count(*) into v_players from auth.users;
+  select coalesce(array_agg(c.column_name), '{}'::text[]) into v_cols
+    from information_schema.columns c
+   where c.table_schema = 'auth' and c.table_name = 'users';
+
+  -- all-time players: every registered account ever successfully created (auth.users). A hard-deleted account
+  -- leaves no row; a soft-deleted one still counts as created. Unconverted anonymous sign-ins are guests by
+  -- another name and never count (the column is guarded: older GoTrue versions may not have it).
+  if 'is_anonymous' = any (v_cols) then
+    v_where := v_where || ' and coalesce(u.is_anonymous, false) = false';
+  end if;
+  execute 'select count(*) from auth.users u' || v_where into v_players;
 
   -- faction totals: player_progress.user_id is the primary key, so an account counts once. Accounts that never
-  -- entered the city have no row and no faction; they are deliberately counted in neither faction.
+  -- entered the city have no row and no faction; they are deliberately counted in neither faction. Progress rows
+  -- of unconverted anonymous sign-ins are subtracted so all-time factions stay inside all-time players.
   select count(*) filter (where p.side = 'h'), count(*) filter (where p.side = 'v')
     into v_heroes, v_villains
     from public.player_progress p;
+  if 'is_anonymous' = any (v_cols) then
+    execute $q$
+      select count(*) filter (where p.side = 'h'), count(*) filter (where p.side = 'v')
+        from public.player_progress p
+        join auth.users u on u.id = p.user_id
+       where coalesce(u.is_anonymous, false) = true
+    $q$ into v_anon_h, v_anon_v;
+    v_heroes := greatest(0, v_heroes - v_anon_h);
+    v_villains := greatest(0, v_villains - v_anon_v);
+  end if;
 
   -- live presence: heartbeats fresher than the timeout. One account counts once even if it appears under two
   -- instances; when the same key exists twice (two instances at a moment of transition) the freshest row's side
@@ -142,19 +169,29 @@ begin
     into v_active, v_active_h, v_active_v
     from one;
 
-  -- accounts in good standing: every auth.users row that is not soft-deleted and not banned. Supabase Auth has
-  -- no separate "disabled" flag; deletion (deleted_at, when this project's GoTrue has it) and bans
-  -- (banned_until) are the only status columns, so both are guarded by column existence.
-  select coalesce(array_agg(c.column_name), '{}'::text[]) into v_cols
-    from information_schema.columns c
-   where c.table_schema = 'auth' and c.table_name = 'users';
+  -- accounts in good standing (card 7): created, not soft-deleted, not banned, not an unconverted anonymous
+  -- sign-in, and eligible to access the game — either email-confirmed, or never asked to confirm at all
+  -- (autoconfirm-style signups), and not a pending invitation. Supabase Auth has no other "disabled" flag;
+  -- every column is guarded by existence so the function runs on any GoTrue version.
+  v_where := ' where true';
+  if 'is_anonymous' = any (v_cols) then
+    v_where := v_where || ' and coalesce(u.is_anonymous, false) = false';
+  end if;
   if 'deleted_at' = any (v_cols) then
     v_where := v_where || ' and u.deleted_at is null';
   end if;
   if 'banned_until' = any (v_cols) then
     v_where := v_where || ' and (u.banned_until is null or u.banned_until <= now())';
   end if;
-  execute 'select count(*) from auth.users u where true' || v_where into v_accounts;
+  if 'email_confirmed_at' = any (v_cols) then
+    if 'confirmation_sent_at' = any (v_cols) and 'invited_at' = any (v_cols) then
+      v_where := v_where ||
+        ' and (u.email_confirmed_at is not null or (u.confirmation_sent_at is null and u.invited_at is null))';
+    else
+      v_where := v_where || ' and u.email_confirmed_at is not null';
+    end if;
+  end if;
+  execute 'select count(*) from auth.users u' || v_where into v_accounts;
 
   return jsonb_build_object(
     'active_players', v_active,

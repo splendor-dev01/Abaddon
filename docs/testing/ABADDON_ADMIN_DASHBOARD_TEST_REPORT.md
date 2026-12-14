@@ -3,7 +3,7 @@
 **Date:** 14 December 2026
 **Build under test:** branch `arena/28f41e9b-abaddon` (dashboard, presence and statistics implementation)
 **Command:** `npm run test:admin` (builds the project first, then runs the full suite)
-**Result:** **78 passed, 0 failed** — plus 956 passing checks from the project's existing suites (see §8).
+**Result:** **79 passed, 0 failed** — plus 957 passing checks from the project's existing suites (see §8).
 
 The suite runs the real stack offline: `tests/mock-supabase.mjs` stands in for Supabase (tables, the two SQL
 functions mirrored in-process, GoTrue-compatible sign-in, signing keys), `server/citywar-server.ts` is the real
@@ -33,7 +33,7 @@ Screenshots captured during the run: `docs/testing/admin-screens/`
 | 1 | No registered players | Endpoint on an otherwise empty game (only the administrator's own account exists, nobody online) | **PASS** — `active_*` = 0, `all_time_heroes` = 0, `all_time_villains` = 0, `all_time_players` = 1, `active_accounts` = 1 (the administrator's account must exist to read anything; see §6) |
 | 2 | One registered Hero | Seeded one account with `player_progress.side = 'h'` | **PASS** — `all_time_heroes` = 1 |
 | 3 | One registered Villain | Seeded one account with `side = 'v'` | **PASS** — `all_time_villains` = 1 |
-| 4 | Multiple registered players | Four accounts (2 Heroes, 1 Villain, 1 with no faction) | **PASS** — `all_time_players` = 4, heroes = 2, villains = 1, unassigned account in neither faction |
+| 4 | Multiple registered players | Five accounts (2 Heroes, 1 Villain, 1 with no faction, 1 asked-to-confirm but never confirmed) | **PASS** — `all_time_players` = 5, heroes = 2, villains = 1, the accounts without a faction in neither faction |
 | 5 | Multiple simultaneous Heroes | Two real WebSocket players joined as Heroes | **PASS** — `active_heroes` = 2 |
 | 6 | Multiple simultaneous Villains | Villain players online at the same time | **PASS** — `active_villains` counts them |
 | 7 | Mixture of online and offline players | Three players online plus a seeded row of an offline player (10 min old) | **PASS** — only the online three count; the offline row exists in the table but is excluded by the timeout |
@@ -41,7 +41,7 @@ Screenshots captured during the run: `docs/testing/admin-screens/`
 | 9 | A player disconnecting | WebSocket closed, heartbeat interval elapsed | **PASS** — count drops (3 → 2, Villains → 0), and returns on reconnect |
 | 10 | A stale presence session | Row with `last_seen` 10 minutes old, deliberately left in the table | **PASS** — not counted; verified the row exists, so the timeout (not absence) excludes it |
 | 11 | A player switching factions | The account player reconnected with the opposite side; the authority accepted the switch | **PASS** — active counts moved (Heroes 2→1, Villains 1→2), `active_players` stayed 3, sum preserved |
-| 12 | A disabled account | Supabase Auth has no "disabled" flag: its suspension mechanism is `banned_until` — a banned account was seeded | **PASS** — excluded from `active_accounts` (4 created → 2 in good standing) |
+| 12 | A disabled account | Supabase Auth has no "disabled" flag: its suspension mechanism is `banned_until` — a banned account was seeded; also an account whose confirmation email was sent but never completed | **PASS** — both excluded from `active_accounts` (5 created → 2 eligible); the unconfirmed account's browser sign-in is refused with GoTrue's own "Email not confirmed" |
 | 13 | A suspended/banned account | Same as 12, plus a soft-deleted account (`deleted_at`) | **PASS** — both excluded from `active_accounts`, still present in `all_time_players` |
 | 14 | Unauthorized visitor on the dashboard | Browser opened `/admin` with no session | **PASS** — sign-in form only; seven empty "—" slots, no numbers, cards hidden |
 | 15 | Unauthorized API call | No token (401), garbage token (401), valid non-admin token (403), and a token-less `fetch` from inside the page (401) | **PASS** |
@@ -58,7 +58,7 @@ faction rows, presence rows with the same dedup/timeout rules) and compared each
 | Card | Page showed | Database recount |
 |---|---|---|
 | Active Players | 4 | 4 |
-| All-Time Players | 4 | 4 |
+| All-Time Players | 5 | 5 |
 | All-Time Villains | 1 | 1 |
 | Active Villains | 3 | 3 |
 | All-Time Heroes | 2 | 2 |
@@ -77,8 +77,8 @@ Verified against actual data during the run:
 | `active_players = active_heroes + active_villains` | **Holds in every state tested** (0=0+0, 3=2+1, 2=1+1, 3=1+2, 4=1+3). Structurally guaranteed: every heartbeat row has exactly one side, and a key seen under two instances is reduced to its freshest side before counting (tested explicitly with conflicting-side rows). |
 | `active_heroes ≤ all_time_heroes` | **Holds for registered players** in every state tested (e.g. 1 ≤ 2, 2 ≤ 2). Defined edge: active cards include guests while all-time cards are registered-only, so an all-guest session of Heroes can exceed a small registered-Hero total — a definitional consequence of counting everyone actually playing as active, documented in `docs/ADMIN_DASHBOARD.md`. Not a data error; no historical record is modified. |
 | `active_villains ≤ all_time_villains` | Held in the early states (1 ≤ 1). In scenario 19 it read 3 > 1 for the two documented reasons combined: two of the three online Villains were **guests** (guest rule), and the registered Villain had switched sides in-game while `player_progress` still held the previous faction (the ≤30 s attribution lag; the Node test server does not write `player_progress` at all). The registered-only, same-moment comparison holds. |
-| `all_time_heroes + all_time_villains ≤ all_time_players` | **Holds** (3 ≤ 4; the fourth account has no faction and is counted in neither) |
-| `active_accounts ≤ all_time_players` | **Holds** (2 ≤ 4; banned and deleted accounts excluded from the numerator only) |
+| `all_time_heroes + all_time_villains ≤ all_time_players` | **Holds** (3 ≤ 5; two accounts have no faction row and are counted in neither) |
+| `active_accounts ≤ all_time_players` | **Holds** (2 ≤ 5; banned, deleted and never-confirmed accounts excluded from the numerator only) |
 
 ## 5. Security checks
 
@@ -98,18 +98,20 @@ Verified against actual data during the run:
 
 - **Scenario 1's zeros:** a true all-zero state cannot be read through the endpoint, because the administrator
   reading it is themselves a registered account (`admin_users` has a foreign key to `auth.users`). The test
-  therefore verifies all zeros except `all_time_players = 1` and `active_accounts = 1` (the administrator). The
-  fully-empty case (`0,0,0,0,0,0,0`) is exercised at the SQL level during the live migration verification.
+  therefore verifies all zeros except `all_time_players = 1` and `active_accounts = 1` (the administrator). A
+  literal `0,0,0,0,0,0,0` would require an empty `auth.users`, which no real project has; the SQL-level
+  verification in §9 instead proves the function agrees with independent recounts of the real data.
 - **Guests vs all-time factions:** see §4 — the one place where the specification's sanity checks can diverge,
   fully documented rather than hidden. No historical record was modified to make numbers look right.
 - **Faction-switch lag:** active counts follow the heartbeat (≤15 s); `player_progress.side` follows the
   server's progress save (≤30 s on Cloudflare). The Node server keeps progress in its state file and does not
   write `player_progress`, so on a Node-only deployment all-time faction counts reflect the last Cloudflare save.
-- **Email-unconfirmed accounts** count as created (they exist) but can never be active while confirmation blocks
-  sign-in.
+- **Email-unconfirmed accounts** count in `all_time_players` (they exist) but not in `active_accounts` — they
+  cannot sign in, so they are not eligible; with this project's settings ("Confirm email" on, no custom SMTP)
+  that is the live state of all three current accounts (§9). They can never appear in any active count.
 - **One environmental failure during development:** a first run of `npm run test:server` failed at the
   two-incident timing section after a previously killed test run had left a stray process on the machine. The
-  same command passes cleanly on re-run (63/63) and on the unmodified base commit (60/60); no mechanism links
+  same command passes cleanly on re-run and on the unmodified base commit (60/60); no mechanism links
   the dashboard code to movement/incident timing, and the failure did not reproduce.
 - **Real-project verification** of the migration (SQL executed against the actual Supabase project, functions
   and permissions inspected there) is recorded in §9.
@@ -132,22 +134,35 @@ Verified against actual data during the run:
 |---|---|
 | `npm run typecheck` + `typecheck:server` + `typecheck:worker` | pass |
 | `npm run build` (tsc + Vite, incl. `admin.html`) | pass |
-| `npm run test:admin` (this report) | **78 / 78** |
+| `npm run test:admin` (this report) | **79 / 79** |
 | `npm run test:citywar` (rules) | 684 / 684 |
 | `npm run test:security` (server-side checks) | 65 / 65 |
-| `npm run test:server` (network test; now also checks the statistics endpoint in Node mode) | 63 / 63 |
+| `npm run test:server` (network test; now also checks the statistics endpoint in Node mode) | 64 / 64 |
 | `npm run test:cloudflare` (same test against the Worker; now also checks `/admin/api/statistics` and Durable-Object presence) | 66 / 66 |
 | `npm run test:war` | 32 / 32 |
 | `npm run test:vehicles` | 46 / 46 |
-| **Total passing checks** | **1,034** |
+| **Total passing checks** | **1,036** |
 
 ## 9. Live verification against the real Supabase project
 
-_Status: pending reconnection of the Supabase integration in this session. The migration
-`20261214120000_admin_dashboard.sql` must be applied to the real project and the SQL-level checks (empty-state
-zeros, `presence_sync`/`admin_statistics` behaviour, EXECUTE permissions for `anon` vs `service_role`) run there
-before the deployed dashboard goes live. The local suite above verifies identical behaviour against the mirrored
-implementation; this section will be updated with the real-project results._
+_Status: complete for the database layer (2026-12-14). The migration was applied to the real project and every
+SQL-level check below was run there. End-to-end verification through the deployed Worker happens after this
+branch merges and the Worker is redeployed with its `SUPABASE_URL` / `SUPABASE_SERVICE_KEY` secrets._
+
+**Project:** `Abaddon`, ref `zkcynraxcahtrjzaofhp` (eu-west-1, PostgreSQL 17.12, `ACTIVE_HEALTHY`).
+**Migration applied:** `admin_dashboard` (= `supabase/migrations/20261214120000_admin_dashboard.sql`), created
+and executed through the Supabase migration tool; rolled back automatically on failure (it did not fail).
+
+| Live check | Result |
+|---|---|
+| Schema | `public.admin_users` and `public.player_presence` created with RLS enabled; index `player_presence_last_seen` in place; pre-existing tables untouched (`citywar_state`, `player_progress`, `profiles`, `world_history`, `world_war`) |
+| `admin_statistics(120)` | Returns exactly the seven integer keys + `updated_at`: `all_time_players` **3**, everything else **0** (incl. `active_accounts` **0**) |
+| Independent recount | `count(auth.users)` = **3** — matches `all_time_players`; eligible-account recount (the same rule the function applies) = **0** — matches `active_accounts`; `player_progress` = **0 rows** — matches both faction cards; no `player_presence` rows — matches all active cards |
+| Why `active_accounts` = 0 | All three real accounts were signed up with "Confirm email" on and have never completed confirmation (`confirmation_sent_at` set, `email_confirmed_at` null) — the eligibility rule of §6, verified against the real data |
+| `presence_sync()` round trip | A fixture heartbeat row was written through the real function → `active_players` = 1, `active_villains` = 1 (sum invariant holds live) → row deleted → counts returned to 0. **No test data left in the project** |
+| EXECUTE privileges | `has_function_privilege` for `admin_statistics` and `presence_sync`: `anon` **false**, `authenticated` **false**, `service_role` **true** |
+| Table access | `has_table_privilege('anon', …)` on `player_presence` and `admin_users`: **false**; `relrowsecurity` = **true**; `pg_policies` count for both tables = **0** (deny-all) |
+| Accounts inspected | 3 `auth.users` rows, none banned, none deleted, none anonymous — so the anonymous/deleted/banned exclusions are column-guarded for future data, and the unconfirmed rule is what currently drives `active_accounts` |
 
 ## 10. How to re-run
 

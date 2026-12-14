@@ -166,14 +166,22 @@ async function expectedStats(presenceSeconds = 120) {
     if (!prev || String(r.last_seen) > String(prev.last_seen) || (r.last_seen === prev.last_seen && r.side < prev.side)) one.set(k, r);
   }
   const rows = [...one.values()];
+  const registered = (u) => !u.is_anonymous; // unconverted anonymous sign-ins are guests, not accounts
+  const eligible = (u) =>
+    registered(u) &&
+    !u.deleted_at &&
+    (!u.banned_until || Date.parse(u.banned_until) <= Date.now()) &&
+    (!!u.email_confirmed_at || (!u.confirmation_sent_at && !u.invited_at));
+  const anonIds = new Set(users.filter((u) => !registered(u)).map((u) => u.id));
+  const factioned = prog.filter((p) => !anonIds.has(p.user_id));
   return {
     active_players: rows.length,
-    all_time_players: users.length,
-    all_time_villains: prog.filter((p) => p.side === 'v').length,
+    all_time_players: users.filter(registered).length,
+    all_time_villains: factioned.filter((p) => p.side === 'v').length,
     active_villains: rows.filter((r) => r.side === 'v').length,
-    all_time_heroes: prog.filter((p) => p.side === 'h').length,
+    all_time_heroes: factioned.filter((p) => p.side === 'h').length,
     active_heroes: rows.filter((r) => r.side === 'h').length,
-    active_accounts: users.filter((u) => !u.deleted_at && (!u.banned_until || Date.parse(u.banned_until) <= Date.now())).length,
+    active_accounts: users.filter(eligible).length,
   };
 }
 function checkMetrics(body, exp, label) {
@@ -222,6 +230,8 @@ const ADMIN_SUB = 'aaaaaaaa-1111-4a11-9a11-aaaaaaaaaaaa';
 const PLAYER_SUB = 'bbbbbbbb-2222-4b22-8b22-bbbbbbbbbbbb';
 const BANNED_SUB = 'cccccccc-3333-4c33-9c33-cccccccccccc';
 const DELETED_SUB = 'dddddddd-4444-4d33-8d44-dddddddddddd';
+const PENDING_SUB = 'eeeeeeee-5555-4e55-8e55-eeeeeeeeeeee'; // signed up, confirmation sent, never confirmed
+const NOW = new Date().toISOString();
 
 let adminTok, playerTok;
 
@@ -230,7 +240,7 @@ async function main() {
 
   /* ---------------- scenario 1 + 16 (API): an administrator, an otherwise empty game ---------------- */
   section('authorization: who may read the statistics (scenarios 14, 15, 16 at the API level)');
-  await seed('auth_users', { id: ADMIN_SUB, email: 'admin@abaddon.test', password: 'correct-horse-battery' });
+  await seed('auth_users', { id: ADMIN_SUB, email: 'admin@abaddon.test', password: 'correct-horse-battery', email_confirmed_at: NOW });
   await seed('admin_users', { user_id: ADMIN_SUB });
   await startServer(PORT, join(DIR, 'city1.json'));
   adminTok = await accessToken(ADMIN_SUB);
@@ -254,9 +264,10 @@ async function main() {
   /* ---------------- scenarios 2, 3, 4, 12, 13: the registered population ---------------- */
   section('registered accounts: all-time metrics (scenarios 2, 3, 4, 12, 13)');
   await seed('auth_users', [
-    { id: PLAYER_SUB, email: 'player@abaddon.test', password: 'player-pass-1' },
-    { id: BANNED_SUB, email: 'banned@abaddon.test', password: 'banned-pass-1', banned_until: new Date(Date.now() + 86400000).toISOString() },
-    { id: DELETED_SUB, email: 'gone@abaddon.test', password: 'gone-pass-1', deleted_at: new Date(Date.now() - 86400000).toISOString() },
+    { id: PLAYER_SUB, email: 'player@abaddon.test', password: 'player-pass-1', email_confirmed_at: NOW },
+    { id: BANNED_SUB, email: 'banned@abaddon.test', password: 'banned-pass-1', email_confirmed_at: NOW, banned_until: new Date(Date.now() + 86400000).toISOString() },
+    { id: DELETED_SUB, email: 'gone@abaddon.test', password: 'gone-pass-1', email_confirmed_at: NOW, deleted_at: new Date(Date.now() - 86400000).toISOString() },
+    { id: PENDING_SUB, email: 'pending@abaddon.test', password: 'pending-pass-1', confirmation_sent_at: NOW }, // never confirmed: cannot sign in
   ]);
   await seed('player_progress', [
     { user_id: PLAYER_SUB, name: 'Nova', side: 'h', cash: 100, stats: {} }, // scenario 2: one registered Hero
@@ -264,12 +275,13 @@ async function main() {
     { user_id: DELETED_SUB, name: 'Gone', side: 'h', cash: 0, stats: {} }, // a deleted account's faction still counts until the account goes
   ]);
   r = await getStats(adminTok);
-  // scenario 4: four registered players, two Heroes, one Villain; banned and deleted accounts exist but are not
-  // in good standing (Supabase Auth's ban and deletion are its only "disabled" states)
+  // scenario 4: five registered players created, two Heroes, one Villain; banned, deleted and never-confirmed
+  // accounts exist but are not eligible to access the game (ban and deletion are Supabase Auth's only
+  // "disabled" states; a confirmation that was sent but not completed means the account cannot sign in)
   checkMetrics(
     r.body,
-    { active_players: 0, all_time_players: 4, all_time_heroes: 2, all_time_villains: 1, active_accounts: 2, active_heroes: 0, active_villains: 0 },
-    'scenario 4 + 12 + 13 (accounts, ban and deletion)',
+    { active_players: 0, all_time_players: 5, all_time_heroes: 2, all_time_villains: 1, active_accounts: 2, active_heroes: 0, active_villains: 0 },
+    'scenario 4 + 12 + 13 (accounts, ban, deletion, unconfirmed)',
   );
 
   /* ---------------- scenarios 5, 6, 7, 8, 9, 10: live presence ---------------- */
@@ -368,6 +380,13 @@ async function main() {
     ok(before.length === 7 && before.every((t) => t === '—'), 'an unauthorized visitor sees the sign-in form and seven empty slots, no numbers');
     ok(await page.locator('#cards').isHidden(), 'the statistics cards are not shown before sign-in');
     await page.screenshot({ path: join(SHOTS, '01-signin.png') });
+
+    // an account that was asked to confirm its email but has not cannot sign in — not eligible to access the game
+    await page.fill('#email', 'pending@abaddon.test');
+    await page.fill('#password', 'pending-pass-1');
+    await page.click('#signin-submit');
+    await page.waitForFunction(() => (document.getElementById('signin-msg').textContent || '').includes('Email not confirmed'), null, { timeout: 10000 });
+    ok(true, 'an unconfirmed account cannot sign in (the stand-in answers like GoTrue: Email not confirmed)');
 
     // a wrong password is refused with the provider's own message
     await page.fill('#email', 'player@abaddon.test');

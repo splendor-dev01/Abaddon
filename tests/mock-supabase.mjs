@@ -83,16 +83,24 @@ function adminStatistics(presenceSeconds) {
       one.set(k, r);
   }
   const rows = [...one.values()];
-  const notGone = (u) => !u.deleted_at;
-  const notBanned = (u) => !u.banned_until || Date.parse(u.banned_until) <= Date.now();
+  // mirrors the SQL's column-guarded rules: registered = not an unconverted anonymous sign-in; eligible =
+  // created, not deleted, not banned, not anonymous, and confirmed or never asked to confirm
+  const registered = (u) => !u.is_anonymous;
+  const eligible = (u) =>
+    registered(u) &&
+    !u.deleted_at &&
+    (!u.banned_until || Date.parse(u.banned_until) <= Date.now()) &&
+    (!!u.email_confirmed_at || (!u.confirmation_sent_at && !u.invited_at));
+  const anonIds = new Set(users.filter((u) => !registered(u)).map((u) => u.id));
+  const factioned = progress.filter((p) => !anonIds.has(p.user_id));
   return {
     active_players: rows.length,
-    all_time_players: users.length,
-    all_time_villains: progress.filter((p) => p.side === 'v').length,
+    all_time_players: users.filter(registered).length,
+    all_time_villains: factioned.filter((p) => p.side === 'v').length,
     active_villains: rows.filter((r) => r.side === 'v').length,
-    all_time_heroes: progress.filter((p) => p.side === 'h').length,
+    all_time_heroes: factioned.filter((p) => p.side === 'h').length,
     active_heroes: rows.filter((r) => r.side === 'h').length,
-    active_accounts: users.filter((u) => notGone(u) && notBanned(u)).length,
+    active_accounts: users.filter(eligible).length,
     updated_at: new Date().toISOString(),
   };
 }
@@ -123,6 +131,11 @@ const handler = async (req, res) => {
       if (!user || !body.password || user.password !== body.password) {
         res.writeHead(400, { 'content-type': 'application/json' });
         return res.end(JSON.stringify({ msg: 'Invalid login credentials' }));
+      }
+      // like GoTrue with "Confirm email" on: an account that was asked to confirm but has not cannot sign in
+      if (user.confirmation_sent_at && !user.email_confirmed_at) {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ msg: 'Email not confirmed' }));
       }
       sub = user.id;
     } else if (grant === 'refresh_token') {

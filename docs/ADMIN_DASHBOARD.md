@@ -14,12 +14,12 @@ numbers, refreshed automatically, readable only by explicitly authorized adminis
 | Card | Key | Definition (authoritative source) |
 |---|---|---|
 | Active Players | `active_players` | Unique players with a server-confirmed session in the last 120 s (`player_presence` heartbeats). Guests included. |
-| All-Time Players | `all_time_players` | Every account ever successfully created: `auth.users` rows. Cumulative; reconnects and devices cannot add a second count. Guests never counted. |
+| All-Time Players | `all_time_players` | Every registered account ever successfully created: `auth.users` rows, excluding unconverted anonymous sign-ins (`is_anonymous = true` — a guest by another name, counted only once formally converted). Cumulative; reconnects and devices cannot add a second count. ABADDON's browser guests never reach `auth.users`. |
 | All-Time Villains | `all_time_villains` | Registered accounts whose current authoritative faction is `v` (`player_progress.side`). |
 | Active Villains | `active_villains` | The same active players whose current in-game side is `v` (the authority's side at the last heartbeat). |
 | All-Time Heroes | `all_time_heroes` | Registered accounts whose current authoritative faction is `h` (`player_progress.side`). |
 | Active Heroes | `active_heroes` | The same active players whose current in-game side is `h`. |
-| Active Accounts | `active_accounts` | Accounts that exist and are neither soft-deleted (`auth.users.deleted_at`, when present) nor banned (`auth.users.banned_until`, when present). Account status, **not** an online count. |
+| Active Accounts | `active_accounts` | Accounts eligible to access the game right now: created, not soft-deleted (`deleted_at`), not banned (`banned_until`), not an unconverted anonymous sign-in, and either email-confirmed or never asked to confirm (autoconfirm-style signups), and not a pending invitation. Every column is guarded by existence. Account status, **not** an online count. |
 
 Response shape (aggregate counts only — never player records):
 
@@ -58,10 +58,11 @@ Response shape (aggregate counts only — never player records):
   never guessed into one.
 - **Account status.** Supabase Auth has no separate "disabled" flag: bans (`banned_until`) and soft deletion
   (`deleted_at`) are its only status columns, and the SQL guards both by column existence. Hard-deleted accounts
-  leave `auth.users` entirely (and cascade out of `player_progress`), so they leave every count. *Limitation:*
-  accounts that exist but never confirmed their email are still "created" and count in `all_time_players` /
-  `active_accounts` (with "Confirm email" on and no SMTP, such accounts cannot sign in and will never appear in
-  any active count).
+  leave `auth.users` entirely (and cascade out of `player_progress`), so they leave every count. An account that
+  was asked to confirm its email but has not (`confirmation_sent_at` set, `email_confirmed_at` null) cannot sign
+  in, so it does **not** count in `active_accounts` — it still counts in `all_time_players` as a created account.
+  Unconverted anonymous sign-ins are excluded from both (they are guests by another name; ABADDON's browser
+  guests never reach `auth.users` at all, so the live project's `auth.users` is only real accounts).
 
 ### Invariants
 
@@ -192,8 +193,10 @@ the page, the route and the server together.
 - Active cards include guests; all-time cards are registered-only (see the invariant note above).
 - `all_time_*` faction counts can lag a supported faction switch by up to one progress save (~30 s on
   Cloudflare; the Node server keeps progress in its state file and does not write `player_progress`).
-- Email-unconfirmed accounts count as created accounts (they exist) but can never appear in active counts while
-  confirmation blocks sign-in.
+- An account that was asked to confirm its email but has not cannot sign in: it counts in `all_time_players`
+  (it exists) but not in `active_accounts` (not eligible), and it can never appear in any active count while
+  confirmation blocks sign-in. With this project's settings ("Confirm email" on, no custom SMTP) such accounts
+  stay that way until confirmed.
 - If the game were split across several independent *deployments* with colliding player ids, guests key on
   `instance + player id` (correct), but two deployments' guests are different players by definition; accounts
   still deduplicate globally by user id.
