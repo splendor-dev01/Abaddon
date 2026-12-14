@@ -56,6 +56,8 @@ export type HubOpts = {
   loadProgress?: (sub: string) => Promise<Pick<Progress, 'cash' | 'stats'> | null>;
   /** The global war as saved (server/war.ts): totals that never go down, and recent history. */
   war?: { totals?: Partial<WarTotals> | null; history?: HistoryRow[] | null };
+  /** A player connected or disconnected. The host uses it to refresh the admin dashboard's presence (server/presence.ts). */
+  onClientsChange?: () => void;
 };
 type Client = { sock: Sock; id: string; sub: string; chatAt: number; known: Set<string>; last: number; sent?: Map<string, string> };
 
@@ -263,6 +265,7 @@ export class Hub {
 
   private drop(me: Client) {
     if (!this.clients.delete(me)) return;
+    this.opts.onClientsChange && this.opts.onClientsChange();
     this.seen[me.id] = real();
     // still connected in another tab?
     if ([...this.clients].some((o) => o.id === me.id)) return;
@@ -353,6 +356,7 @@ export class Hub {
     this.clients.add(cl);
     this.seen[id] = real();
     this.dirty = true;
+    this.opts.onClientsChange && this.opts.onClientsChange();
     sock.send(JSON.stringify({ t: 'welcome', id, side: p.side, account: !!acct, why: r.ok ? '' : r.why }));
     sock.send(JSON.stringify({ t: 'war', war: this.war.summary(), history: this.war.history }));
     sock.send(JSON.stringify({ t: 'state', v: A.view(id) }));

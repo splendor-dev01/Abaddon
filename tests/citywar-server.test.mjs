@@ -136,7 +136,7 @@ async function startServer() {
   return new Promise((res, rej) => {
     srv = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', 'server/citywar-server.ts'], {
       cwd: ROOT,
-      env: { ...process.env, PORT: String(PORT), CITYWAR_DATA: DATA, CITYWAR_TIME_SCALE: '10', SUPABASE_URL: MOCK },
+      env: { ...process.env, PORT: String(PORT), CITYWAR_DATA: DATA, CITYWAR_TIME_SCALE: '10', SUPABASE_URL: MOCK, SUPABASE_SERVICE_KEY: 'sb_secret_test' },
       stdio: ['ignore', 'pipe', 'inherit'],
     });
     srv.stdout.on('data', (d) => {
@@ -355,6 +355,35 @@ const PRISON = { guardPost: { x: -13, z: 0 }, exit: { x: -26, z: 0 } };
 /* ---------------------------------------------------------------- scenario */
 async function main() {
   await startServer();
+  // the admin dashboard's statistics endpoint: same handler on the Node server and on the Worker (docs/ADMIN_DASHBOARD.md)
+  section('admin statistics endpoint');
+  const ADMIN_SUB = 'aaaaaaaa-1111-4a11-9a11-aaaaaaaaaaaa';
+  for (const [table, row] of [
+    ['auth_users', { id: ADMIN_SUB, email: 'admin@test.dev' }],
+    ['admin_users', { user_id: ADMIN_SUB }],
+  ]) {
+    const s = await fetch(MOCK + '/rest/v1/' + table, {
+      method: 'POST',
+      headers: { apikey: 'sb_secret_test', 'content-type': 'application/json', prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify(row),
+    });
+    if (!s.ok) throw new Error('seeding ' + table + ' failed: ' + s.status);
+  }
+  const getStats = async (tok) => {
+    const r = await fetch(`http://localhost:${PORT}/admin/api/statistics`, { headers: tok ? { authorization: 'Bearer ' + tok } : {} });
+    return { status: r.status, body: await r.json().catch(() => ({})) };
+  };
+  ok((await getStats(null)).status === 401, 'the statistics answer 401 without a token');
+  ok((await getStats(await accessToken('0b6a1c2e-1111-4a5b-9c8d-0123456789ab'))).status === 403, 'a signed-in non-administrator gets 403');
+  const st = await getStats(await accessToken(ADMIN_SUB));
+  ok(
+    st.status === 200 &&
+      ['active_players', 'all_time_players', 'all_time_villains', 'active_villains', 'all_time_heroes', 'active_heroes', 'active_accounts'].every((k) =>
+        Number.isInteger(st.body[k]),
+      ) &&
+      typeof st.body.updated_at === 'string',
+    'the administrator gets the seven metrics as aggregate counts',
+  );
   section('joining, sides and validation');
   const V1 = new Client('Vex', 'v'),
     V2 = new Client('Rook', 'v'),
