@@ -2,6 +2,7 @@
 // (fire, aim, reload, switch, drop, pick up), aim assist, the weapon and armour HUD, the loadout screen, items on the
 // street, supply depots, bots that shoot, armour drawn on every character. The authority (rules.ts) decides every shot,
 // hit, round and piece of armour: this file asks and draws.
+import { copTargets } from '../vehicles/puppets';
 import * as T from 'three';
 import { S, cam, player } from '../core/state';
 import { camera, scene } from '../core/renderer';
@@ -270,8 +271,22 @@ function pickTarget(w: any): any {
       best = g;
     }
   }
+  // police cruisers: people in cars, they can be shot at too (the authority answers with heat)
+  for (const g of copTargets(_cops)) {
+    const d = Math.hypot(g.x - player.x, g.z - player.z);
+    if (d > w.range) continue;
+    _tv.set(g.x - camera.position.x, groundAt(g.x, g.z) + 0.9 - camera.position.y, g.z - camera.position.z);
+    const ang = _tv.angleTo(_cf);
+    if (ang > assist + Math.min(0.3, 1.6 / Math.max(2, d))) continue;
+    const score = ang + d * 0.002 + 0.02; // a person in the crosshair wins over the car behind them
+    if (score < bs) {
+      bs = score;
+      best = g;
+    }
+  }
   return best;
 }
+const _cops: { cw: string; x: number; z: number }[] = [];
 function shoot(f, w: any, id: string) {
   const t = pickTarget(w);
   const heading = cam.yaw + Math.PI;

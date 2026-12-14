@@ -238,6 +238,8 @@ function blow(b: Burn) {
 export function startBurn(x: number, z: number, car: Burnable | null, fuse = 5, vid?: string, local = false) {
   let b = BURNS.find((q) => (vid && q.vid === vid) || (car && q.car === car) || Math.hypot(where(q).x - x, q.z - z) < 4);
   if (b) {
+    // the authority's event came first (no car known then): attach the car that is burning
+    if (car && !b.car) b.car = car;
     if (!local) {
       b.local = false;
       b.fuse = b.t + fuse; // the authority's clock wins

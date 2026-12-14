@@ -13,6 +13,7 @@ import {
 } from './arms.ts';
 import { soloCmd, soloMove, tickSolo, tagsView, type TagState } from './solo.ts';
 import { tickYard, yardHit, YARD } from './yard.ts';
+import { COPS, chaseClock, chaseSpot, hurtUnit, ramUnit, tickCops } from './cops.ts';
 import { stripGo, stripJoin, stripLeave, stripOpen, stripView, tickStrip, type StripRace } from './strip.ts';
 
 export type Side = 'h' | 'v';
@@ -418,6 +419,12 @@ export type Player = {
   offT?: Record<string, number>;
   spdT?: number;
   bustT?: number;
+  /** cops.ts: when this chase began and how long the police keep at it; nothing new sticks until calmUntil */
+  chaseAt?: number;
+  chaseFor?: number;
+  calmUntil?: number;
+  copCool?: number;
+  lastRam?: number;
   hd?: number;
   pullT?: number;
   /** Showroom: when they last bought a car and last had one brought (repeat guards). */
@@ -553,7 +560,7 @@ export type Pulse = { id: string; k: PulseKind; rare: 0 | 1 | 2; x: number; z: n
 export const PULSE_NAMES: Record<PulseKind, string> = { bag: 'Lost courier bag', crate: 'Weapons crate', hotlap: 'Hot lap', rush: 'Rush hour' };
 export const RARITY = ['', 'Rare', 'Jackpot'];
 /** A police car on the road (V4): patrolling its loop, or after a suspect (searching their last known position). */
-export type Unit = { id: string; x: number; z: number; hd?: number; st: 'patrol' | 'pursuit' | 'escort'; tgt: string; wp: number; lkx: number; lkz: number; seen: number; /** the sighting a search sweeps around */ skx?: number; skz?: number };
+export type Unit = { id: string; x: number; z: number; hd?: number; st: 'patrol' | 'pursuit' | 'escort' | 'wreck'; /** condition (cops.ts) */ hp?: number; burnAt?: number; blown?: boolean; gone?: number; tgt: string; wp: number; lkx: number; lkz: number; seen: number; /** the sighting a search sweeps around */ skx?: number; skz?: number };
 /** What witnesses gave the police: the car (class, paint, plate) and where it was last seen, heading which way. */
 export type Desc = { cls: string; color: number; plate: string; x: number; z: number; hd: number; t: number; foot?: boolean; where?: string; dir?: string };
 /** A vehicle the authority knows about. Condition 100 = new, 0 = wrecked (it will not drive). */
@@ -617,6 +624,7 @@ export type Cmd =
   | { t: 'offence'; k: string; n?: number }
   | { t: 'respray'; color: number; n?: number }
   | { t: 'vdmg'; s: number; n?: number }
+  | { t: 'ram'; u: string; s: number; n?: number }
   | { t: 'repair'; n?: number }
   | { t: 'hurt'; dmg: number; n?: number }
   | { t: 'start'; site: string; n?: number }
@@ -726,6 +734,8 @@ export class Authority {
         return this.respray(p, c.color);
       case 'vdmg':
         return this.vdmg(p, c.s);
+      case 'ram':
+        return ramUnit(this as any, p, String(c.u), c.s);
       case 'repair':
         return this.repair(p);
       case 'eat':
@@ -1121,10 +1131,14 @@ export class Authority {
     };
     // suspects: anyone with heat in the city gets up to that many units (at most 4) looking for them
     const wanted = Object.values(s.players).filter((p) => (p.heat || 0) > 0 && p.st === 'ACTIVE');
+    // the chase clock (cops.ts): heat gone, the clock stops; run out, the police give up
+    for (const p of Object.values(s.players)) if (!(p.heat || 0) && p.chaseAt) p.chaseAt = 0;
     for (const p of wanted) {
+      if (chaseClock(this as any, p)) continue;
       const mine = Object.values(units).filter((u) => u.st === 'pursuit' && u.tgt === p.id);
       const want = Math.min(4, p.heat || 0);
-      for (let i = mine.length; i < want; i++) {
+      // after a cruiser is wrecked, its replacement takes a while
+      for (let i = mine.length; i < want && !((p.copCool || 0) > s.now); i++) {
         // the nearest patrol answers; otherwise a car comes out of the precinct
         const pat = Object.values(units)
           .filter((u) => u.st === 'patrol')
@@ -1139,6 +1153,7 @@ export class Authority {
       for (const u of mine.slice(want)) delete units[u.id];
     }
     for (const u of Object.values(units)) {
+      if (u.st === 'wreck') continue;
       if ((u.st as string) === 'escort') {
         const cv = s.convoy;
         if (!cv || cv.id !== u.tgt) {
@@ -1173,7 +1188,12 @@ export class Authority {
       }
       // in sight: close in at the suspect's own pace; otherwise search where they were last seen
       const chase = s.now - u.seen < 2;
-      const there = move(u, chase ? p.x : u.lkx, chase ? p.z : u.lkz, chase ? Math.max(CFG.unitSpeed, this.kit(p).spd + 3) : CFG.unitSpeed);
+      // on the suspect: each cruiser holds its own place in line behind them (cops.ts), never on top of them
+      // (rank: how many of the cars on this suspect are nearer to them than this one)
+      const du = dist(u.x, u.z, p.x, p.z);
+      const rank = Object.values(units).filter((q) => q !== u && q.st === 'pursuit' && q.tgt === p.id && dist(q.x, q.z, p.x, p.z) < du).length;
+      const spot = chaseSpot(p, rank);
+      const there = move(u, chase ? spot.x : u.lkx, chase ? spot.z : u.lkz, chase ? Math.max(CFG.unitSpeed, this.kit(p).spd + 3) : CFG.unitSpeed);
       // reached the last sighting and nobody there: sweep the nearby streets (a point on a road within ~90 m of it)
       if (there && !chase) {
         // (always round the same sighting, so the search does not wander off; the authority's own random numbers)
@@ -1186,8 +1206,11 @@ export class Authority {
         u.lkz = q.z;
       }
     }
+    // wrecks burn, cruisers keep apart (cops.ts)
+    tickCops(this as any);
     // busted: stopped (or on foot, slow) next to a unit that sees them
     for (const p of wanted) {
+      if (!(p.heat || 0)) continue;
       const u = Object.values(units).find((q) => q.st === 'pursuit' && q.tgt === p.id && dist(q.x, q.z, p.x, p.z) < CFG.bustR);
       if (u && this.kit(p).spd < 2) p.bustT = (p.bustT || 0) + dt;
       else p.bustT = 0;
@@ -1906,6 +1929,8 @@ export class Authority {
   }
   /** Police attention: up by n (to 5); it cools one level every heatCool seconds without anything new. */
   addHeat(p: Player, n: number) {
+    // just let go after a long chase: for a little while nothing new sticks (cops.ts)
+    if ((p.calmUntil || 0) > this.s.now) return;
     p.heat = Math.min(5, (p.heat || 0) + n);
     p.heatAt = this.s.now;
     if (p.side === 'v') p.wantedUntil = Math.max(p.wantedUntil, this.s.now + CFG.heatCool * p.heat);
@@ -2518,6 +2543,27 @@ export class Authority {
     // shooting gives Destroyers away to the police
     if (p.side === 'v') p.wantedUntil = Math.max(p.wantedUntil, s.now + 30);
     if (!to) return { ok: true, a: { m: a.m, hits: 0 } };
+    // a police car (cops.ts): the same range, facing and line-of-sight rules; no hit zones on a car
+    if (to.startsWith('u:')) {
+      const u = s.units && s.units[to.slice(2)];
+      k.shT = to;
+      if (!u || u.st === 'wreck') return { ok: true, a: { m: a.m, hits: 0, why: 'invalid target' } };
+      const d = dist(p.x, p.z, u.x, u.z);
+      if (d > w.range) return { ok: true, a: { m: a.m, hits: 0, why: 'out of range' } };
+      const yaw = Number.isFinite(ry) ? ry : p.ry;
+      if (d > 2.5 && Number.isFinite(yaw) && (Math.sin(yaw!) * (u.x - p.x) + Math.cos(yaw!) * (u.z - p.z)) / d < w.cone)
+        return { ok: true, a: { m: a.m, hits: 0, why: 'not facing the target' } };
+      if (this.walls && !this.walls.clear(p.x, p.z, u.x, u.z, CFG.wallSlack)) return { ok: true, a: { m: a.m, hits: 0, why: 'no line of sight' } };
+      // a car is a big target: hit at the gun's chance as if aimed, falling off with range
+      const ch = Math.min(0.95, hitChance(w, d, true, k.spd > 1.2) * 1.3);
+      let hits = 0;
+      for (let i = 0; i < w.pellets; i++) if (this.rng() < ch) hits++;
+      const dmg = hits * w.dmg * falloff(w, d) * 0.6;
+      k.shH = hits;
+      if (hits) this.offence(p, 'copshot', 2, `Police: ${p.name} opened fire on a police car.`);
+      const hp = dmg > 0 ? hurtUnit(this as any, u, dmg, p) : (u.hp ?? COPS.unitHp);
+      return { ok: true, a: { m: a.m, hits, dmg: Math.round(dmg), hp: Math.round(hp) } };
+    }
     // the target
     const o = s.officers[to];
     const t = o ? null : s.players[to];

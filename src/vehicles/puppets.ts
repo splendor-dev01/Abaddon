@@ -12,13 +12,14 @@ import type { Look } from '../conflict/rules';
 import { player, S } from '../core/state';
 import { isTouch } from '../core/util';
 import { EMERG, lightBar } from './emergency';
+import { startBurn } from './burn';
 import { Car, DRIVE, EXTRA, disposeCar, loadCarModel, makeCar, place, protos } from './drive';
 import { CLASSES } from './specs';
 import { DANGER } from '../crowds/peds';
 import { YIELD } from '../traffic/traffic';
 
-export type PuppetIn = { id: string; cls: string; color: number; x: number; z: number; hd: number; beacons?: boolean; siren?: boolean; fresh?: boolean; parked?: boolean; look?: Look };
-type Puppet = { lk?: string; id: string; car: Car; tx: number; tz: number; thd: number; vx: number; vz: number; lastT: number; beacons: boolean; siren: boolean; fresh?: boolean; parked: boolean; ph: number };
+export type PuppetIn = { id: string; cls: string; color: number; x: number; z: number; hd: number; beacons?: boolean; siren?: boolean; fresh?: boolean; parked?: boolean; look?: Look; /** a police unit's id (collisions report rams on it) */ w?: string; /** burnt out or burning (cops.ts) */ wreck?: boolean };
+type Puppet = { lk?: string; id: string; car: Car; tx: number; tz: number; thd: number; vx: number; vz: number; lastT: number; beacons: boolean; siren: boolean; fresh?: boolean; parked: boolean; ph: number; wreck?: boolean; burned?: boolean };
 const PUP = new Map<string, Puppet>();
 const RELEVANT = isTouch ? 160 : 260;
 const MAXN = isTouch ? 6 : 12;
@@ -76,6 +77,13 @@ export function updPuppets(dt: number) {
     p.siren = !!q.siren;
     p.fresh = !!q.fresh;
     p.parked = !!q.parked;
+    p.wreck = !!q.wreck;
+    if (q.w) p.car.box.w = q.w;
+    // a wrecked cruiser burns like any other car (the authority's 'burn' event set the clock; this ties it to the car)
+    if (p.wreck && !p.burned) {
+      p.burned = true;
+      startBurn(p.car.st.x, p.car.st.z, p.car as any, 5, q.id);
+    }
   }
   // move: towards the extrapolated target (at most 0.4 s ahead), heading eased
   EXTRA.length = 0;
@@ -107,9 +115,10 @@ export function updPuppets(dt: number) {
     s.steer = 0;
     s.pitch = s.roll = 0;
     place(c);
-    lightBar(c, p.beacons, p.ph, c.box.x, c.box.z);
+    lightBar(c, p.beacons && !p.wreck, p.ph, c.box.x, c.box.z);
     if (c.mats.head) c.mats.head.emissiveIntensity = 0.35;
     EXTRA.push(c.box);
+    if (p.wreck) continue;
     if (p.siren) YIELD.push({ x: c.box.x, z: c.box.z });
     if (p.siren) EMERG.sirens.push({ id: p.id, x: c.box.x, z: c.box.z, vx: s.vx, vz: s.vz, fresh: p.fresh });
     // people get out of the way of a car with its lights going
@@ -125,8 +134,10 @@ function phaseOf(id: string) {
 /** From the City War view: police units, roadblocks, other players' cars. */
 export function setPuppets(v: any, me: string) {
   PUPPET_IN.length = 0;
-  for (const u of Object.values<any>(v.units || {}))
-    PUPPET_IN.push({ id: 'u:' + u.id, cls: 'police', color: 0xffffff, x: u.x, z: u.z, hd: u.hd || 0, beacons: u.st !== 'patrol', siren: u.st === 'pursuit' });
+  for (const u of Object.values<any>(v.units || {})) {
+    const wreck = u.st === 'wreck';
+    PUPPET_IN.push({ id: 'u:' + u.id, w: 'u:' + u.id, cls: 'police', color: 0xffffff, x: u.x, z: u.z, hd: u.hd || 0, beacons: !wreck && u.st !== 'patrol', siren: u.st === 'pursuit', wreck, parked: wreck });
+  }
   // V6: the armoured convoy's van
   if (v.convoy && v.convoy.st !== 'cracked') PUPPET_IN.push({ id: 'c:' + v.convoy.id, cls: 'van', color: 0x3a3f44, x: v.convoy.x, z: v.convoy.z, hd: v.convoy.hd || 0 });
   for (const b of Object.values<any>(v.blocks || {})) {
@@ -162,3 +173,9 @@ export function inPuppet(id: string) {
   return false;
 }
 export const PUPPET_DEBUG = { PUP, PUPPET_IN };
+/** Police cruisers that can be shot at (gunplay.ts aim assist): their ids are the authority's 'u:<unit>' targets. */
+export function copTargets(out: { cw: string; x: number; z: number }[]) {
+  out.length = 0;
+  for (const p of PUP.values()) if (p.id.startsWith('u:') && !p.wreck) out.push({ cw: p.id, x: p.car.box.x, z: p.car.box.z });
+  return out;
+}

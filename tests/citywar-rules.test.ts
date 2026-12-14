@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 // Scenario tests for the City War rules (src/conflict/rules.ts). Run: node --experimental-strip-types tests/citywar-rules.test.ts
 import { Authority, CFG, EMOTES, DAILY, dailyFor, dayOf, CONVOY_ROUTE, CHOP, DEALER, EVENTS, EXTRACTS, FOOD, GARAGES, IMPOUND, MODS, PATROL, PRECINCT, PRICES, PRISON, SITES, cleanGarage, guardSees } from '../src/conflict/rules.ts';
 import { badName, cleanText } from '../src/conflict/filter.ts';
+import { COPS } from '../src/conflict/cops.ts';
 import { CYCLE, INMATE_N, YARD, YARD_CFG, inmateAt, inmatePos } from '../src/conflict/yard.ts';
 import { CAMERAS, LANDMARKS, RANKS, SHOPS, SOLO, TAG_SPOTS, cleanSolo, rankOf, safeOf, xpFor, xpOf } from '../src/conflict/solo.ts';
 import { STRIP, curveDist, curveTime, laneXZ, onStrip } from '../src/conflict/strip.ts';
@@ -869,6 +870,8 @@ section('vehicles V4: police on the road, descriptions, busts, roadblocks, hidin
   w.heat = 0;
   B.addHeat(w, 2);
   B.describe(w);
+  // (this part is about hiding until the heat cools: the police giving up on a long chase is tested on its own)
+  w.chaseAt = B.s.now; w.chaseFor = 1e9;
   for (const q of Object.values(B.s.units!)) if (q.tgt === 'v') { q.x = 9000; q.z = 9000; q.lkx = 9000; q.lkz = 9000; }
   run(B, CFG.heatCool * 2 + 2, () => { for (const q of Object.values(B.s.units!)) if (q.tgt === 'v') { q.x = 9000; q.z = 9000; q.lkx = 9000; q.lkz = 9000; } });
   ok((w.heat || 0) === 0, 'out of sight long enough, the heat cools to nothing');
@@ -1921,6 +1924,120 @@ section('Prison life: the inmates keep a schedule, and fights inside are the aut
   delete pr.inm; delete pr.blows;
   A.tick(A.s.now + 0.1);
   ok(true, 'old saves without prison life tick');
+}
+
+const WEAPONS_MAG = (id: string) => true;
+section('Police are people in cars: they can be beaten, they give up, they never drive inside each other');
+{
+  const A = mk(171);
+  A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  const v = A.s.players.v;
+  v.x = 3000; v.z = 3000;
+  run(A, 0.5);
+  const r = getIn(A, 'v', 'sedan');
+  ok(r.ok, 'Vex takes a car');
+  A.addHeat(v, 4);
+  A.describe(v);
+  run(A, 0.3);
+  const mine = () => Object.values(A.s.units!).filter((u) => u.st === 'pursuit' && u.tgt === 'v');
+  ok(mine().length === 4, `four cruisers on Vex (${mine().length})`);
+  // they close in on the stopped car: each holds its own place, none inside another or inside Vex's car
+  for (const u of mine()) { u.x = v.x + 30 + Math.random(); u.z = v.z + Math.random(); u.seen = A.s.now; }
+  v.hd = 0;
+  let minGap = 1e9, minCar = 1e9, first = true;
+  run(A, 6, () => {
+    // (measured after each of the authority's ticks: the test itself just put all four on one spot)
+    if (first) { first = false; return; }
+    A.kit(v).spd = 9; // moving, so nobody is busted while they line up
+    for (const u of mine()) u.seen = A.s.now;
+    const us = Object.values(A.s.units!);
+    for (let i = 0; i < us.length; i++) {
+      minCar = Math.min(minCar, us[i].st === 'pursuit' ? Math.hypot(us[i].x - v.x, us[i].z - v.z) : 1e9);
+      for (let j = i + 1; j < us.length; j++) minGap = Math.min(minGap, Math.hypot(us[i].x - us[j].x, us[i].z - us[j].z));
+    }
+  });
+  ok(minGap >= COPS.gap - 0.5, `cruisers never overlap (closest pair ${minGap.toFixed(3)} m)`);
+  ok(minCar >= 5.49, `and never drive into the suspect's car (closest ${minCar.toFixed(1)} m)`);
+  // ramming: only near the unit, at a speed the authority has seen
+  const u0 = mine().sort((a, b) => Math.hypot(a.x - v.x, a.z - v.z) - Math.hypot(b.x - v.x, b.z - v.z))[0];
+  const far = mine().find((u) => Math.hypot(u.x - v.x, u.z - v.z) > COPS.ramR)!;
+  ok(!A.cmd('v', { t: 'ram', u: far.id, s: 30 }).ok, 'a ram on a cruiser across the street is refused');
+  ok(!A.cmd('v', { t: 'ram', u: 'nope', s: 30 }).ok, 'no made-up cruisers');
+  A.kit(v).spd = 2;
+  const r1 = A.cmd('v', { t: 'ram', u: u0.id, s: 60 });
+  ok(r1.ok && r1.a.dmg <= Math.max(0, 2 * 1.25 + 4 - COPS.ramMin) * COPS.ramK + 0.01, `a claimed 60 m/s ram at a seen 2 m/s does little (${r1.a && r1.a.dmg})`);
+  ok(A.cmd('v', { t: 'ram', u: u0.id, s: 20 }).why === 'too fast', 'one crash counts once');
+  // keep ramming at speed: wrecked, on fire, then it blows
+  let wrecked = false;
+  for (let k = 0; k < 20 && !wrecked; k++) {
+    A.tick(A.s.now + 0.5);
+    A.kit(v).spd = 20;
+    v.x = u0.x + 3; v.z = u0.z;
+    A.cmd('v', { t: 'ram', u: u0.id, s: 20 });
+    wrecked = u0.st === 'wreck';
+  }
+  ok(wrecked && u0.burnAt! > A.s.now, 'rammed hard enough, the cruiser is wrecked and burning');
+  ok(A.s.events.some((e) => e.k === 'burn' && (e as any).a?.vid === 'u:' + u0.id), 'everyone is told it is on fire');
+  ok(!A.cmd('v', { t: 'ram', u: u0.id, s: 20 }).ok, 'a wreck is out of the chase');
+  const wx = u0.x, wz = u0.z;
+  run(A, COPS.fuse + 0.5, () => { A.kit(v).spd = 20; });
+  ok(u0.blown && u0.x === wx && u0.z === wz, 'it blew up where it stopped');
+  ok(A.s.events.some((e) => e.k === 'boom' && (e as any).a?.vid === 'u:' + u0.id), 'the explosion is announced');
+  ok(mine().length === 3, `its replacement takes a while (${mine().length} cars on Vex)`);
+  run(A, COPS.wreckFor, () => { A.kit(v).spd = 20; v.chaseAt = A.s.now; });
+  ok(!A.s.units![u0.id], 'the burnt-out cruiser is towed away');
+  // shooting at a cruiser: the gun rules, and the heat
+  const B = mk(173);
+  B.cmd('g', { t: 'join', name: 'Gus', side: 'v' });
+  const g = B.s.players.g;
+  g.x = 3000; g.z = 3000;
+  run(B, 0.3);
+  B.addHeat(g, 1);
+  run(B, 0.3);
+  const cu = Object.values(B.s.units!).find((u) => u.tgt === 'g')!;
+  cu.x = g.x; cu.z = g.z + 12;
+  const kit = B.kit(g);
+  const gun = kit.w.find((id: string) => id && WEAPONS_MAG(id) && kit.ammo[id] && kit.ammo[id].m > 0);
+  ok(!!gun, 'Gus has a loaded gun');
+  if (gun) {
+    B.cmd('g', { t: 'equip', s: kit.w.indexOf(gun) } as any);
+    B.s.now += 2;
+    let hp = COPS.unitHp, hits = 0;
+    for (let k = 0; k < 30 && (cu.st as string) !== 'wreck'; k++) {
+      B.tick(B.s.now + 0.3);
+      cu.x = g.x; cu.z = g.z + 12; cu.st = (cu.st as string) === 'wreck' ? 'wreck' : 'pursuit';
+      const rr = B.cmd('g', { t: 'shoot', to: 'u:' + cu.id, ry: 0 });
+      if (rr.ok && rr.a.hits) { hits++; hp = rr.a.hp; }
+      if (rr.ok && rr.a.m === 0) B.cmd('g', { t: 'reload' });
+    }
+    ok(hits > 0 && hp < COPS.unitHp, `shots hit the cruiser (${hits} hits, condition ${Math.round(hp)})`);
+    const facing = B.cmd('g', { t: 'shoot', to: 'u:' + cu.id, ry: Math.PI });
+    ok(!facing.ok || !facing.a.hits, 'not facing it: no hit');
+  }
+  // the chase clock: the police give up after 30 to 60 s and the suspect is free
+  const C = mk(177);
+  C.cmd('z', { t: 'join', name: 'Zed', side: 'v' });
+  const z = C.s.players.z;
+  z.x = 3000; z.z = 3000;
+  run(C, 0.3);
+  getIn(C, 'z', 'sedan');
+  C.addHeat(z, 3);
+  C.describe(z);
+  const t0 = C.s.now;
+  let freed = 0;
+  // in sight the whole time, driving away: the heat never cools on its own
+  run(C, 70, () => {
+    A.kit; C.kit(z).spd = 25; z.heatAt = C.s.now; z.seenAt = C.s.now;
+    if (!freed && (z.heat || 0) === 0) freed = C.s.now - t0;
+  });
+  ok(freed >= COPS.chaseMin && freed <= COPS.chaseMin + COPS.chaseVar + 1, `the police call it off after ${freed.toFixed(1)} s`);
+  ok(!z.desc && !Object.values(C.s.units!).some((u) => u.tgt === 'z' && u.st === 'pursuit') && !Object.values(C.s.blocks || {}).some((b) => b.tgt === 'z'), 'no cars, no roadblocks, no description: free');
+  ok(C.s.events.some((e) => e.k === 'free' && e.to === 'z'), 'and they are told so');
+  C.addHeat(z, 2);
+  ok((z.heat || 0) === 0, 'for a little while nothing new sticks');
+  C.s.now += COPS.calmFor + 1;
+  C.addHeat(z, 2);
+  ok((z.heat || 0) === 2, 'after that a new crime starts a new chase');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

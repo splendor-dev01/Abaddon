@@ -880,6 +880,8 @@ export function updDriving(dt: number) {
     // the same sum the authority does (rules.ts vdmg); its answer replaces this estimate
     c.cond = Math.max(0, c.cond - Math.min(CFG.crashMax, Math.max(0, imp.speed - CFG.crashMin) * CFG.crashK));
     if (crashed && DRIVE.send) DRIVE.send({ t: 'vdmg', s: Math.round(imp.speed * 10) / 10 });
+    // rammed a police cruiser: the authority decides what that did to it (cops.ts)
+    if (crashed && DRIVE.send && imp.what && imp.what.startsWith('u:')) DRIVE.send({ t: 'ram', u: imp.what.slice(2), s: Math.round(imp.speed * 10) / 10 });
     if (crashed) dent(c, imp);
     // UI3: wrecked: smoke, then fire, then it blows (the authority's 'burn' event takes over the clock; without one,
     // the local clock runs it)
