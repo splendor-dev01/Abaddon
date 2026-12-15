@@ -99,6 +99,11 @@ export function fighterLook(sk, side): Look {
   if (set.id === 'street') return streetFighterLook(sk, side);
   if (set.id === 'duo') return duoLook(sk.gd === 1);
   if (set.id === 'faction') {
+    // The reference male is the Destroyer faction's male body, loaded on demand.
+    if (side === 'v' && sk.gd === 0) {
+      ensureBase('male_villain');
+      return { ...duoLook(false), base: 'male_villain' };
+    }
     // The approved reference woman replaces the default female faction body; other wardrobe sets remain unchanged.
     if (sk.gd === 1) { ensureBase('duo_female'); return duoLook(true); }
     // Body picks the gender (0 man, 1 woman). The other-gender models load on first use; until then the character shows

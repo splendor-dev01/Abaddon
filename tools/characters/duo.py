@@ -700,6 +700,24 @@ def fit_face(ctx, who):
             c.y += 0.0025 * nose
         log('  female face sculpt: softened nose and tapered jaw')
     elif who == 'male' and os.environ.get('ABADDON_MALE_STUDY') == '1':
+        # Bring the tall round base-mesh eyes closer to the reference's narrower eye openings.
+        # Move both the eyeball and surrounding eyelid vertices so there is no detached eye.
+        centers = []
+        for idx, cen in eye_c.values():
+            delta = disp(cen.x, cen.z)
+            center = Vector((cen.x + delta[0], cen.y, cen.z + delta[1]))
+            centers.append(center)
+            for i in idx:
+                v = me.vertices[i].co
+                v.z = center.z + (v.z - center.z) * 0.76
+        for i, v in enumerate(me.vertices):
+            if ctx.region[i] != R['head'] or i in ctx.eye:
+                continue
+            c = v.co
+            for center in centers:
+                weight = math.exp(-((c.x - center.x) / 0.030) ** 4 - ((c.z - center.z) / 0.024) ** 4)
+                front = max(0.0, min(1.0, (hc.y - c.y) / 0.04))
+                c.z -= (c.z - center.z) * 0.24 * weight * front
         # Experimental male-only pass: keep the working study isolated from the live male model.
         nose_z, mouth_z = L3['nose'].z, L3['mouth'].z
         for i, v in enumerate(me.vertices):
@@ -898,13 +916,13 @@ def hair_male(ctx):
     tree = scalp_bvh(ctx)
 
     def build(bm, rl):
-        picks = rnd.sample(roots, min(len(roots), 380 if study else 320))
+        picks = rnd.sample(roots, min(len(roots), 520 if study else 320))
         for i in picks:
             c, nn = ctx.co[i], ctx.no[i]
             topness = max(0.0, min(1.0, (c.z - zt) / 0.07))
-            L = (0.014 + 0.026 * topness if study else 0.018 + 0.03 * topness) + rnd.uniform(-0.005, 0.006)
+            L = (0.010 + 0.025 * topness if study else 0.018 + 0.03 * topness) + rnd.uniform(-0.004, 0.005)
             d = (nn * 0.7 + Vector((0, 0, 1)) * 0.5 + Vector((rnd.uniform(-.3, .3), rnd.uniform(-.3, .3), 0))).normalized()
-            r0 = (0.0058 if study else 0.0085) + rnd.uniform(-0.0015, 0.002)
+            r0 = (0.0042 if study else 0.0085) + rnd.uniform(-0.001, 0.0015)
             pts, radii = [], []
             n = 6
             ph = rnd.uniform(0, 6.28)
@@ -1113,11 +1131,19 @@ def build_duo(ctx, female, base_tex):
     # garments (the street cuts), without their modelled prints: the marks are painted decals now
     tee = piece('duo_tee', lambda: [o for o in street_tee(ctx, 'duo_tee_t', female, None if female else ctx.hip.z - 0.11) if not o.name.endswith('_print')
                                     or bpy.data.objects.remove(o, do_unlink=True)])
-    jacket = piece('duo_jacket', lambda: prune_flaps(ctx, open_reference_collar(ctx, street_jacket(ctx, 'duo_jacket_j', female, base_off=0.014, decimate=0.85)) if female or os.environ.get('ABADDON_MALE_STUDY') == '1' else street_jacket(ctx, 'duo_jacket_j', female, base_off=0.014, decimate=0.85)))
-    pants = piece('duo_pants', lambda: street_pants(ctx, 'duo_pants_p', female, high_waist=True, duo_pockets=female or os.environ.get('ABADDON_MALE_STUDY') == '1'))
+    def make_jacket():
+        shell = street_jacket(ctx, 'duo_jacket_j', female, base_off=0.014, decimate=0.85)
+        if female:
+            return prune_flaps(ctx, open_reference_collar(ctx, shell))
+        if os.environ.get('ABADDON_MALE_STUDY') == '1':
+            # Avoid jagged holes from the aggressive underarm-pruning pass on the study jacket.
+            return prune_flaps(ctx, open_reference_collar(ctx, shell), gentle=True)
+        return prune_flaps(ctx, shell)
+    jacket = piece('duo_jacket', make_jacket)
+    pants = piece('duo_pants', lambda: street_pants(ctx, 'duo_pants_p', female, high_waist=True, duo_pockets=female or os.environ.get('ABADDON_MALE_STUDY') == '1', relaxed_male=not female and os.environ.get('ABADDON_MALE_STUDY') == '1'))
     shoes = piece('duo_shoes', lambda: sneakers(ctx, female))
     gloves = piece('duo_gloves', lambda: street_gloves(ctx, 'duo_gloves_g', female))
-    pack = piece('duo_backpack', lambda: street_backpack(ctx, 'duo_backpack_b'))
+    pack = piece('duo_backpack', lambda: street_backpack(ctx, 'duo_backpack_b', fitted_straps=not female and os.environ.get('ABADDON_MALE_STUDY') == '1'))
     acc = piece('duo_acc', lambda: accessories(ctx, female))
     hair = piece('duo_hair', lambda: hair_female(ctx) if female else hair_male(ctx))
 
@@ -1142,7 +1168,7 @@ def build_duo(ctx, female, base_tex):
     paint_piece(gloves, ctx, who, decals=glove_marks)
     paint_piece(pack, ctx, who)
     paint_piece(acc, ctx, who)
-    paint_piece(hair, ctx, who, extra=hair_extra(ctx))
+    paint_piece(hair, ctx, who, extra=hair_extra(ctx, who))
     return out
 
 
@@ -1170,7 +1196,7 @@ def paint_eyes(out_path):
     node.image = bpy.data.images.load(out_path)
 
 
-def prune_flaps(ctx, obs):
+def prune_flaps(ctx, obs, gentle=False):
     """Drop the membranes the relaxed shell border stretches between the inner arm and the side of the torso, under
     the armpit (flat, nearly horizontal faces that no garment has)."""
     obs = obs if isinstance(obs, list) else [obs]
@@ -1195,7 +1221,8 @@ def prune_flaps(ctx, obs):
         flat = band & (np.abs(fn[:, 2]) > 0.88) & (shx - 0.07 < np.abs(fc[:, 0])) & (np.abs(fc[:, 0]) < abs(ctx.el.x) + 0.06)
         faces = list(bm.faces)
         longe = np.array([max(e.calc_length() for e in f.edges) for f in faces]) > 0.035  # stretched across the gap
-        kill = [faces[i] for i in np.nonzero(gap | flat | (band & longe & (np.abs(fc[:, 0]) > hw[k] - 0.04)))[0]]
+        mask = (gap | flat | (band & longe & (np.abs(fc[:, 0]) > hw[k] + 0.02))) if gentle else (gap | flat | (band & longe & (np.abs(fc[:, 0]) > hw[k] - 0.04)))
+        kill = [faces[i] for i in np.nonzero(mask)[0]]
         if kill:
             log(f'  {ob.name}: pruned {len(kill)} underarm faces')
             bmesh.ops.delete(bm, geom=kill, context='FACES')
@@ -1219,7 +1246,7 @@ def prune_flaps(ctx, obs):
                 kk = int(np.clip((c.z - z0) / 0.01, 0, len(hw) - 1))
                 if ctx.hip.z < c.z < ctx.sh.z - 0.04 and abs(c.x) > hw[kk] - 0.04:
                     shards += isl
-        if shards:
+        if shards and not gentle:
             log(f'  {ob.name}: removed {len(shards)} shard faces')
             bmesh.ops.delete(bm, geom=shards, context='FACES')
         bm.to_mesh(ob.data)
@@ -1240,7 +1267,7 @@ class Last:
         self.W = max(abs(c.x - side * self.ax) for c in fv if abs(c.y - (self.heel - 0.7 * self.L)) < 0.02) + 0.014
         if female:
             self.W *= 0.94  # a slimmer sneaker silhouette
-        self.top = ctx.an.z + (0.085 if female else 0.07) - self.z0  # high-top collar
+        self.top = ctx.an.z + (0.085 if female else (0.095 if os.environ.get('ABADDON_MALE_STUDY') == '1' else 0.07)) - self.z0  # high-top collar
         self.female = female
 
     def cx(self, t):
@@ -1316,7 +1343,7 @@ def sneakers(ctx, female):
             for k in range(6):
                 t = 0.4 + k * 0.065
                 cx, w, h = float(Lt.cx(t)), float(Lt.w(t)), float(Lt.h(t))
-                M = trs(Vector((cx, Lt.heel - t * Lt.L, Lt.z0 + h + (0.002 if female else -0.0005))), (w * (0.72 if female else 0.55), 0.0045 if female else 0.006, 0.0025), (0, 0, (0.20 if k % 2 else -0.20) if female else 0))
+                M = trs(Vector((cx, Lt.heel - t * Lt.L, Lt.z0 + h + (0.002 if female or os.environ.get('ABADDON_MALE_STUDY') == '1' else -0.0005))), (w * (0.72 if female else 0.55), 0.0045 if female else 0.006, 0.0025), (0, 0, (0.20 if k % 2 else -0.20) if female or os.environ.get('ABADDON_MALE_STUDY') == '1' else 0))
                 add_prim(bm, rl, 'cube', M, CLOTH)
             # tongue pull above the laces
             t = 0.36
@@ -1372,7 +1399,7 @@ def sneaker_extra(ctx, who):
             rough[m] = r
             hgt[m] += np.where(mid, 0.0003 * np.sin(v / 0.0025), 0.00025 * _noise3(p[m], 0.003, 4.0))
         # Her bright laces sit over the dark tongue; keep the male's existing colour unchanged.
-        if who == 'female':
+        if who == 'female' or (who == 'male' and os.environ.get('ABADDON_MALE_STUDY') == '1'):
             col[role == CLOTH] = W_
         # the tongue pull: purple (hers) or white (his)
         tp = role == TRIM
@@ -1545,10 +1572,10 @@ def jacket_extra(ctx, who):
     return f
 
 
-def hair_extra(ctx):
+def hair_extra(ctx, who):
     def f(A, col, rough, metal, hgt):
         p = A['co']
         sheen = _noise3(p, 0.003, 2.0)
         col *= (0.75 + 0.5 * sheen)[:, None]
-        rough[:] = 0.55 + 0.15 * (1 - sheen)
+        rough[:] = (0.83 + 0.12 * (1 - sheen)) if who == 'male' and os.environ.get('ABADDON_MALE_STUDY') == '1' else 0.55 + 0.15 * (1 - sheen)
     return f

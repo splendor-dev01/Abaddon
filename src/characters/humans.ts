@@ -163,8 +163,8 @@ const charLoader = () =>
 const fetchBase = retryingAssetCache((n: string) => {
   const url = (ext: string) => import.meta.env.BASE_URL + 'assets/characters/' + n + ext;
   return charLoader().then((l) =>
-    // The reference woman has a newer idle in the WebP build; do not load the stale KTX2 variant.
-    KTX2_ON && ktx2 && n !== 'duo_female'
+    // These authored models have newer animations than their old KTX2 variants; use the WebP build on every device.
+    KTX2_ON && ktx2 && n !== 'duo_female' && n !== 'male_villain'
       ? l.loadAsync(url('.ktx2.glb')).catch((e) => {
           console.warn('KTX2 model failed, loading the WebP one: ' + n, e);
           return l.loadAsync(url(CHAR_EXT));
@@ -602,7 +602,7 @@ export class Human {
         } else if (geo.getAttribute('_region')) {
           if (Array.isArray(o.material) || !o.material.name.startsWith('Skin')) {
             // Eyes retain the authored map; a softer glint keeps them from looking like polished plastic.
-            if (!this.standIn && look.base === 'duo_female' && !Array.isArray(o.material) && o.material.name === 'Eye') {
+            if (!this.standIn && (look.base === 'duo_female' || look.base === 'male_villain') && !Array.isArray(o.material) && o.material.name === 'Eye') {
               (o.material as T.MeshStandardMaterial).roughness = 0.28;
             }
             return;

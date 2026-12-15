@@ -616,6 +616,9 @@ def main():
                 if d.users == 0 and d.name != 'Outfit':  # outfits.py keeps one shared 'Outfit' material
                     coll.remove(d)  # leftovers of the previous character, so names stay unsuffixed
         skin = ASSETS[name]['skin']
+        # The isolated male study aims for the reference's slimmer, youthful build.
+        if name == 'duo_male' and os.environ.get('ABADDON_MALE_STUDY') == '1':
+            c = {**c, 'muscle': 0.38, 'weight': 0.33}
         arm, body, P, shift, remap = build_human(name, c, V, VT, F, rig, weights, os.path.join(SYS, 'skins', skin, skin + '_diffuse.jpg'))
         ctx = outfits.Ctx(arm, body)
         outfits.add_extra_bones(arm, ctx)

@@ -28,17 +28,17 @@ sun.shadow.mapSize.set(2048, 2048); scene.add(sun);
 const rim = new T.DirectionalLight(0x9fc4ff, 1.4); rim.position.set(-3, 2.5, -3); scene.add(rim);
 const ground = new T.Mesh(new T.CircleGeometry(6, 48), new T.MeshStandardMaterial({ color: 0x4a4d52, roughness: 0.9 }));
 ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
-await loadHumans(null, q.has('duo') ? ['duo_male', 'duo_female'] : q.has('street') ? ['street_male', 'street_female'] : (q.has('alt') ? ['hero', 'destroyer', 'hero_f', 'destroyer_m'] : ['hero', 'destroyer']));
+await loadHumans(null, q.has('maleStudy') ? ['hero', 'destroyer', 'male_villain'] : q.has('duo') ? ['duo_male', 'duo_female'] : q.has('street') ? ['street_male', 'street_female'] : (q.has('alt') ? ['hero', 'destroyer', 'hero_f', 'destroyer_m'] : ['hero', 'destroyer']));
 const rigs = who.map((s, i) => {
   const human = q.has('duo') ? new Human(duoLook(s === 'v')) : q.has('street') ? new Human(streetLook(s === 'v')) : null;
-  const rg = human ? { root: human.root, human } : makeRig(q.get('alt') ? { ...defaultSkin(s), gd: s === 'v' ? 0 : 1 } : defaultSkin(s), s);
+  const rg = human ? { root: human.root, human } : makeRig(q.has('maleStudy') || q.get('alt') ? { ...defaultSkin(s), gd: s === 'v' ? 0 : 1 } : defaultSkin(s), s);
   if (!rg.human) rg.human = rg.root.userData.human || { setShadow() {}, actions: {}, mixer: { setTime() {} }, base: 'street' };
   rg.root.position.x = (i - (who.length - 1) / 2) * 1.0;
   scene.add(rg.root);
   const h = rg.human;
   // ?armor=ar_helmet_h,ar_vest_h,... : show armour pieces (hair hidden under a helmet)
   if (q.get('armor') && h.setLook) {
-    const sk = q.get('alt') ? { ...defaultSkin(s), gd: s === 'v' ? 0 : 1 } : defaultSkin(s);
+    const sk = q.has('maleStudy') || q.get('alt') ? { ...defaultSkin(s), gd: s === 'v' ? 0 : 1 } : defaultSkin(s);
     const look = fighterLook(sk, s);
     const ar = q.get('armor').split(',');
     look.pieces = look.pieces.filter((p) => !(ar.some((a) => a.includes('helmet')) && /hair/.test(p))).concat(ar);

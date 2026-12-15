@@ -10,6 +10,7 @@ import { shieldPose } from '../combat/shields-fx';
 import { throwPose } from '../combat/throw-fx';
 import { relicPose } from '../combat/relic-pose';
 import { danceOverlay, restoreDance } from './dances';
+import { makeMaleStudyGrounder } from './male-grounding';
 export const ease = (t) => t * t * (3 - 2 * t);
 const ATTACK_CLIP = {
   p1: 'punch',
@@ -219,6 +220,8 @@ function hitReaction(h, f) {
 export function pose(f, dt) {
   const r = f.rig,
     h = r.human;
+  // Undo the previous per-frame visual foot correction before updating the root.
+  if (r._maleStudyGrounder) r._maleStudyGrounder.reset();
   // put back the arms the weapon IK moved last frame (the mixer may not rewrite a bone whose clip value is unchanged)
   if (f.gs) restoreGunPose(f);
   restoreDance(h);
@@ -380,6 +383,11 @@ export function pose(f, dt) {
   if (f.throwT > 0) f.dead <= 0 && !dancing ? throwPose(h, f, _x, dt) : (f.throwT = 0);
   // W8: the Dawnstone held up
   if (f.relicUp > 0 && f.dead <= 0 && !dancing) relicPose(h, f, _x);
+  if (h.base === 'male_villain' && !h.standIn) {
+    r._maleStudyGrounder ||= makeMaleStudyGrounder(h);
+    const grounded = !air && f.dead <= 0 && f.dodge <= 0 && !dancing && sp < runV * 1.15;
+    r._maleStudyGrounder.update(r.root.position.y, grounded);
+  }
   if (r.cape) {
     const a = 0.12 + Math.min(f.speed / 9, 1) * 0.85 + Math.sin(T0 * 3 + f.id) * 0.04 + (air ? 0.4 : 0);
     h.addWorldRot('Cape', _x, a);
