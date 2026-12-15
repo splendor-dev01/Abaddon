@@ -499,32 +499,39 @@ window.applyABADDONSkin = function() { alert("ABADDON Skin equipped — full 3D 
 <div id="command" class="screen clear" hidden>
   <div class="cmd hub lob">
     <div class="lstage" aria-hidden="true">
+      <i class="lbg" id="hBg"></i><i class="lgrade"></i><canvas class="lemb" id="hEmb"></canvas>
       <i class="lglow h"></i><i class="lglow v"></i><i class="lseam"></i>
       <div class="fo h"><img class="ff back" alt="" src="assets/abaddon/faceoff/hero_f.webp"><img class="ff front" alt="" src="assets/abaddon/faceoff/hero_m.webp"></div>
       <div class="fo v"><img class="ff back" alt="" src="assets/abaddon/faceoff/destroyer_f.webp"><img class="ff front" alt="" src="assets/abaddon/faceoff/destroyer_m.webp"></div>
+      <i class="lfog"></i>
       <b class="lvs">VS</b>
     </div>
+    <div class="lplate h" id="plH"><b>Save the world</b><small id="plHm">Heroes</small></div>
+    <div class="lplate v" id="plV"><b>Destroy the world</b><small id="plVm">Destroyers</small></div>
     <header class="ctop ltop">
-      <button class="hprof lprof" type="button" data-pane="acct" aria-label="Profile"><i class="hav" id="hAv">?</i><span class="hpn"><b id="cName" class="cname"></b><span class="lsub"><small class="cfac h" id="cFaction">Save</small><span class="dstars" id="hRank"></span></span></span></button>
-      <div class="cwar" id="cWar" role="button" tabindex="0" data-pane="war" aria-label="Global war score"><em class="h" id="cWarH">–</em><div class="bbar"><i id="cBattleBar"></i></div><em class="v" id="cWarV">–</em></div>
+      <div class="llogo"><b>ABADDON</b><small>City war</small></div>
+      <nav class="lnav" aria-label="Home">
+        <button type="button" data-pane="missions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg><b>Missions</b><small id="tMis"></small></button>
+        <button type="button" data-go="garage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 17h14M6 17l1.5-5.5A2 2 0 0 1 9.4 10h5.2a2 2 0 0 1 1.9 1.5L18 17M5 17v2M19 17v2M7.5 14.5h.01M16.5 14.5h.01"/></svg><b>Garage</b><small id="tGar"></small></button>
+        <button type="button" data-go="armory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h13l2-2h3v4h-3l-1 1v2h-4l-1 4H8l1-4H3z"/></svg><b>Armory</b><small>Guns &amp; loadout</small></button>
+        <button type="button" id="cChar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0"/></svg><b>Character</b><small id="tChr">Look &amp; callsign</small></button>
+        <button type="button" data-pane="war"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20 20 4M14 4h6v6M4 4l6 6M14 14l6 6"/></svg><b>War</b><small id="tWar"></small></button>
+        <button type="button" data-pane="hist"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2M3 12a9 9 0 1 0 3-6.7M3 4v4h4"/></svg><b>History</b><small id="tHis"></small></button>
+      </nav>
       <div class="lcur">
         <span class="lchip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z"/></svg><b id="hStarN">0</b></span>
         <span class="lchip" id="hCash" hidden><i>$</i><b id="hCashN">0</b></span>
         <button class="gi" id="cSet" type="button" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3.1 14H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 3.1V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg></button>
       </div>
     </header>
-    <nav class="lnav" aria-label="Home">
-      <button type="button" data-pane="missions"><b>Missions</b><small id="tMis"></small></button>
-      <button type="button" data-go="garage"><b>Garage</b><small id="tGar"></small></button>
-      <button type="button" data-go="armory"><b>Armory</b><small>Guns &amp; loadout</small></button>
-      <button type="button" id="cChar"><b>Character</b><small id="tChr">Look &amp; callsign</small></button>
-      <button type="button" data-pane="war"><b>War</b><small id="tWar"></small></button>
-      <button type="button" data-pane="hist"><b>History</b><small id="tHis"></small></button>
-    </nav>
-    <section class="ltoday" aria-label="Today">
-      <header><b>Today</b><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><em id="hReset">–</em></span></header>
-      <div id="hFeat" class="lfeat"></div>
-    </section>
+    <div class="cwar" id="cWar" role="button" tabindex="0" data-pane="war" aria-label="Global war score"><em class="h" id="cWarH">–</em><div class="bbar"><i id="cBattleBar"></i></div><em class="v" id="cWarV">–</em></div>
+    <div class="lside">
+      <button class="hprof lprof" type="button" data-pane="acct" aria-label="Profile"><i class="hav" id="hAv">?</i><span class="hpn"><b id="cName" class="cname"></b><span class="lsub"><small class="cfac h" id="cFaction">Save</small><span class="dstars" id="hRank"></span></span></span><span class="lnext"><span><small>Next reward</small><em id="hNextS">–</em></span><b id="hNextN">–</b><i class="lbar"><i id="hNextBar"></i></i></span></button>
+      <section class="ltoday" aria-label="Today">
+        <header><b>Daily plays</b><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><em id="hReset">–</em></span></header>
+        <div id="hFeat" class="lfeat"></div>
+      </section>
+    </div>
     <section class="lplay">
       <div class="lmodes" role="radiogroup" aria-label="How you play">
         <button class="hmode" type="button" role="radio" data-m="solo" id="mSolo"><b>Solo</b><small id="mSoloM">Your city</small></button>

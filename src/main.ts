@@ -1,6 +1,7 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 // Module evaluation order mirrors the order of sections in the original single-file prototype.
 import { cwBanner } from './conflict/cwui';
+import { LOBBY } from './core/hooks';
 import { initReports } from './net/report';
 initReports();
 import { updPulse } from './conflict/pulse-ui';
@@ -335,7 +336,9 @@ function frame(now) {
   render();
 }
 function render() {
-  if (S.view === 'globe') renderer.render(gScene, gCam);
+  if (S.view === 'globe') {
+    if (!LOBBY.cover) renderer.render(gScene, gCam);
+  }
   else if (S.showroom) renderShowroom();
   else {
     // draw only what somebody can see (core/cull.ts): after the camera has moved, right before rendering
@@ -358,7 +361,7 @@ function render() {
 function update(dt) {
   updStats(dt);
   if (S.view === 'globe') {
-    updGlobe(dt);
+    if (!LOBBY.cover) updGlobe(dt);
     return;
   }
   let sdt = dt;

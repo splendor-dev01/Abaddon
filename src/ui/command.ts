@@ -1,5 +1,6 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 import { startFlyover } from '../camera/flyover';
+import { LOBBY } from '../core/hooks';
 import { defaultSkin } from '../characters/skins';
 import { cv } from '../core/renderer';
 import { S } from '../core/state';
@@ -47,6 +48,7 @@ export function openCommand() {
   S.view = 'globe';
   // the home screen covers the city: nothing from the street (touch controls, the gun HUD, play strip) shows over it
   document.body.classList.add('incmd');
+  LOBBY.cover = true;
   $('command').hidden = false;
   $('hud').hidden = true;
   $('abaddon-hud').hidden = true;
@@ -107,6 +109,13 @@ function renderHub() {
   $('hCash').hidden = st.cash === null;
   if (st.cash !== null) $('hCashN').textContent = Math.round(st.cash).toLocaleString('en-US');
   $('hRank').innerHTML = starRow(rank);
+  // the next reward on the star ladder (src/conflict/comeback.ts): what it is and how far you are
+  const nx = LADDER.find((g) => g.at > st.stars);
+  const prev = [...LADDER].reverse().find((g) => g.at <= st.stars);
+  const from = prev ? prev.at : 0;
+  $('hNextN').textContent = nx ? nx.name : 'Ladder complete';
+  $('hNextS').textContent = nx ? `${st.stars} / ${nx.at} ★` : `${st.stars} ★`;
+  ($('hNextBar') as HTMLElement).style.width = (nx ? Math.max(4, ((st.stars - from) / (nx.at - from)) * 100) : 100).toFixed(1) + '%';
   $('hReset').textContent = untilReset();
   const live = PLAY.canLive();
   const eff = PLAY.eff();
@@ -127,6 +136,12 @@ function renderHub() {
         ? `${fmtN(ps.length)} online`
         : 'World war';
   $('mSoloM').textContent = 'Your city';
+  // the side plates: which side is yours, and (live only) how many of each are online right now
+  const humans = ps.filter((p) => !p.bot);
+  $('plHm').textContent = v ? `${fmtN(humans.filter((p) => p.side === 'h').length)} online` : 'Heroes';
+  $('plVm').textContent = v ? `${fmtN(humans.filter((p) => p.side === 'v').length)} online` : 'Destroyers';
+  $('plH').classList.toggle('you', S.side === 'h');
+  $('plV').classList.toggle('you', S.side === 'v');
   const n = renderMissions($('hMis'), () => toCity());
   $('tMis').textContent = `${n} plays · ${st.today}/9 ★ today`;
   $('tGar').textContent = st.garage === null ? 'Cars & showroom' : st.garage + (st.garage === 1 ? ' car' : ' cars');
@@ -179,6 +194,50 @@ $('command').addEventListener('pointermove', (e) => {
   el.style.setProperty('--px', ((e.clientX / innerWidth) * 2 - 1).toFixed(3));
   el.style.setProperty('--py', ((e.clientY / innerHeight) * 2 - 1).toFixed(3));
 });
+/** Embers and ash rising through the lobby: one small 2D canvas, ~60 particles, drawn only while the hub is open
+ *  (stopped when it is hidden or motion is reduced). */
+(function embers() {
+  const c = $('hEmb') as HTMLCanvasElement;
+  const g = c.getContext('2d');
+  if (!g || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  type E = { x: number; y: number; v: number; s: number; w: number; p: number; r: boolean };
+  let E: E[] = [];
+  let W = 0,
+    H = 0,
+    last = 0;
+  const spawn = (y?: number): E => ({ x: Math.random() * W, y: y ?? H + 10, v: 12 + Math.random() * 40, s: 0.6 + Math.random() * 1.8, w: Math.random() * 6.28, p: 0.4 + Math.random() * 1.2, r: Math.random() < 0.75 });
+  const size = () => {
+    const d = Math.min(devicePixelRatio || 1, 1.5);
+    W = c.clientWidth;
+    H = c.clientHeight;
+    c.width = Math.round(W * d);
+    c.height = Math.round(H * d);
+    g.setTransform(d, 0, 0, d, 0, 0);
+    E = Array.from({ length: W < 900 ? 36 : 60 }, () => spawn(Math.random() * H));
+  };
+  const tick = (t: number) => {
+    requestAnimationFrame(tick);
+    if ($('command').hidden || document.hidden) return (last = 0);
+    if (!W || c.clientWidth !== W || c.clientHeight !== H) size();
+    const dt = last ? Math.min(0.05, (t - last) / 1000) : 0;
+    last = t;
+    g.clearRect(0, 0, W, H);
+    g.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < E.length; i++) {
+      const e = E[i];
+      e.y -= e.v * dt;
+      e.w += e.p * dt;
+      e.x += Math.sin(e.w) * 14 * dt;
+      if (e.y < -10) E[i] = spawn();
+      const a = Math.min(1, e.y / H + 0.15) * (0.5 + 0.5 * Math.sin(e.w * 3));
+      g.fillStyle = e.r ? `rgba(255,${120 + ((e.s * 40) | 0)},60,${(a * 0.85).toFixed(3)})` : `rgba(220,220,230,${(a * 0.35).toFixed(3)})`;
+      g.beginPath();
+      g.arc(e.x, e.y, e.s, 0, 6.283);
+      g.fill();
+    }
+  };
+  requestAnimationFrame(tick);
+})();
 /** A white flash as you leave the lobby for the city. */
 function launchFlash() {
   const f = document.createElement('div');
@@ -190,6 +249,7 @@ $('cPlay').addEventListener('click', () => {
   launchFlash();
   $('command').hidden = true;
   document.body.classList.remove('incmd');
+  LOBBY.cover = false;
   if (S.entered) {
     S.mode = 'play';
     S.view = 'city';
@@ -201,6 +261,7 @@ $('cPlay').addEventListener('click', () => {
 $('cChar').addEventListener('click', () => {
   $('command').hidden = true;
   document.body.classList.remove('incmd');
+  LOBBY.cover = false;
   if (S.entered) {
     S.view = 'city';
     S.mode = 'play';

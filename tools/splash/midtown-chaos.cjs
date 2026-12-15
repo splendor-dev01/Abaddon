@@ -12,8 +12,9 @@ const { chromium } = require('playwright');
   await p.waitForFunction(() => document.getElementById('loading')?.hidden === true, null, { timeout: 300000 });
   await wait(1500);
   for (const id of ['#skip', '#joinV', '#cPlay']) { await p.evaluate((s) => { const e = document.querySelector(s); e && e.click(); }, id); await wait(1500); }
-  for (let i = 0; i < 60; i++) { const m = await p.evaluate(() => window.__fl.S.mode); if (m === 'menu') break; if (m === 'flyover') await p.mouse.click(W / 2, H / 2); await wait(1000); }
-  await p.evaluate(() => document.getElementById('goBtn').click()); await wait(4000);
+  // the home screen's Play goes straight to the street once a look is saved; otherwise through the character page
+  for (let i = 0; i < 60; i++) { const m = await p.evaluate(() => window.__fl.S.mode); if (m === 'menu' || m === 'play') break; if (m === 'flyover') await p.mouse.click(W / 2, H / 2); await wait(1000); }
+  await p.evaluate(() => { const g = document.getElementById('goBtn'); if (window.__fl.S.mode === 'menu' && g) g.click(); }); await wait(4000);
   for (let i = 0; i < 40; i++) { const m = await p.evaluate(() => window.__fl.S.mode); if (m === 'play') break; await p.mouse.click(W / 2, H - 40); await wait(1000); }
   const C = JSON.parse(process.env.C || '{}');
   // move there and let the district stream in
@@ -88,6 +89,8 @@ const { chromium } = require('playwright');
       const away = st.at(C.thr ?? 90, 0);
       for (const q of F.PEDS) if (!(st.crowd || []).includes(q) && Math.hypot(q.x - st.x0, q.z - st.z0) < 160) { q.panic = Math.max(q.panic || 0, 3); q.fx = away.x; q.fz = away.z; }
       for (const q of st.crowd || []) { q.fleeT = 999; q.free = true; }
+      if (C.empty) for (const q of F.PEDS) if (Math.hypot(q.x - st.x0, q.z - st.z0) < C.empty) { q.x += 900; q.z += 900; } // C.empty: no one within this many metres (the home-screen backdrop)
+      if (C.empty) for (const f of F.FIGHTERS) if (f !== pl && f.rig && !st.duel.some((d) => d.f === f) && Math.hypot(f.x - st.x0, f.z - st.z0) < C.empty) f.rig.root.visible = false;
       const c = F.camera, ch = C.camH ?? 2.6, back = C.back ?? 6;
       c.position.set(st.x0 - st.fx * back - st.rx * (C.side ?? 1.5), ch, st.z0 - st.fz * back - st.rz * (C.side ?? 1.5));
       if (C.fov && c.fov !== C.fov) { c.fov = C.fov; c.updateProjectionMatrix(); }
