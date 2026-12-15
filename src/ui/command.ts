@@ -130,8 +130,6 @@ function renderHub() {
   const n = renderMissions($('hMis'), () => toCity());
   $('tMis').textContent = `${n} plays · ${st.today}/9 ★ today`;
   $('tGar').textContent = st.garage === null ? 'Cars & showroom' : st.garage + (st.garage === 1 ? ' car' : ' cars');
-  $('hWord').textContent = S.side === 'v' ? 'Destroy' : 'Save';
-  ($('hPor') as HTMLImageElement).src = 'assets/abaddon/splash/' + (S.side === 'v' ? 'shadow' : 'vanguard') + '-cut.webp';
   const w = WARV.war;
   const live1 = CITIES.filter((C) => C[3] === 'battle').length;
   $('tWar').textContent = w ? `${fmtN(w.h)} – ${fmtN(w.v)}` : `${live1} city at war`;
