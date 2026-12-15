@@ -99,6 +99,13 @@ export function fighterLook(sk, side): Look {
   if (set.id === 'street') return streetFighterLook(sk, side);
   if (set.id === 'duo') return duoLook(sk.gd === 1);
   if (set.id === 'faction') {
+    // Hero counterparts keep the same body and animations, with separate white-clothing textures.
+    if (side === 'h') {
+      const female = sk.gd === 1;
+      const base = female ? 'hero_female_white' : 'hero_male_white';
+      ensureBase(base);
+      return { ...duoLook(female), base };
+    }
     // The reference male is the Destroyer faction's male body, loaded on demand.
     if (side === 'v' && sk.gd === 0) {
       ensureBase('male_villain');

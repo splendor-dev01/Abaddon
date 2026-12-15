@@ -376,3 +376,7 @@ sports titles; no assets, logos or colours were copied.
 - The 14 inmates reuse the MakeHuman CC0 bodies in the orange jumpsuit (see the uniforms section). Their daily schedule
   (`src/conflict/yard.ts`) and their poses (`src/characters/acts.ts`: eating, cards, TV, talking, cheering, curls,
   phone, serving, shadow-boxing, squaring up, knocked down) are original to this project. There is no mocap in them.
+
+## White-clothed Hero variants
+
+- `public/assets/characters/hero_male_white.glb` and `hero_female_white.glb` are generated from the project's shipped `male_villain.glb` and `duo_female.glb`, respectively, using `tools/characters/build-white-heroes.py`. Only selected garment base-color textures are recoloured; no external data is added. They inherit the provenance and licences of their source characters.

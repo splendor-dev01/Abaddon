@@ -201,7 +201,7 @@ points, not a sculpt: the likeness is close in colour and features, not exact. T
 it hugs the body more than the drawn jacket and its hood is simpler. Hands, laces and the backpack are lower in detail
 than the drawing.
 
-### Male villain study (not in game)
+### Male villain character
 
 `character-preview/male_villain_working.glb` is an experimental reference-based male with an adjusted nose/jaw,
 smaller twist geometry, visible eyes, open collar and revised cargo pockets. It retains the generated skeleton and
@@ -210,7 +210,7 @@ and rebuild instructions. The male illustration is used as the starting referenc
 
 ### Female reference update and rebuild
 
-The default **female faction body** uses `duo_female`; the male faction body and other wardrobe sets are unchanged.
+The Destroyer faction uses `duo_female` for the female body and `male_villain` for the male body. The Hero faction uses `hero_female_white` and `hero_male_white`, which retain the same respective body, rig and animations with separately generated white garment textures. Other wardrobe sets remain unchanged. Run `tools/characters/build-white-heroes.py` with Pillow/WebP and NumPy to regenerate the white variants from the shipped Destroyer GLBs; skin, eyes, hair, normal/ORM maps and animation data are not recoloured.
 The female version has a reshaped lower face and nose, revised scalp rows, an opened jacket collar, a visible chest mark
 and hoops, forward-facing cargo pockets, slimmer high-top shoes, lighter laces, smaller dark irises, and a relaxed standing idle. This is an approximation of a single front-facing illustration, not an exact sculpt or a
 reconstruction of unseen sides. The previously authored `.blend` and loose `tex/` files predate this update; the
