@@ -6,7 +6,8 @@ import { col } from '../core/util';
 import { inPark } from './land';
 import { addDetail } from './surfaces';
 import { inDistrict } from './district';
-import { EDGES, NODES, ROADS, dashes, rectXZ, ribbon } from './streets';
+import { EDGES, NODES, ROADS, dashes, oneway, rectXZ, ribbon } from './streets';
+import { trimRoadEnds } from './roadMarkings';
 /** The polyline's runs outside the street-level district (sampled every metre), which draws its own roadbed. */
 function outsideDistrict(pts: number[]): number[][] {
   const runs: number[][] = [];
@@ -70,6 +71,16 @@ export function buildRoads() {
         for (const o of [-r.w / 6, r.w / 6]) dashes(M, pts, o, 3, 6, 0.14, 0.075, white);
       }
     }
+  }
+  // Local numbered one-way streets also need lane separation. Use the existing road mesh and paint material;
+  // leave unclassified/two-way streets alone rather than inventing a traffic pattern. Pull the paint back from
+  // each graph endpoint to keep crosswalks and junctions clear. No new meshes or per-frame work.
+  for (const r of ROADS) {
+    if (!r.inD || r.cls !== 3 || r.pts.length < 4) continue;
+    const n = r.pts.length;
+    if (!oneway(r, r.pts[n - 2] - r.pts[0], r.pts[n - 1] - r.pts[1])) continue;
+    const middle = trimRoadEnds(r.pts, 9);
+    if (middle.length >= 4) dashes(M, middle, 0, 3, 6, 0.14, 0.075, white);
   }
   // crosswalks + stop bars at district intersections
   for (const nd of NODES) {

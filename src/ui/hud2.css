@@ -306,6 +306,9 @@ body.hud2 .abaddon-hud .hud-bl>.hx-x{pointer-events:auto}
 #hvCard .bar i{display:block;height:100%;background:linear-gradient(90deg,#4d8cff,#ffcf3f);transition:width .25s linear}
 @media (max-height:500px){#hvCard.mini{top:max(58px,env(safe-area-inset-top));bottom:auto;left:50%;right:auto;transform:translateX(-50%);width:min(460px,56vw);max-height:30vh;padding:8px 12px}#hvCard.mini .sl{margin:2px 0 0;font-size:12px}#hvCard.mini .fine{display:none}#hvCard.mini .sh b{font-size:16px}}
 
+/* The recommended next step is a voluntary map pin, not an automatically accepted mission. */
+.act-i.act-recommend{border-color:rgba(104,172,255,.65);background:rgba(47,143,255,.16)}
+.act-i.act-recommend:hover,.act-i.act-recommend:focus-visible{background:rgba(47,143,255,.27)}
 /* N16: the come-back loop (ui/play-ui.ts) */
 .qplay{margin:14px 0 4px}
 .pl-go{display:flex;flex-direction:column;align-items:flex-start;gap:6px;width:100%;border:0;border-radius:12px;padding:14px 16px;cursor:pointer;text-align:left;

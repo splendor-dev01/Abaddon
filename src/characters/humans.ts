@@ -3,6 +3,7 @@
 // A whole character is drawn with one palette material: each vertex carries a material role (`_role`), and the
 // body carries a region (`_region`) so covered regions can be painted as suit/clothing or hidden.
 import { capImage, capObject } from '../core/texcap';
+import { retryingAssetCache } from './asset-cache';
 import * as T from 'three';
 import { LAYER } from '../environment/shadows';
 import { addRim, contactShadow, placeContactShadow } from './charlook';
@@ -141,7 +142,6 @@ export async function meshoptDecoder() {
 }
 // Downloads start as early as possible (startCharacterDownloads at boot) and run while the city is built; loadHumans
 // then only waits for what is not there yet. Each file is fetched and parsed once.
-const fetching: Record<string, Promise<any>> = {};
 let _loader: Promise<GLTFLoader> | null = null;
 // Phones load the KTX2 copies (tools/characters/ktx2.sh): their textures stay compressed on the graphics chip, so a
 // phone can keep them at full size (WebP ones are cut to 512 px there by core/texcap.ts). ?ktx2=off, the lite mode
@@ -160,17 +160,18 @@ const charLoader = () =>
     }
     return l;
   }));
-function fetchBase(n: string) {
+const fetchBase = retryingAssetCache((n: string) => {
   const url = (ext: string) => import.meta.env.BASE_URL + 'assets/characters/' + n + ext;
-  return (fetching[n] ||= charLoader().then((l) =>
-    KTX2_ON && ktx2
+  return charLoader().then((l) =>
+    // The reference woman has a newer idle in the WebP build; do not load the stale KTX2 variant.
+    KTX2_ON && ktx2 && n !== 'duo_female'
       ? l.loadAsync(url('.ktx2.glb')).catch((e) => {
           console.warn('KTX2 model failed, loading the WebP one: ' + n, e);
           return l.loadAsync(url(CHAR_EXT));
         })
       : l.loadAsync(url(CHAR_EXT)),
-  ));
-}
+  );
+});
 /** The bodies the first screen needs: the faction pair (the player and the bots wear them until their own arrive). */
 export const CORE_BASES = ['hero', 'destroyer'];
 /** Every other body, loaded after the loading screen, one at a time (whoever needs one is re-dressed when it lands). */
@@ -599,7 +600,13 @@ export class Human {
           o.material = this.pieceMat;
           this.pieces[o.name] = o; // node name = Blender object name (set_vanguard, hg_helmet, cape_long...)
         } else if (geo.getAttribute('_region')) {
-          if (Array.isArray(o.material) || !o.material.name.startsWith('Skin')) return; // eyes keep their texture
+          if (Array.isArray(o.material) || !o.material.name.startsWith('Skin')) {
+            // Eyes retain the authored map; a softer glint keeps them from looking like polished plastic.
+            if (!this.standIn && look.base === 'duo_female' && !Array.isArray(o.material) && o.material.name === 'Eye') {
+              (o.material as T.MeshStandardMaterial).roughness = 0.28;
+            }
+            return;
+          }
           this.bodyMat = paletteMaterial(true, o.material.map);
           o.material = this.bodyMat;
           this.body = o;

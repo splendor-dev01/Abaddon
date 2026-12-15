@@ -1050,7 +1050,7 @@ def street_jacket(ctx, name, female, base_off=0.021, decimate=0.5):
     return [jacket, rigid(ctx, name + '_hood', hood, hood_w)]
 
 
-def street_pants(ctx, name, female, high_waist=False):
+def street_pants(ctx, name, female, high_waist=False, duo_pockets=False):
     top = ctx.hip.z + (0.13 if female else 0.07)
     cuff0 = ctx.an.z + 0.035
     regions = (R['pelvis'], R['thigh'], R['shin']) + ((R['torso'],) if high_waist else ())  # high: up over the belly
@@ -1092,12 +1092,20 @@ def street_pants(ctx, name, female, high_waist=False):
             band = _verts(ctx, ['thigh'], lambda c: abs(c.z - zp) < 0.02 and c.x * s > 0)
             ox = max(abs(c.x) for c in band)
             cy = sum(c.y for c in band) / len(band)
-            x = s * (ox + 0.022 + 0.008)
-            add_prim(bm, rl, 'cube', trs(Vector((x, cy - 0.01, zp)), (0.02, 0.14, 0.18)), CLOTH2, bevel=0.008)
-            add_prim(bm, rl, 'cube', trs(Vector((x + s * 0.006, cy - 0.01, zp + 0.08)), (0.016, 0.148, 0.05)),
-                     ACCENT if female else CLOTH2, bevel=0.005)
-            add_prim(bm, rl, 'cube', trs(Vector((x + s * 0.0115, cy + 0.04, zp - 0.05)), (0.004, 0.028, 0.04)),
-                     ACCENT if female else TRIM)  # woven tag
+            if duo_pockets:
+                # Broad, forward-facing cargo pockets and purple flap piping from the character sheet.
+                x, y = s * (ox - 0.020), min(c.y for c in band) - 0.022
+                add_prim(bm, rl, 'cube', trs(Vector((x, y, zp)), (0.075, 0.025, 0.16)), CLOTH2, bevel=0.006)
+                add_prim(bm, rl, 'cube', trs(Vector((x, y - 0.008, zp + 0.065)), (0.079, 0.024, 0.034)), CLOTH2, bevel=0.004)
+                add_prim(bm, rl, 'cube', trs(Vector((x, y - 0.022, zp + 0.050)), (0.078, 0.004, 0.008)), ACCENT if female else CLOTH2)
+                add_prim(bm, rl, 'cube', trs(Vector((x + s * 0.024, y - 0.014, zp - 0.050)), (0.018, 0.004, 0.026)), ACCENT if female else TRIM)
+            else:
+                x = s * (ox + 0.022 + 0.008)
+                add_prim(bm, rl, 'cube', trs(Vector((x, cy - 0.01, zp)), (0.02, 0.14, 0.18)), CLOTH2, bevel=0.008)
+                add_prim(bm, rl, 'cube', trs(Vector((x + s * 0.006, cy - 0.01, zp + 0.08)), (0.016, 0.148, 0.05)),
+                         ACCENT if female else CLOTH2, bevel=0.005)
+                add_prim(bm, rl, 'cube', trs(Vector((x + s * 0.0115, cy + 0.04, zp - 0.05)), (0.004, 0.028, 0.04)),
+                         ACCENT if female else TRIM)  # woven tag
 
     def pocket_w(co):
         return [('LeftUpLeg' if co.x > 0 else 'RightUpLeg', 1.0)]

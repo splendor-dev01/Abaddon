@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import { retryingAssetCache } from '../src/characters/asset-cache.ts';
+let calls = 0;
+const get = retryingAssetCache(async (name) => { calls++; if (calls === 1) throw Error('transient'); return name; }, async () => {});
+const a = get('woman');
+assert.equal(a, get('woman'), 'concurrent requests share a promise');
+assert.equal(await a, 'woman');
+assert.equal(calls, 2, 'one transient error is retried');
+assert.equal(await get('woman'), 'woman');
+assert.equal(calls, 2, 'successful loads are cached');
+let errors = 0;
+const fail = retryingAssetCache(async () => { errors++; throw Error('offline'); }, async () => {});
+await assert.rejects(fail('woman'));
+await assert.rejects(fail('woman'));
+assert.equal(errors, 4, 'a rejected download can be retried on a later request');
+console.log('Character download cache: concurrency, retry and failure recovery verified.');
