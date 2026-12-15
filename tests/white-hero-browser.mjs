@@ -27,6 +27,22 @@ try {
   assert.ok(requests.some(u=>u.includes(`/hero_${gender}_white.glb`)));
   assert.ok(!requests.some(u=>/hero_(male|female)_white\.ktx2\.glb/.test(u)));
   assert.deepEqual(errors,[]);
+  // The generated bodies inherit all tactical armor meshes. Verify that each can actually be
+  // equipped and unequipped by the same Human.setLook path used by the game's wearArmor.
+  const armor = await page.evaluate(async () => {
+   const h=window.__rigs[0].human;
+   const {defaultSkin,fighterLook}=await import('/src/characters/skins.ts');
+   const look=fighterLook({...defaultSkin('h'),gd:h.base.includes('female') ? 1 : 0},'h');
+   const names=['ar_helmet_l','ar_helmet_h','ar_vest_l','ar_vest_h','ar_suit','ar_gloves','ar_legs','ar_boots'];
+   return names.map(name=>{
+    const exists=!!h.pieces[name];
+    h.setLook({...look,pieces:[...look.pieces,name]});
+    const equipped=h.pieces[name]?.visible===true;
+    h.setLook(look);
+    return {name,exists,equipped,unequipped:h.pieces[name]?.visible===false};
+   });
+  });
+  for(const a of armor) assert.ok(a.exists && a.equipped && a.unequipped, `${gender}: armor ${JSON.stringify(a)}`);
   if(!touch){await page.evaluate(()=>document.querySelector('#info').style.display='none');await page.screenshot({path:`.cache/white-hero/${gender}.png`});}
   console.log(`${touch?'touch':'desktop'} ${gender} white hero loaded; faction routing verified`);
   await ctx.close();

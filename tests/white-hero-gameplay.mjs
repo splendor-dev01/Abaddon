@@ -9,6 +9,14 @@ try {
  const p=await browser.newPage({viewport:{width:640,height:360}});
  const errors=[]; p.on('pageerror',e=>errors.push(e.message));
  let failed=0;
+ if (process.env.ABADDON_TEST_LATE_INIT === '1') await p.route('**/src/characters/humans.ts*', async route => {
+  const response=await route.fetch(), source=await response.text();
+  const marker='await loadFabrics();';
+  assert.ok(source.includes(marker), 'late initialization injection point missing');
+  const injected=source.replace(marker, marker+`
+ if (only?.includes('${heroBase}') && !window.__lateInitTestFired) { window.__lateInitTestFired=true; throw new Error('injected late initialization failure'); }`);
+  await route.fulfill({response,body:injected});
+ });
  if (process.env.ABADDON_TEST_RETRY === '1') await p.route('**/assets/characters/hero_*_white.glb', route => { if (failed++ < 2) return route.abort('failed'); return route.continue(); });
  await p.goto(`${base}/?adapt=0`);
  await p.waitForFunction(()=>document.getElementById('loading')?.hidden===true,null,{timeout:240000});
@@ -34,6 +42,7 @@ try {
   f.keys.Space=true;step(6);const jump={y:pl.y,vy:pl.vy};f.keys.Space=false;
   return {mode:f.S.mode,base:pl.rig.human.base,distance,punch,jump,grounder:!!pl.rig._maleStudyGrounder,groundSamples:pl.rig._maleStudyGrounder?.sampleCount,soleRange:[Math.min(...soles),Math.max(...soles)]};
  });
+ if (process.env.ABADDON_TEST_LATE_INIT === '1') assert.equal(await p.evaluate(()=>window.__lateInitTestFired),true,'late initialization failure was not injected');
  if (process.env.ABADDON_TEST_RETRY === '1') assert.ok(failed >= 3, 'stand-in did not retry after both initial loads failed');
  assert.equal(r.mode,'play');assert.equal(r.base,heroBase);assert.ok(r.distance>.1);assert.ok(r.grounder && r.groundSamples > 2);assert.ok(r.soleRange[0]>-0.03 && r.soleRange[1]<0.03, `gameplay sole range ${r.soleRange}`);assert.equal(r.punch.kind,'p1');assert.equal(r.punch.clip,'punch');assert.ok(r.punch.seq>r.punch.previous);assert.ok(r.jump.y>0);assert.deepEqual(errors,[]);
  console.log('Hero gameplay smoke:',JSON.stringify(r));

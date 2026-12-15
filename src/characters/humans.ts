@@ -245,8 +245,15 @@ export function ensureBase(name: string): boolean {
       onBaseLoaded.forEach((fn) => fn(name));
     })
     .catch((e) => {
-      console.warn('Could not load character ' + name, e);
-      // Retry while a selected male is still drawn as a stand-in, without creating a busy download loop.
+      console.warn('Could not fully initialize character ' + name, e);
+      // A later, nonessential initialization step can fail after the base was published. In that
+      // case it is usable already: re-dress its stand-ins rather than retrying a base that is loaded.
+      if (BASES[name]) {
+        retryDelay.delete(name);
+        onBaseLoaded.forEach((fn) => fn(name));
+        return;
+      }
+      // Retry while a selected character is still drawn as a stand-in, without a busy download loop.
       if (name === 'male_villain' || name === 'hero_male_white' || name === 'hero_female_white') {
         const ms = retryDelay.get(name) || 5000;
         retryDelay.set(name, Math.min(ms * 2, 60000));
