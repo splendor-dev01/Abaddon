@@ -209,36 +209,36 @@ body.hud2 .abaddon-hud .hud-bl>.hx-x{pointer-events:auto}
 .act-i.act-done{border-color:rgba(245,197,66,.45);background:rgba(245,197,66,.08);opacity:1}
 
 /* ---------------------------------------------------------------- The Strip (src/vehicles/strip-ui.ts) */
-#stripCard,#soloCard,#shopCard,#hvCard{position:fixed;right:max(14px,env(safe-area-inset-right));top:50%;transform:translateY(-50%);width:min(360px,calc(100vw - 28px));max-height:84vh;overflow:auto;z-index:41;
+#stripCard,#soloCard,#shopCard,#hvCard,#plCard{position:fixed;right:max(14px,env(safe-area-inset-right));top:50%;transform:translateY(-50%);width:min(360px,calc(100vw - 28px));max-height:84vh;overflow:auto;z-index:41;
   background:linear-gradient(180deg,rgba(28,22,10,.95),rgba(10,10,14,.94));border:1px solid rgba(255,201,74,.42);border-radius:14px;color:#eef1f7;
   font:13px/1.4 var(--body,system-ui);padding:12px 14px 14px;box-shadow:0 14px 44px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,236,170,.12)}
-#stripCard[hidden],#soloCard[hidden],#shopCard[hidden],#hvCard[hidden]{display:none}
-#stripCard .sh,#soloCard .sh,#shopCard .sh,#hvCard .sh{display:flex;align-items:baseline;gap:8px;margin-bottom:6px}
-#stripCard .sh b,#soloCard .sh b,#shopCard .sh b,#hvCard .sh b{font:900 20px/1 var(--display);letter-spacing:.08em;background:linear-gradient(180deg,var(--gold-1),var(--gold-2) 50%,var(--gold-3));-webkit-background-clip:text;background-clip:text;color:transparent}
-#stripCard .sh small,#soloCard .sh small,#shopCard .sh small,#hvCard .sh small{flex:1;color:#b9a77a;font-size:11px}
-#stripCard .sh button,#soloCard .sh button,#shopCard .sh button,#hvCard .sh button{background:none;border:0;color:#d9dce4;font-size:22px;line-height:1;cursor:pointer;padding:0 4px}
-#stripCard .sl,#soloCard .sl,#shopCard .sl,#hvCard .sl{margin:4px 0 8px;color:#d7dbe6}
-#stripCard .sk,#soloCard .sk,#shopCard .sk,#hvCard .sk{margin:8px 0 4px;font:800 11px/1 var(--display);letter-spacing:.14em;text-transform:uppercase;color:#b9a77a}
-#stripCard .chips,#soloCard .chips,#shopCard .chips,#hvCard .chips{display:flex;flex-wrap:wrap;gap:6px}
-#stripCard .chip,#soloCard .chip,#shopCard .chip,#hvCard .chip{min-height:34px;padding:0 11px;border-radius:9px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:#eef1f7;font:700 13px/1 var(--body,system-ui);cursor:pointer}
-#stripCard .chip.on,#soloCard .chip.on,#shopCard .chip.on,#hvCard .chip.on{border-color:#ffcf3f;background:rgba(255,207,63,.2);color:#fff3c4}
-#stripCard .chip:disabled,#soloCard .chip:disabled,#shopCard .chip:disabled,#hvCard .chip:disabled{opacity:.38;cursor:default}
-#stripCard .pot,#soloCard .pot,#shopCard .pot,#hvCard .pot{margin:10px 0 8px;font-size:14px}
-#stripCard .pot b,#soloCard .pot b,#shopCard .pot b,#hvCard .pot b{color:#ffcf3f;font:900 18px/1 var(--display)}
-#stripCard .go,#soloCard .go,#shopCard .go,#hvCard .go{width:100%;min-height:42px;border-radius:10px;border:0;background:linear-gradient(180deg,#ffd75a,#e09a12);color:#1d1404;font:900 15px/1 var(--display);letter-spacing:.06em;cursor:pointer}
-#stripCard .go:disabled,#soloCard .go:disabled,#shopCard .go:disabled,#hvCard .go:disabled{opacity:.45;cursor:default}
-#stripCard .ghost,#soloCard .ghost,#shopCard .ghost,#hvCard .ghost{min-height:38px;padding:0 12px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:none;color:#e5e8ef;font:700 13px/1 var(--body,system-ui);cursor:pointer}
-#stripCard .row,#soloCard .row,#shopCard .row,#hvCard .row{display:flex;gap:8px;flex-wrap:wrap}
-#stripCard .row .go,#soloCard .row .go,#shopCard .row .go,#hvCard .row .go{flex:1}
-#stripCard .rl,#soloCard .rl,#shopCard .rl,#hvCard .rl{list-style:none;margin:6px 0 10px;padding:0}
-#stripCard .rl li,#soloCard .rl li,#shopCard .rl li,#hvCard .rl li{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;background:rgba(255,255,255,.04);margin:3px 0}
-#stripCard .rl li span,#soloCard .rl li span,#shopCard .rl li span,#hvCard .rl li span{flex:1;font-weight:700}
-#stripCard .rl li.win,#soloCard .rl li.win,#shopCard .rl li.win,#hvCard .rl li.win{background:rgba(255,207,63,.16);border:1px solid rgba(255,207,63,.45)}
-#stripCard .rl em,#soloCard .rl em,#shopCard .rl em,#hvCard .rl em{font-style:normal;font-size:11px;padding:2px 6px;border-radius:6px}
-#stripCard .rl em.h,#soloCard .rl em.h,#shopCard .rl em.h,#hvCard .rl em.h{background:rgba(61,123,255,.22);color:#bcd2ff}
-#stripCard .rl em.v,#soloCard .rl em.v,#shopCard .rl em.v,#hvCard .rl em.v{background:rgba(255,51,72,.2);color:#ffc0c6}
-#stripCard .rl small,#soloCard .rl small,#shopCard .rl small,#hvCard .rl small{color:#b8bfcc;font-variant-numeric:tabular-nums}
-#stripCard .fine,#soloCard .fine,#shopCard .fine,#hvCard .fine{margin:8px 0 0;color:#8f97a6;font-size:11px}
+#stripCard[hidden],#soloCard[hidden],#shopCard[hidden],#hvCard[hidden],#plCard[hidden]{display:none}
+#stripCard .sh,#soloCard .sh,#shopCard .sh,#hvCard .sh,#plCard .sh{display:flex;align-items:baseline;gap:8px;margin-bottom:6px}
+#stripCard .sh b,#soloCard .sh b,#shopCard .sh b,#hvCard .sh b,#plCard .sh b{font:900 20px/1 var(--display);letter-spacing:.08em;background:linear-gradient(180deg,var(--gold-1),var(--gold-2) 50%,var(--gold-3));-webkit-background-clip:text;background-clip:text;color:transparent}
+#stripCard .sh small,#soloCard .sh small,#shopCard .sh small,#hvCard .sh small,#plCard .sh small{flex:1;color:#b9a77a;font-size:11px}
+#stripCard .sh button,#soloCard .sh button,#shopCard .sh button,#hvCard .sh button,#plCard .sh button{background:none;border:0;color:#d9dce4;font-size:22px;line-height:1;cursor:pointer;padding:0 4px}
+#stripCard .sl,#soloCard .sl,#shopCard .sl,#hvCard .sl,#plCard .sl{margin:4px 0 8px;color:#d7dbe6}
+#stripCard .sk,#soloCard .sk,#shopCard .sk,#hvCard .sk,#plCard .sk{margin:8px 0 4px;font:800 11px/1 var(--display);letter-spacing:.14em;text-transform:uppercase;color:#b9a77a}
+#stripCard .chips,#soloCard .chips,#shopCard .chips,#hvCard .chips,#plCard .chips{display:flex;flex-wrap:wrap;gap:6px}
+#stripCard .chip,#soloCard .chip,#shopCard .chip,#hvCard .chip,#plCard .chip{min-height:34px;padding:0 11px;border-radius:9px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:#eef1f7;font:700 13px/1 var(--body,system-ui);cursor:pointer}
+#stripCard .chip.on,#soloCard .chip.on,#shopCard .chip.on,#hvCard .chip.on,#plCard .chip.on{border-color:#ffcf3f;background:rgba(255,207,63,.2);color:#fff3c4}
+#stripCard .chip:disabled,#soloCard .chip:disabled,#shopCard .chip:disabled,#hvCard .chip:disabled,#plCard .chip:disabled{opacity:.38;cursor:default}
+#stripCard .pot,#soloCard .pot,#shopCard .pot,#hvCard .pot,#plCard .pot{margin:10px 0 8px;font-size:14px}
+#stripCard .pot b,#soloCard .pot b,#shopCard .pot b,#hvCard .pot b,#plCard .pot b{color:#ffcf3f;font:900 18px/1 var(--display)}
+#stripCard .go,#soloCard .go,#shopCard .go,#hvCard .go,#plCard .go{width:100%;min-height:42px;border-radius:10px;border:0;background:linear-gradient(180deg,#ffd75a,#e09a12);color:#1d1404;font:900 15px/1 var(--display);letter-spacing:.06em;cursor:pointer}
+#stripCard .go:disabled,#soloCard .go:disabled,#shopCard .go:disabled,#hvCard .go:disabled,#plCard .go:disabled{opacity:.45;cursor:default}
+#stripCard .ghost,#soloCard .ghost,#shopCard .ghost,#hvCard .ghost,#plCard .ghost{min-height:38px;padding:0 12px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:none;color:#e5e8ef;font:700 13px/1 var(--body,system-ui);cursor:pointer}
+#stripCard .row,#soloCard .row,#shopCard .row,#hvCard .row,#plCard .row{display:flex;gap:8px;flex-wrap:wrap}
+#stripCard .row .go,#soloCard .row .go,#shopCard .row .go,#hvCard .row .go,#plCard .row .go{flex:1}
+#stripCard .rl,#soloCard .rl,#shopCard .rl,#hvCard .rl,#plCard .rl{list-style:none;margin:6px 0 10px;padding:0}
+#stripCard .rl li,#soloCard .rl li,#shopCard .rl li,#hvCard .rl li,#plCard .rl li{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;background:rgba(255,255,255,.04);margin:3px 0}
+#stripCard .rl li span,#soloCard .rl li span,#shopCard .rl li span,#hvCard .rl li span,#plCard .rl li span{flex:1;font-weight:700}
+#stripCard .rl li.win,#soloCard .rl li.win,#shopCard .rl li.win,#hvCard .rl li.win,#plCard .rl li.win{background:rgba(255,207,63,.16);border:1px solid rgba(255,207,63,.45)}
+#stripCard .rl em,#soloCard .rl em,#shopCard .rl em,#hvCard .rl em,#plCard .rl em{font-style:normal;font-size:11px;padding:2px 6px;border-radius:6px}
+#stripCard .rl em.h,#soloCard .rl em.h,#shopCard .rl em.h,#hvCard .rl em.h,#plCard .rl em.h{background:rgba(61,123,255,.22);color:#bcd2ff}
+#stripCard .rl em.v,#soloCard .rl em.v,#shopCard .rl em.v,#hvCard .rl em.v,#plCard .rl em.v{background:rgba(255,51,72,.2);color:#ffc0c6}
+#stripCard .rl small,#soloCard .rl small,#shopCard .rl small,#hvCard .rl small,#plCard .rl small{color:#b8bfcc;font-variant-numeric:tabular-nums}
+#stripCard .fine,#soloCard .fine,#shopCard .fine,#hvCard .fine,#plCard .fine{margin:8px 0 0;color:#8f97a6;font-size:11px}
 #stripLights{position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:42;display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:18px;background:rgba(6,6,8,.82);border:1px solid rgba(255,255,255,.14);pointer-events:none}
 #stripLights[hidden]{display:none}
 #stripLights i{width:34px;height:34px;border-radius:50%;background:#2a0b0b;box-shadow:inset 0 2px 6px rgba(0,0,0,.6)}
@@ -251,7 +251,7 @@ body.hud2 .abaddon-hud .hud-bl>.hx-x{pointer-events:auto}
 #stripHud b small{font-size:14px;color:#b9a77a}
 #stripHud sup{font-size:12px}
 #stripHud em{font-style:normal;color:#ff8a8a}
-@media (max-height:500px){#stripCard,#soloCard,#shopCard,#hvCard{top:auto;bottom:max(10px,env(safe-area-inset-bottom));transform:none;max-height:calc(100vh - 20px);width:min(330px,calc(100vw - 28px))}#stripLights{top:14%}}
+@media (max-height:500px){#stripCard,#soloCard,#shopCard,#hvCard,#plCard{top:auto;bottom:max(10px,env(safe-area-inset-bottom));transform:none;max-height:calc(100vh - 20px);width:min(330px,calc(100vw - 28px))}#stripLights{top:14%}}
 
 /* ---------------------------------------------------------------- solo activities (src/ui/solo-ui.ts) */
 #soloCard{border-color:rgba(181,108,255,.45);background:linear-gradient(180deg,rgba(22,14,32,.95),rgba(10,10,14,.94))}
@@ -288,18 +288,18 @@ body.hud2 .abaddon-hud .hud-bl>.hx-x{pointer-events:auto}
 @media (max-height:500px){.dance-grid{grid-template-columns:1fr 1fr 1fr}.dance-i.hot{grid-column:1/-1}.dance-sheet{top:calc(var(--st,0px) + 52px);max-height:calc(100vh - 64px)}.dance-chip{top:calc(var(--st,0px) + 48px)}}
 
 /* stores (stores-ui.ts): item rows with the price on the button */
-#shopCard .rows,#hvCard .rows{display:flex;flex-direction:column;gap:6px;margin:6px 0 8px}
-#shopCard .it,#hvCard .it{display:flex;align-items:center;gap:10px;padding:7px 8px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08)}
-#shopCard .it>span,#hvCard .it>span{flex:1;color:#eef1f7;font:700 14px/1.2 var(--body,system-ui)}
-#shopCard .it small,#hvCard .it small{display:block;color:#a9afbd;font:500 11px/1.3 var(--body,system-ui);margin-top:2px}
-#shopCard .it .go,#hvCard .it .go{width:auto;min-width:72px;margin:0;min-height:36px;padding:0 12px}
-#shopCard .it em,#hvCard .it em{font:800 11px/1 var(--display);letter-spacing:.12em;text-transform:uppercase;color:#ffcf3f;font-style:normal}
-#shopCard .sw,#hvCard .sw{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:3px;vertical-align:-1px;border:1px solid rgba(255,255,255,.3)}
-#shopCard .go.alt,#hvCard .go.alt{margin-top:6px}
+#shopCard .rows,#hvCard .rows,#plCard .rows{display:flex;flex-direction:column;gap:6px;margin:6px 0 8px}
+#shopCard .it,#hvCard .it,#plCard .it{display:flex;align-items:center;gap:10px;padding:7px 8px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08)}
+#shopCard .it>span,#hvCard .it>span,#plCard .it>span{flex:1;color:#eef1f7;font:700 14px/1.2 var(--body,system-ui)}
+#shopCard .it small,#hvCard .it small,#plCard .it small{display:block;color:#a9afbd;font:500 11px/1.3 var(--body,system-ui);margin-top:2px}
+#shopCard .it .go,#hvCard .it .go,#plCard .it .go{width:auto;min-width:72px;margin:0;min-height:36px;padding:0 12px}
+#shopCard .it em,#hvCard .it em,#plCard .it em{font:800 11px/1 var(--display);letter-spacing:.12em;text-transform:uppercase;color:#ffcf3f;font-style:normal}
+#shopCard .sw,#hvCard .sw,#plCard .sw{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:3px;vertical-align:-1px;border:1px solid rgba(255,255,255,.3)}
+#shopCard .go.alt,#hvCard .go.alt,#plCard .go.alt{margin-top:6px}
 .preset.bought span::after{content:" · bought";color:#ffcf3f;font-weight:700}
-#shopCard .go.alt,#hvCard .go.alt{background:rgba(255,255,255,.08);color:#eef1f7;border:1px solid rgba(255,255,255,.2)}
+#shopCard .go.alt,#hvCard .go.alt,#plCard .go.alt{background:rgba(255,255,255,.08);color:#eef1f7;border:1px solid rgba(255,255,255,.2)}
 /* the shop card stays clear of the weapon card in the bottom right */
-@media (min-height:501px){#shopCard,#hvCard{top:214px;transform:none;max-height:calc(100vh - 390px)}}
+@media (min-height:501px){#shopCard,#hvCard,#plCard{top:214px;transform:none;max-height:calc(100vh - 390px)}}
 
 /* N7: the storefront card (havoc-ui.ts) */
 #hvCard .bar{height:12px;border-radius:6px;background:rgba(255,255,255,.1);overflow:hidden;margin:6px 0 2px}
@@ -309,3 +309,243 @@ body.hud2 .abaddon-hud .hud-bl>.hx-x{pointer-events:auto}
 /* The recommended next step is a voluntary map pin, not an automatically accepted mission. */
 .act-i.act-recommend{border-color:rgba(104,172,255,.65);background:rgba(47,143,255,.16)}
 .act-i.act-recommend:hover,.act-i.act-recommend:focus-visible{background:rgba(47,143,255,.27)}
+/* N16: the come-back loop (ui/play-ui.ts) */
+.qplay{margin:14px 0 4px}
+.pl-go{display:flex;flex-direction:column;align-items:flex-start;gap:6px;width:100%;border:0;border-radius:12px;padding:14px 16px;cursor:pointer;text-align:left;
+  background:linear-gradient(180deg,#ffd75a,#e09a12);color:#1d1404;box-shadow:0 6px 24px rgba(255,190,40,.25);animation:plPulse 2.4s ease-in-out infinite}
+.pl-go b{font:900 30px/1 var(--display);letter-spacing:.1em}
+.pl-go span{font:600 12px/1.25 var(--body);opacity:.85}
+@keyframes plPulse{0%,100%{box-shadow:0 6px 24px rgba(255,190,40,.22)}50%{box-shadow:0 6px 34px rgba(255,190,40,.5)}}
+@media (prefers-reduced-motion:reduce){.pl-go{animation:none}}
+.pl-feat{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
+.pl-f{display:flex;flex-direction:column;gap:3px;text-align:left;border-radius:10px;padding:8px;cursor:pointer;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.14);color:#eef1f7}
+.pl-f b{font:700 12px/1.15 var(--body)}
+.pl-f small{font-size:10px;line-height:1.25;color:var(--dim);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.pl-st{color:#ffcf3f;letter-spacing:.05em;font-size:13px}
+.pl-st i{font-style:normal;color:rgba(255,255,255,.22)}
+.pl-lad{margin-top:10px;padding:10px 12px;border-radius:10px;background:rgba(255,207,63,.07);border:1px solid rgba(255,207,63,.25)}
+.pl-lt{display:flex;align-items:baseline;gap:10px}
+.pl-lt b{font:900 20px/1 var(--display);color:#ffcf3f}
+.pl-lt span{font-size:12px;color:#e8e1cc}
+.pl-lt em{font-style:normal;color:#ffe08a;font-weight:700}
+.pl-bar{height:8px;border-radius:4px;background:rgba(255,255,255,.1);overflow:hidden;margin-top:8px}
+.pl-bar i{display:block;height:100%;background:linear-gradient(90deg,#e09a12,#ffe08a)}
+.pl-lad small{display:block;margin-top:6px;font-size:11px;color:#b9a77a}
+.pl-sess{margin:8px 0 0;font-size:12px;color:var(--dim)}
+.pl-sess b{color:#eef1f7;margin-right:6px}
+@media (max-width:820px){.pl-feat{grid-template-columns:1fr 1fr 1fr}.pl-f small{display:none}.pl-go b{font-size:24px}}
+#plStrip{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 98px);transform:translateX(-50%);z-index:40;display:flex;align-items:center;gap:10px;
+  padding:6px 6px 6px 14px;border-radius:999px;background:rgba(8,10,16,.82);border:1px solid rgba(255,207,63,.35);color:#eef1f7;font:600 13px/1 var(--body);
+  max-width:calc(100vw - 260px);white-space:nowrap;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+#plStrip[hidden]{display:none}
+#plStrip.feat{border-color:rgba(255,207,63,.8)}
+#plStrip b{color:#ffcf3f;font-weight:800;overflow:hidden;text-overflow:ellipsis}
+#plStrip span{color:#c9cfdb;overflow:hidden;text-overflow:ellipsis}
+#plStrip em{font-style:normal;font-variant-numeric:tabular-nums;font-weight:800;color:#fff}
+#plStrip button{border:0;border-radius:999px;padding:6px 10px;background:rgba(255,255,255,.12);color:#eef1f7;font:700 12px/1 var(--body);cursor:pointer}
+@media (max-height:500px){#plStrip{top:calc(env(safe-area-inset-top,0px) + 94px);font-size:11px;gap:7px;max-width:calc(100vw - 330px)}#plStrip span{display:none}}
+#plCard .pl-big{text-align:center;margin:6px 0 2px}
+#plCard .pl-big .pl-st{font-size:44px;letter-spacing:.12em;text-shadow:0 0 18px rgba(255,207,63,.45)}
+#plCard .pl-pb{font-style:normal;color:#1d1404;background:#ffcf3f;border-radius:4px;padding:1px 6px;font-weight:800;font-size:11px;margin-left:6px}
+#plCard .pl-un{margin:6px 0;padding:6px 8px;border-radius:8px;background:rgba(255,207,63,.12);color:#ffe08a;font-weight:700;font-size:13px}
+#plCard .pl-btns{display:flex;gap:8px;margin-top:8px}
+#plCard .pl-btns .go{flex:1}
+#plCard .go.alt{background:rgba(255,255,255,.08);color:#eef1f7;border:1px solid rgba(255,255,255,.2);margin-top:0}
+body.incmd #plStrip,body.incmd #plCard,body.incmd #pulsePill,body.incmd #pad,body.incmd #steer,body.incmd #gunHud,body.incmd #wreckBar,body.incmd #joyZone{display:none!important}
+
+/* N18: the phone (ui/phone-ui.ts) */
+#phone{position:fixed;right:max(14px,env(safe-area-inset-right));top:50%;transform:translateY(-50%);z-index:46;width:min(340px,calc(100vw - 28px));max-height:min(640px,calc(100vh - 24px));overflow:auto;
+  padding:12px 14px 16px;border-radius:28px;background:linear-gradient(180deg,#141821,#0b0e14);border:2px solid #2b3040;box-shadow:0 20px 60px rgba(0,0,0,.55),inset 0 0 0 1px rgba(255,255,255,.04);color:#eef1f7;font:500 13px/1.35 var(--body)}
+#phone[hidden]{display:none}
+#phone:before{content:'';display:block;width:64px;height:5px;border-radius:3px;background:#2b3040;margin:0 auto 10px}
+.ph-top{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.ph-top b{flex:1;text-align:center;font:800 15px/1 var(--body);letter-spacing:.02em}
+.ph-top button,.ph-top span{width:30px;height:30px;border-radius:50%;border:0;background:rgba(255,255,255,.08);color:#eef1f7;font-size:18px;line-height:1;cursor:pointer}
+.ph-top span{background:none}
+.ph-bal{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.ph-bal div{padding:10px;border-radius:14px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08)}
+.ph-bal small{display:block;font-size:11px;color:#9aa3b5}
+.ph-bal b{display:block;margin-top:3px;font:900 20px/1 var(--display);color:#ffd75a;font-variant-numeric:tabular-nums}
+.ph-apps{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:6px 0}
+.ph-app{display:flex;flex-direction:column;align-items:center;gap:6px;border:0;background:none;color:#eef1f7;font:600 11.5px/1.2 var(--body);cursor:pointer;padding:6px 0}
+.ph-app i{width:52px;height:52px;border-radius:14px;display:block;background-position:center;background-repeat:no-repeat;background-size:26px;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+.ph-app i.bank{background-color:#1f6f4a;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'%3E%3Cpath d='M12 2 2 7v2h20V7zM4 11h3v7H4zm6.5 0h3v7h-3zM17 11h3v7h-3zM2 20h20v2H2z'/%3E%3C/svg%3E")}
+.ph-app i.send{background-color:#2f5fd0;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'%3E%3Cpath d='M2 21 23 12 2 3v7l15 2-15 2z'/%3E%3C/svg%3E")}
+.ph-app i.hist{background-color:#6b4bd0;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'%3E%3Cpath d='M4 5h16v2H4zm0 6h16v2H4zm0 6h10v2H4z'/%3E%3C/svg%3E")}
+.ph-note{font-size:12px;color:#9aa3b5;margin:8px 2px}
+.ph-at{margin:0 0 8px;padding:9px 11px;border-radius:12px;background:rgba(61,220,132,.1);border:1px solid rgba(61,220,132,.35)}
+.ph-at.off{background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.1);color:#c9cfdb}
+.ph-at small{color:#9aa3b5}
+.ph-l{display:block;margin:8px 0 4px;font-size:11px;color:#9aa3b5}
+.ph-l input,.ph-l select{display:block;width:100%;margin-top:4px;padding:10px 12px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:#fff;font:700 16px/1.2 var(--body)}
+.ph-l select option{color:#111}
+.ph-chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+.ph-chips button{border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);color:#eef1f7;border-radius:999px;padding:6px 10px;font:600 12px/1 var(--body);cursor:pointer}
+.ph-two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ph-go{width:100%;min-height:44px;border:0;border-radius:12px;background:linear-gradient(180deg,#ffd75a,#e09a12);color:#1d1404;font:900 14px/1 var(--display);letter-spacing:.05em;cursor:pointer}
+.ph-go:disabled{opacity:.4;cursor:default}
+.ph-go.alt{background:rgba(255,255,255,.08);color:#eef1f7;border:1px solid rgba(255,255,255,.18);margin-bottom:6px;font-family:var(--body);letter-spacing:0}
+.ph-go.warn{background:linear-gradient(180deg,#ff9b5a,#e0561a)}
+.ph-msg{margin:10px 0 0;padding:8px 10px;border-radius:10px;font-weight:700}
+.ph-msg.ok{background:rgba(61,220,132,.14);color:#8ff0bb}
+.ph-msg.no{background:rgba(255,80,80,.14);color:#ffaaaa}
+.ph-led{list-style:none;margin:0;padding:0}
+.ph-led li{display:flex;align-items:center;gap:8px;padding:8px 2px;border-bottom:1px solid rgba(255,255,255,.06)}
+.ph-led li span{flex:1;min-width:0}
+.ph-led li b{display:block;font-size:13px}
+.ph-led li small{display:block;font-size:11px;color:#9aa3b5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ph-led em{font-style:normal;font-weight:800;font-variant-numeric:tabular-nums}
+.ph-led em.pos{color:#7fe3a8}.ph-led em.neg{color:#ff9f9f}
+@media (max-height:500px){#phone{top:max(6px,env(safe-area-inset-top));transform:none;max-height:calc(100vh - 12px);border-radius:20px;padding:8px 12px 12px}#phone:before{display:none}.ph-bal b{font-size:17px}}
+body.incmd #phone{display:none!important}
+/* the phone takes the right side: the other side cards wait behind it until it is put away */
+body.phone-open #shopCard,body.phone-open #soloCard,body.phone-open #hvCard,body.phone-open #stripCard,body.phone-open #plCard,body.phone-open #actSheet{display:none!important}
+
+/* W1: the bullet camera (src/combat/killcam.ts): letterbox bars, a dark vignette, a cold tint while the x-ray shows */
+#kcam { position: fixed; inset: 0; z-index: 95; pointer-events: none; opacity: 0; transition: opacity .18s; }
+#kcam.on { opacity: 1; pointer-events: auto; }
+#kcam .kb { position: absolute; left: 0; right: 0; height: 11vh; background: #000; transition: transform .28s cubic-bezier(.2,.8,.2,1); }
+#kcam .kb.t { top: 0; transform: translateY(-100%); }
+#kcam .kb.b { bottom: 0; transform: translateY(100%); }
+#kcam.on .kb { transform: none; }
+#kcam .kv { position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 45%, rgba(0,0,0,.55) 100%); transition: background .2s; }
+#kcam.xr .kv { background: radial-gradient(ellipse at center, rgba(10,40,80,.12) 30%, rgba(2,10,24,.82) 100%); }
+#kcam .kl { position: absolute; left: 50%; bottom: calc(11vh + 18px); transform: translateX(-50%); font: 800 clamp(18px, 3.2vw, 34px)/1 system-ui, sans-serif; letter-spacing: .32em; color: #fff; text-shadow: 0 2px 14px rgba(0,0,0,.8); opacity: 0; transition: opacity .2s .25s; }
+#kcam.on .kl { opacity: .92; }
+#kcam .ks { position: absolute; right: 18px; bottom: calc(11vh - 30px); font: 600 12px system-ui, sans-serif; color: rgba(255,255,255,.6); letter-spacing: .08em; }
+body.killcam #hud, body.killcam #touch, body.killcam #abaddon-hud, body.killcam #gunHud, body.killcam #pad, body.killcam #steer, body.killcam #hxQuick, body.killcam #plStrip, body.killcam #pulsePill, body.killcam #mini, body.killcam #cwPrompt, body.killcam #vehPrompt, body.killcam #vehHud, body.killcam #shopCard, body.killcam #soloCard, body.killcam #hvCard, body.killcam #stripCard, body.killcam #plCard, body.killcam #actSheet, body.killcam #phone { opacity: 0 !important; transition: opacity .15s; pointer-events: none; }
+
+/* W2: the edges of the screen pulse red as the player's health runs low (combat/meleefx.ts) */
+#pain { position: fixed; inset: 0; z-index: 20; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, rgba(120,0,0,0) 48%, rgba(130,0,0,.55) 82%, rgba(90,0,0,.85) 100%); }
+
+/* W3: refill and spare lives beside the health bar */
+#hxLife{display:flex;gap:6px;align-items:center;pointer-events:auto}
+#hxLife[hidden]{display:none}
+#hxLife.float{position:fixed;top:calc(env(safe-area-inset-top,0px) + 70px);left:14px;z-index:41}
+#hxLife button{position:relative;display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 9px;border-radius:13px;border:1px solid rgba(255,255,255,.22);
+  background:rgba(6,9,16,.72);color:#eef1f7;font:800 12px/1 var(--display,system-ui);cursor:pointer;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.35);touch-action:manipulation}
+#hxLife button[hidden]{display:none}
+#hxLife .lf-rf{border-color:rgba(110,245,154,.6)}
+#hxLife .lf-ic{font-size:16px;color:#6ef59a;margin-top:-1px}
+#hxLife .lf-rf b{font-variant-numeric:tabular-nums}
+#hxLife .lf-cd{position:absolute;inset:0;background:conic-gradient(rgba(110,245,154,.28) calc(var(--p,1)*360deg),transparent 0);opacity:0;pointer-events:none}
+#hxLife .lf-rf.cool .lf-cd{opacity:1}
+#hxLife .lf-rf.cool{color:#9aa3b5;border-color:rgba(255,255,255,.18)}
+#hxLife .lf-rf.urgent{border-color:#ff6470;background:rgba(120,14,24,.78);animation:lfPulse .8s ease-in-out infinite}
+#hxLife .lf-rf.urgent .lf-ic{color:#fff}
+#hxLife button.poor{opacity:.55}
+#hxLife .lf-lv{border-color:rgba(255,211,106,.55)}
+#hxLife .lf-ht{color:#ff5a6e;font-size:14px}
+#hxLife .lf-lv.none .lf-ht{color:#7d8496}
+#hxLife .lf-lv small{color:#ffd36a;font-size:10.5px;font-weight:800}
+#hxLife .lf-lv.got{animation:lfGot .6s cubic-bezier(.2,.9,.3,1.4)}
+@keyframes lfPulse{0%,100%{box-shadow:0 0 0 0 rgba(255,80,96,.6)}50%{box-shadow:0 0 0 6px rgba(255,80,96,0)}}
+@keyframes lfGot{0%{transform:scale(1)}40%{transform:scale(1.25)}100%{transform:scale(1)}}
+#lifeFlash{position:fixed;inset:0;pointer-events:none;z-index:90;display:flex;align-items:center;justify-content:center;opacity:0}
+#lifeFlash.go.refill{background:radial-gradient(ellipse at center,transparent 45%,rgba(80,255,150,.35));animation:lfFade .7s ease-out forwards}
+#lifeFlash.go.life{background:radial-gradient(ellipse at center,rgba(255,225,140,.35),rgba(255,190,60,.15) 60%,transparent);animation:lfHold 1.6s linear forwards}
+#lifeFlash b{font:900 clamp(34px,7vw,76px)/1 var(--display,system-ui);letter-spacing:.14em;color:#fff3cf;text-shadow:0 0 24px rgba(255,190,60,.9),0 3px 0 rgba(0,0,0,.5)}
+#lifeFlash.go.life b{animation:lfRise 1.6s cubic-bezier(.2,.9,.3,1) forwards}
+@keyframes lfHold{0%,65%{opacity:1}100%{opacity:0}}
+@keyframes lfFade{0%{opacity:1}100%{opacity:0}}
+@keyframes lfRise{0%{transform:scale(1.6);opacity:0}15%{transform:scale(1);opacity:1}70%{opacity:1}100%{transform:translateY(-30px);opacity:0}}
+body.killcam #hxLife{opacity:0;pointer-events:none}
+@media (max-height:500px){#hxLife button{height:24px;padding:0 8px;font-size:11px}}
+@media (prefers-reduced-motion:reduce){#hxLife .lf-rf.urgent,#hxLife .lf-lv.got,#lifeFlash.go.life b{animation:none!important}}
+
+/* W4: shield buttons beside the weapon slots */
+#shBar{display:flex;gap:8px;pointer-events:auto}
+#shBar[hidden]{display:none}
+#shBar .sh-b{position:relative;width:46px;height:46px;padding:10px;border-radius:12px;border:1.5px solid rgba(255,255,255,.2);
+  background:radial-gradient(circle at 50% 35%,rgba(40,46,66,.88),rgba(8,10,16,.8));color:#dfe6f3;cursor:pointer;overflow:hidden;touch-action:none}
+#shBar .sh-b[hidden]{display:none}
+#shBar .sh-b svg{position:relative;width:100%;height:100%;display:block}
+#shBar .sh-ring{position:absolute;inset:0;border-radius:inherit;background:conic-gradient(var(--sh-c,#8fc8ff) calc(var(--p,1)*360deg),transparent 0);opacity:0;pointer-events:none}
+#shBar .sh-b.up{--sh-c:rgba(143,200,255,.45);border-color:#8fc8ff;color:#fff;box-shadow:0 0 0 3px rgba(143,200,255,.22),0 0 18px rgba(143,200,255,.45)}
+body.vil #shBar .sh-b.up{--sh-c:rgba(255,107,120,.45);border-color:#ff6b78;box-shadow:0 0 0 3px rgba(255,107,120,.22),0 0 18px rgba(255,107,120,.45)}
+#shBar .sh-b.up .sh-ring,#shBar .sh-b.cool .sh-ring{opacity:1}
+#shBar .sh-b.cool{--sh-c:rgba(255,255,255,.14);color:#7d8496}
+#shBar .sh-b b{position:absolute;left:0;right:0;bottom:2px;font:800 10px/1 var(--display,system-ui);text-align:center;color:#fff;text-shadow:0 1px 2px #000}
+#shBar .sh-b em{position:absolute;right:2px;top:2px;font:700 9px/1 var(--display,system-ui);font-style:normal;color:rgba(255,255,255,.5)}
+.wh.touch #shBar .sh-b{width:40px;height:40px;padding:8px}
+.wh.touch #shBar .sh-b em{display:none}
+body.killcam #shBar{opacity:0;pointer-events:none}
+/* W5: the grenade button (same look as the shield buttons) */
+#fragBar{display:flex;pointer-events:auto}
+#fragBar[hidden]{display:none}
+#fragBar .sh-b{position:relative;width:46px;height:46px;padding:10px;border-radius:12px;border:1.5px solid rgba(255,190,110,.35);
+  background:radial-gradient(circle at 50% 35%,rgba(52,56,40,.9),rgba(10,12,8,.82));color:#e8e2cf;cursor:pointer;overflow:hidden;touch-action:none}
+#fragBar .sh-b svg{position:relative;width:100%;height:100%;display:block}
+#fragBar .sh-b b{position:absolute;left:0;right:0;bottom:2px;font:800 10px/1 var(--display,system-ui);text-align:center;color:#fff;text-shadow:0 1px 2px #000}
+#fragBar .sh-b em{position:absolute;right:2px;top:2px;font:700 9px/1 var(--display,system-ui);font-style:normal;color:rgba(255,255,255,.5)}
+#fragBar .sh-b.thr{animation:fragThr .5s ease-out}
+@keyframes fragThr{0%{transform:scale(.86);box-shadow:0 0 0 0 rgba(255,170,80,.6)}100%{transform:scale(1);box-shadow:0 0 0 12px rgba(255,170,80,0)}}
+.wh.touch #fragBar .sh-b{width:40px;height:40px;padding:8px}
+.wh.touch #fragBar .sh-b em{display:none}
+body.killcam #fragBar{opacity:0;pointer-events:none}
+
+/* W6: how wrecked the city is, under the score */
+#wreckBar{position:fixed;left:50%;top:calc(var(--st,0px) + 48px);transform:translateX(-50%);z-index:29;display:flex;align-items:center;gap:7px;padding:4px 10px 4px 8px;border-radius:999px;
+  background:rgba(10,8,8,.74);border:1px solid rgba(255,140,60,.38);color:#ffc89a;font:700 11px/1 var(--display,system-ui);letter-spacing:.06em;text-transform:uppercase;pointer-events:none}
+#wreckBar[hidden]{display:none}
+#wreckBar svg{width:13px;height:13px;color:#ff8a3a}
+#wreckBar .wt{position:relative;width:90px;height:5px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden}
+#wreckBar .wt i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:linear-gradient(90deg,#ffb04a,#ff5a1f)}
+#wreckBar b{font-variant-numeric:tabular-nums;color:#fff;min-width:28px;text-align:right}
+#wreckBar.hot{border-color:rgba(255,90,40,.7);box-shadow:0 0 14px rgba(255,80,30,.35)}
+#wreckBar.hot svg{animation:wrFlick .5s infinite alternate}
+#wreckBar.fallen{background:rgba(70,6,10,.86);border-color:#ff3b4a;color:#fff;animation:wrPulse 1.4s ease-in-out infinite}
+#wreckBar.fallen .wt i{background:linear-gradient(90deg,#ff3b4a,#b3001b)}
+@keyframes wrFlick{from{opacity:.65;transform:scale(.92)}to{opacity:1;transform:scale(1.08)}}
+@keyframes wrPulse{50%{box-shadow:0 0 22px rgba(255,40,60,.6)}}
+body.killcam #wreckBar{opacity:0}
+/* the event pill moves down under the damage meter */
+body.hud2.wrecked #pulsePill{top:calc(var(--st,0px) + 76px)}
+#hvCard .go.burn{background:linear-gradient(180deg,#ff8a3a,#d9431a);color:#fff;border-color:#ff9a55}
+#hvCard .bar.burn i{background:linear-gradient(90deg,#ffb04a,#ff3b1f)}
+
+/* W7: what the Hero's crowd is shouting, over their heads */
+#fanBubble{position:fixed;z-index:14;transform:translate(-50%,-100%);pointer-events:none;padding:5px 12px;border-radius:14px;
+  font:800 15px/1.1 var(--display,system-ui);letter-spacing:.06em;white-space:nowrap;color:#fff;background:rgba(20,40,80,.72);
+  border:1px solid rgba(140,190,255,.6);text-shadow:0 1px 2px rgba(0,0,0,.6);box-shadow:0 4px 18px rgba(0,0,0,.3)}
+#fanBubble[hidden]{display:none}
+#fanBubble::after{content:'';position:absolute;left:50%;bottom:-6px;margin-left:-6px;border:6px solid transparent;border-bottom:0;border-top-color:rgba(140,190,255,.6)}
+#fanBubble.chant{animation:fanBeat .32s ease-in-out infinite alternate}
+#fanBubble.cheer{background:rgba(30,90,60,.78);border-color:#7fe3a8;font-size:17px}
+#fanBubble.boo{background:rgba(90,16,22,.8);border-color:#ff6b78;color:#ffd6da}
+#fanBubble.boo::after{border-top-color:#ff6b78}
+@keyframes fanBeat{from{transform:translate(-50%,-100%) scale(1)}to{transform:translate(-50%,-100%) scale(1.08)}}
+body.touch #fanBubble{font-size:12px;padding:4px 9px}
+body.killcam #fanBubble{display:none}
+
+/* W8: the Dawnstone button (beside the grenade button), with the ring that fills while it is held up */
+#relicBar{display:flex;justify-content:flex-end;margin-bottom:6px;pointer-events:auto}
+#relicBar[hidden]{display:none}
+#relicBar .sh-b{position:relative;display:flex;align-items:center;gap:6px;padding:6px 10px 6px 8px;border-radius:999px;background:rgba(36,26,12,.8);
+  border:1px solid rgba(232,196,106,.7);color:#ffe3a0;font:800 12px/1 var(--display,system-ui);cursor:pointer}
+#relicBar .sh-b svg{width:20px;height:20px}
+#relicBar .sh-b em{font-style:normal;font-size:10px;opacity:.6}
+#relicBar .sh-b .rg{position:absolute;inset:-3px;border-radius:999px;pointer-events:none;opacity:0;
+  background:conic-gradient(#ffd56a var(--k,0deg),transparent 0);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+  -webkit-mask-composite:xor;mask-composite:exclude;padding:3px}
+#relicBar .sh-b.on{box-shadow:0 0 18px rgba(255,200,90,.7);color:#fff}
+#relicBar .sh-b.on .rg{opacity:1}
+#relicBar .sh-b.on svg{animation:relicPulse .6s ease-in-out infinite alternate}
+@keyframes relicPulse{from{filter:drop-shadow(0 0 2px #ffcf6a)}to{filter:drop-shadow(0 0 9px #ffe9a8)}}
+#relicFlash{position:fixed;inset:0;z-index:40;pointer-events:none;opacity:0;background:radial-gradient(circle at 50% 55%,rgba(255,246,214,.95),rgba(255,206,110,.55) 45%,rgba(255,180,80,0) 80%)}
+#relicFlash.go{animation:relicFlash 1.6s ease-out}
+@keyframes relicFlash{0%{opacity:0}8%{opacity:1}100%{opacity:0}}
+body.touch #relicBar .sh-b em{display:none}
+
+/* W9: a broke Hero asks the street for help */
+body.hud2 #donateBtn{position:fixed;left:14px;top:calc(var(--st,0px) + 108px);z-index:31;display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:7px 13px 7px 12px;border-radius:12px;border:1px solid rgba(120,220,150,.55);background:linear-gradient(180deg,rgba(18,60,34,.92),rgba(10,36,20,.92));color:#d9ffe4;font:600 13px/1.15 Inter,system-ui,sans-serif;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.35);animation:dnPulse 2.2s ease-in-out infinite;pointer-events:auto}
+body.hud2 #donateBtn[hidden]{display:none}
+body.hud2 #donateBtn b{font-weight:700;letter-spacing:.02em}
+body.hud2 #donateBtn em{font-style:normal;font-size:11px;opacity:.75}
+body.hud2 #donateBtn.on{border-color:#ffd77a;background:linear-gradient(180deg,rgba(70,52,10,.94),rgba(40,28,4,.94));color:#ffe9b0;animation:none}
+body.hud2 #donateBtn.on em{font-size:15px;opacity:1;color:#ffd75a;font-weight:800}
+body.hud2 #donateBtn.off{opacity:.6;animation:none;filter:saturate(.4)}
+body.hud2.wrecked #donateBtn{top:calc(var(--st,0px) + 140px)}
+@keyframes dnPulse{0%,100%{box-shadow:0 4px 14px rgba(0,0,0,.35),0 0 0 0 rgba(110,230,150,.0)}50%{box-shadow:0 4px 14px rgba(0,0,0,.35),0 0 0 6px rgba(110,230,150,.18)}}
+.giftPop{position:fixed;z-index:40;transform:translate(-50%,-50%);color:#ffe066;font:800 22px/1 Oswald,Inter,system-ui,sans-serif;text-shadow:0 2px 6px rgba(0,0,0,.7),0 0 12px rgba(255,200,60,.5);pointer-events:none;animation:giftUp 1.6s ease-out forwards}
+@keyframes giftUp{0%{opacity:0;transform:translate(-50%,-30%) scale(.7)}15%{opacity:1;transform:translate(-50%,-60%) scale(1.1)}100%{opacity:0;transform:translate(-50%,-260%) scale(1)}}

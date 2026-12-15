@@ -166,9 +166,9 @@ function streetFighterLook(sk, side): Look {
 }
 
 /**
- * The Hero (Team Save the World), after the "Choose your side" key art: black hooded tactical jacket with blue panels
- * and a white front panel, white-and-blue shoulder plates, white rolled cuffs, black gloves with blue plates, black
- * cargo trousers with blue pockets, knee pads, blue high-tops with glowing soles. Built by tools/characters/faction.py;
+ * The Hero (Team Save the World): the same clean tactical cut as the Destroyer, in white. White hooded tactical jacket
+ * with a white front panel, silver shoulder plates and pocket panels, thin blue piping, white cargo trousers, knee
+ * pads, white gloves with silver plates, white high-tops with glowing soles. Built by tools/characters/faction.py;
  * roles as described there (CLOTH is the metal hardware).
  */
 export function heroLook(female = false): Look {
@@ -177,16 +177,16 @@ export function heroLook(female = false): Look {
     pieces: female ? ['hero_outfit', 'hero_hair', 'mh_brows', 'mh_lashes'] : ['hero_outfit', 'hero_hair', 'hero_beard', 'mh_brows', 'mh_lashes'],
     colors: {
       SKIN: '#5b3a29',
-      SUIT: '#121318', // jacket
-      ARMOR: '#1d5fe6', // blue panels, shoulder plate rims, pockets, sneaker uppers
+      SUIT: '#e9ecf1', // jacket
+      ARMOR: '#aeb6c2', // silver panels, shoulder plate rims, pockets, sneaker uppers
       ACCENT: '#3d8bff', // piping, hood lining
-      TRIM: '#e8ebf0', // white front panel, cuffs, shoulder plates
+      TRIM: '#f6f7f9', // white front panel, cuffs, shoulder plates
       GLOW: '#59b8ff', // soles, shoulder strip
-      CLOTH: '#a3a9b2', // buckles, zip, snaps
-      CLOTH2: '#141519', // cargo trousers
-      LEATHER: '#0f1013', // gloves, belt, harness
+      CLOTH: '#8f96a0', // buckles, zip, snaps
+      CLOTH2: '#dde1e7', // cargo trousers
+      LEATHER: '#c9ced6', // gloves, belt, harness
       HAIR: '#0b0908',
-      DARK: '#08090b',
+      DARK: '#2a2d33',
     },
     rm: { SUIT: [0.72, 0], ARMOR: [0.45, 0.05], ACCENT: [0.5, 0], TRIM: [0.55, 0], CLOTH: [0.3, 0.9], CLOTH2: [0.84, 0], LEATHER: [0.45, 0.05], HAIR: [0.62, 0], DARK: [0.8, 0] },
     rawSkin: true,

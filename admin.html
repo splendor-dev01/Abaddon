@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ABADDON Admin — Player Statistics</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <h1>ABADDON ADMIN</h1>
+    <p class="sub">Player Statistics</p>
+  </div>
+  <div class="top-right">
+    <span id="updated" class="updated" hidden></span>
+    <button id="refresh" class="btn" type="button" hidden>Refresh</button>
+    <button id="signout" class="btn btn-quiet" type="button" hidden>Sign out</button>
+  </div>
+</header>
+
+<div id="stale" class="stale" hidden role="status"></div>
+
+<main>
+  <section id="signin" class="signin" hidden>
+    <div class="signin-card">
+      <h2>Administrator sign in</h2>
+      <p class="signin-note">Authorized administrator accounts only. This dashboard is private.</p>
+      <form id="signin-form" novalidate>
+        <label for="email">Email</label>
+        <input id="email" name="email" type="email" autocomplete="username" spellcheck="false" required>
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+        <button class="btn btn-primary" type="submit" id="signin-submit">Sign in</button>
+        <p id="signin-msg" class="signin-msg" role="alert"></p>
+      </form>
+    </div>
+  </section>
+
+  <section id="cards" class="cards" hidden aria-label="Player statistics">
+    <article class="card">
+      <h2>Active Players</h2>
+      <div class="value" data-key="active_players">&mdash;</div>
+      <p class="note">Currently online</p>
+    </article>
+    <article class="card">
+      <h2>All-Time Players</h2>
+      <div class="value" data-key="all_time_players">&mdash;</div>
+      <p class="note">Played the game</p>
+    </article>
+    <article class="card">
+      <h2>All-Time Villains</h2>
+      <div class="value" data-key="all_time_villains">&mdash;</div>
+      <p class="note">Registered villains</p>
+    </article>
+    <article class="card">
+      <h2>Active Villains</h2>
+      <div class="value" data-key="active_villains">&mdash;</div>
+      <p class="note">Currently online</p>
+    </article>
+    <article class="card">
+      <h2>All-Time Heroes</h2>
+      <div class="value" data-key="all_time_heroes">&mdash;</div>
+      <p class="note">Registered heroes</p>
+    </article>
+    <article class="card">
+      <h2>Active Heroes</h2>
+      <div class="value" data-key="active_heroes">&mdash;</div>
+      <p class="note">Currently online</p>
+    </article>
+    <article class="card">
+      <h2>Active Accounts</h2>
+      <div class="value" data-key="active_accounts">&mdash;</div>
+      <p class="note">In good standing</p>
+    </article>
+    <article class="card">
+      <h2>All-Time Traffic</h2>
+      <div class="value" data-key="all_time_traffic">&mdash;</div>
+      <p class="note">Opened the game (incl. splash)</p>
+    </article>
+  </section>
+</main>
+
+<footer>ABADDON Admin &middot; Private &mdash; authorized administrators only</footer>
+<script type="module" src="/src/admin/main.ts"></script>
+</body>
+</html>

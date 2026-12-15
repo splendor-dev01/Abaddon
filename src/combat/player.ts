@@ -59,6 +59,8 @@ export function playerInput(f, dt) {
     keys.KeyQ = false;
     keys.ControlLeft = false;
   }
+  // W4: a hand (or foot) still hurting from a combat shield throws nothing
+  if (input.aim && (f.ouchT || 0) > 0) input.aim = null;
   if (input.aim && !f.atk && f.dodge <= 0 && f.hurt <= 0) {
     const q = input.aim;
     input.aim = null;
@@ -72,8 +74,9 @@ export function playerInput(f, dt) {
       autoAim(f);
       let k = q;
       if (q === 'p') {
-        k = f.combo === 0 ? 'p1' : f.combo === 1 ? 'p2' : 'k';
-        f.combo = (f.combo + 1) % 3;
+        // W2: a four-blow chain, as a fighter throws it: jab, cross, hook, then the roundhouse kick
+        k = f.combo === 0 ? 'p1' : f.combo === 1 ? 'p2' : f.combo === 2 ? 'hk' : 'k';
+        f.combo = (f.combo + 1) % 4;
         f.comboT = 0.9;
       }
       startAttack(f, k);
@@ -112,4 +115,7 @@ export function autoAim(f) {
     }
   }
   if (best) f.yaw = Math.atan2(best.x - f.x, best.z - f.z);
+  // W2: the opponent the player squared up to is marked on the ground for a few seconds (passers-by are not)
+  f.lock = best && best.cw !== undefined ? best : best && FIGHTERS.includes(best) ? best : null;
+  f.lockT = f.lock ? 3 : 0;
 }

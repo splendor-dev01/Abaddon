@@ -109,13 +109,17 @@ Shipped and live, among others:
   low.
 - **N7 Havoc** (commit `bcd593c`, deployed): the GL-40, 14 destructible storefronts, fire spread, three firehouses
   and a red rescue engine, Hero rebuilds, daily pay cap. Details in `docs/product/HAVOC.md`.
+- **N16 come-back loop** (shipped after this prompt was first written): one-tap PLAY on the home screen, eight
+  3-6 minute plays with 1-3 server-measured stars, an unlock ladder, three featured plays a day, no streak penalty
+  (day bonus and welcome back instead). Details in `docs/product/COMEBACK_LOOP.md`. **Skip Stage 1 below; start at
+  Stage 2 (N18).**
 
 ## 5. What you must build, in this order
 
 Ship each stage completely before starting the next: rules, client, tests, docs, PC and phone screenshots, commit,
 push, verified deploy. Then move on.
 
-### Stage 1 — N16: the come-back loop
+### Stage 1 — N16: the come-back loop (DONE: see `docs/product/COMEBACK_LOOP.md`)
 
 Goal, in the owner's words: "the psychology here is not to make them feel like they have another WORK to do, rather
 a game they enjoy playing is waiting for them and they immediately want to go and play it." Short, fun, rewarding

@@ -1,13 +1,19 @@
 import { readFileSync } from 'node:fs';
 // Scenario tests for the City War rules (src/conflict/rules.ts). Run: node --experimental-strip-types tests/citywar-rules.test.ts
-import { Authority, CFG, EMOTES, DAILY, dailyFor, dayOf, CONVOY_ROUTE, CHOP, DEALER, EVENTS, EXTRACTS, FOOD, GARAGES, IMPOUND, MODS, PATROL, PRECINCT, PRICES, PRISON, SITES, cleanGarage, guardSees } from '../src/conflict/rules.ts';
+import { RECOIL, SHIELDS, cleanShd } from '../src/conflict/shields.ts';
+import { Authority, CFG, EMOTES, DAILY, dailyFor, dayOf, CONVOY_ROUTE, CHOP, DEALER, EVENTS, EXTRACTS, FOOD, GARAGES, IMPOUND, MODS, PATROL, PRECINCT, PRICES, PRISON, SITES, cleanGarage, guardSees, refillPrice } from '../src/conflict/rules.ts';
 import { badName, cleanText } from '../src/conflict/filter.ts';
 import { COPS } from '../src/conflict/cops.ts';
 import { CYCLE, INMATE_N, YARD, YARD_CFG, inmateAt, inmatePos } from '../src/conflict/yard.ts';
 import { CAMERAS, LANDMARKS, RANKS, SHOPS, SOLO, TAG_SPOTS, cleanSolo, rankOf, safeOf, xpFor, xpOf } from '../src/conflict/solo.ts';
-import { HOMES, LOOKS, SNACKS, STORE, STORES, TIX_TABLE, cleanShop } from '../src/conflict/stores.ts';
+import { FRAG, HOMES, LOOKS, SNACKS, STORE, STORES, TIX_TABLE, cleanShop, homePrice } from '../src/conflict/stores.ts';
 import { WEAPONS, ARMORS } from '../src/conflict/arms.ts';
-import { FIREHOUSES, HAVOC, HSITES, havocOf } from '../src/conflict/havoc.ts';
+import { ECON, ATMS, BANKS, bankView, cleanBank, econ } from '../src/conflict/econ.ts';
+import { CB, LADDER, PLAYS, cleanCb, featuredFor, needOf, playDef, playEvent, sideId, starsFor } from '../src/conflict/comeback.ts';
+import { BLAST, FIREHOUSES, FUSE, HAVOC, HSITES, PLACES, RUIN, TOWERS, devastation, havocOf } from '../src/conflict/havoc.ts';
+import { SCAR, scarAt } from '../src/conflict/scars.ts';
+import { RELIC } from '../src/conflict/relic.ts';
+import { DONATE } from '../src/conflict/donate.ts';
 import { STRIP, curveDist, curveTime, laneXZ, onStrip } from '../src/conflict/strip.ts';
 import { BREAKIN, classForSlot, slotKey, tierForSlot } from '../src/vehicles/specs.ts';
 import { AVE_T, ST_S, fromGrid, nextWaypoint, roadName, snapRoad, toGrid } from '../src/vehicles/grid.ts';
@@ -1485,7 +1491,7 @@ section('Launch: daily contracts and the day streak, paid only by the authority'
   const p = A.s.players.h;
   const day0 = dayOf(A.s.now);
   run(A, 1);
-  ok(p.stats.dly?.day === day0 && p.stats.streak === 1, 'the first day starts a streak of 1');
+  ok(p.stats.dly?.day === day0 && p.stats.days === 1, 'the first day played is counted');
   const today = dailyFor(day0);
   ok(today.length === 3 && new Set(today.map((c) => c.stat)).size === 3, 'three different contracts a day');
   ok(dailyFor(day0).map((c) => c.k).join() === today.map((c) => c.k).join(), 'the same for everyone on a day');
@@ -1499,17 +1505,20 @@ section('Launch: daily contracts and the day streak, paid only by the authority'
   ok(p.cash === cash + c.pay && p.stats.dly!.done.includes(c.k), `done: +${c.pay}`);
   run(A, 2);
   ok(p.cash === cash + c.pay, 'and paid once');
-  // next day while playing: streak 2 and its bonus; a fresh set of contracts
+  // N16: no streak to lose. The next day pays a little; a gap pays a welcome back, never a penalty
   const c2 = p.cash;
   A.tick(A.s.now + 86400);
   run(A, 1);
-  ok(p.stats.streak === 2 && p.cash === c2 + CFG.streakPay * 2, `day two in a row: +${CFG.streakPay * 2}`);
+  ok(p.stats.days === 2 && p.cash === c2 + CFG.dayPay, `a new day played: +${CFG.dayPay} (days ${p.stats.days}, got ${p.cash - c2})`);
   ok(p.stats.dly!.day === day0 + 1 && p.stats.dly!.done.length === 0, 'new contracts for the new day');
-  // a missed day: the streak starts again, no bonus
   const c3 = p.cash;
   A.tick(A.s.now + 2 * 86400);
   run(A, 1);
-  ok(p.stats.streak === 1 && p.cash === c3, 'a missed day resets the streak without a bonus');
+  ok(p.stats.days === 3 && p.cash === c3 + CFG.dayPay, 'one missed day costs nothing: the same day bonus');
+  const c4 = p.cash;
+  A.tick(A.s.now + 5 * 86400);
+  run(A, 1);
+  ok(p.stats.days === 4 && p.cash === c4 + CFG.welcomeBack, `back after days away: welcome back +${CFG.welcomeBack}`);
   // offline: the day does not advance
   p.online = false;
   const d = p.stats.dly!.day;
@@ -2268,6 +2277,661 @@ section('Havoc: the launcher, storefronts that burn, the fire department, Heroes
   const vw = A.view('h') as any;
   ok(vw.havoc && typeof vw.havoc.sites === 'object' && Array.isArray(vw.havoc.engines), 'the view carries storefronts and engines');
   ok(HSITES.every((a, i) => HSITES.every((b, j) => i === j || Math.hypot(a.x - b.x, a.z - b.z) > 60)), 'storefronts are on different corners');
+}
+
+section('N16: the come-back loop (plays, stars, the ladder, featured days)');
+{
+  // the day's featured plays: three different ones, the same all day, not the same every day
+  const d0 = 20000;
+  const f0 = featuredFor(d0);
+  ok(f0.length === 3 && new Set(f0).size === 3, 'three different featured plays a day');
+  ok(featuredFor(d0).join() === f0.join(), 'the same for everyone all day');
+  let differs = 0;
+  for (let k = 1; k <= 7; k++) if (featuredFor(d0 + k).join() !== f0.join()) differs++;
+  ok(differs >= 6, `the featured plays change from day to day (${differs}/7 days differ)`);
+  ok(f0.every((id) => playDef(sideId(id, 'h')) && playDef(sideId(id, 'v'))), 'every featured slot is a real play for both sides');
+  // star thresholds
+  const tt = playDef('ev:tt11')!;
+  const e = EVENTS.find((q) => q.id === 'tt11')!;
+  ok(starsFor(tt, e.gold) === 3 && starsFor(tt, e.par) === 2 && starsFor(tt, e.par + 1) === 1 && starsFor(tt, e.par * 2 + 1) === 0 && starsFor(tt, 0) === 0, 'timed events: gold 3, par 2, finished 1');
+  const cam = playDef('cam')!;
+  ok(starsFor(cam, 79) === 0 && starsFor(cam, 80) === 1 && starsFor(cam, 110) === 2 && starsFor(cam, 200) === 3, 'speed trap: 80, 110, 140 km/h');
+  ok(needOf(playDef('ev:drift')!).lower === false && needOf(tt).lower === true, 'drift scores count up, times count down');
+  ok(PLAYS.every((q) => q.secs >= 180 && q.secs <= 360), 'every play lasts 3 to 6 minutes');
+
+  const A = mk(16);
+  const tp = (q: any, x: number, z: number) => { q.x = x; q.z = z; q.pt = A.s.now; };
+  A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  const p = A.s.players.v;
+  run(A, 1);
+  p.cash = 1000;
+  // nothing a client sends is a result: unknown kinds refused, extra fields ignored
+  ok(!A.cmd('v', { t: 'play', k: 'done' as any, id: 'tags' }).ok, 'a client cannot report a result');
+  ok(!A.cmd('v', { t: 'play', k: 'go', id: 'scrub' }).ok, 'a Hero play is refused to a Destroyer');
+  const r1 = A.cmd('v', { t: 'play', k: 'go', id: 'tags', m: 99, stars: 3 } as any);
+  ok(r1.ok && p.play && p.play.id === 'tags' && p.play.m === 0, 'started; forged measure and stars ignored');
+  ok(!A.cmd('v', { t: 'play', k: 'go', id: 'marks' }).ok, 'one play at a time');
+  const feat = featuredFor(Math.floor(A.s.now / 86400)).map((id) => sideId(id, 'v')).includes('tags');
+  const per = CB.starPay * (feat ? CB.featMult : 1);
+  // the authority's own stat counts: two boxes is not yet three stars
+  const c0 = p.cash;
+  p.stats.tags = (p.stats.tags || 0) + 2;
+  run(A, 1);
+  ok(p.play && p.play.m === 2, 'two boxes counted, still running');
+  p.stats.tags += 1;
+  run(A, 1);
+  ok(!p.play && p.stats.cb!.s.tags === 3 && p.stats.stars === 3, 'three boxes: three stars, the play ends');
+  ok(p.cash === c0 + 3 * per, `paid for three new stars: +$${3 * per}${feat ? ' (featured, doubled)' : ''}`);
+  // the first rung (3 stars) is granted once, into the bank
+  ok(p.stats.cb!.u.includes('c3'), 'the 3-star rung is granted');
+  const bank0 = (p as any).econ ? (p as any).econ.bank : 0;
+  void bank0;
+  // no double claim: the same play again today adds no stars and no pay
+  const c1 = p.cash;
+  A.cmd('v', { t: 'play', k: 'go', id: 'tags' });
+  p.stats.tags += 3;
+  run(A, 1);
+  ok(p.stats.stars === 3 && p.cash === c1 && p.stats.cb!.n === 2, 'three stars again today: nothing more to claim');
+  // time up with nothing done: no stars, no penalty
+  const c2 = p.cash;
+  A.cmd('v', { t: 'play', k: 'go', id: 'marks' });
+  run(A, playDef('marks')!.secs + 1);
+  ok(!p.play && p.cash === c2 && !p.stats.cb!.s.marks, 'time up empty-handed: no stars, nothing taken');
+  // quit any time, nothing lost
+  A.cmd('v', { t: 'play', k: 'go', id: 'jobs' });
+  ok(A.cmd('v', { t: 'play', k: 'quit' }).ok && !p.play, 'quit: the play is dropped');
+  // a driving event finished by the authority's own clock: stars from its time
+  A.cmd('v', { t: 'play', k: 'go', id: 'ev:tt11' });
+  playEvent(A, p, 'loop', 10, 0);
+  ok(p.play && p.play.id === 'ev:tt11', 'a different event does not count');
+  playEvent(A, p, 'tt11', e.gold - 1, 0);
+  ok(!p.play && p.stats.cb!.s['ev:tt11'] === 3 && p.stats.cb!.pb['ev:tt11'] === e.gold - 1 && p.stats.stars === 6, 'sprint under gold: three stars and a best time');
+  // 6 stars: the Graphite colourway is in the wardrobe, not for sale in a shop
+  ok(p.stats.shop!.looks.includes('graphite'), 'the 6-star rung puts Graphite in the wardrobe');
+  const g = LOOKS.find((l) => l.id === 'graphite')!;
+  ok(g.star === 6 && LADDER.some((r) => r.id === 'graphite' && r.at === 6), 'the look and the rung agree');
+  const clo = STORES.find((q) => q.kind === 'clothes')!;
+  tp(p, clo.x + 2, clo.z);
+  const gold = LOOKS.find((l) => l.id === 'goldleaf')!;
+  p.cash = 99999;
+  ok(!A.cmd('v', { t: 'shop', id: clo.id, k: 'look', item: gold.id }).ok && !p.stats.shop!.looks.includes('goldleaf'), 'a star look cannot be bought');
+  // a new day: the stars of the day start again, lifetime stars stay
+  A.tick(A.s.now + 86400);
+  A.cmd('v', { t: 'play', k: 'go', id: 'tags' });
+  p.stats.tags += 1;
+  run(A, playDef('tags')!.secs + 1);
+  ok(p.stats.stars === 7 && p.stats.cb!.s.tags === 1, 'a new day: the play counts again');
+  // one tap: the authority picks, never the play just done when another is open
+  const r2 = A.cmd('v', { t: 'play', k: 'go', not: 'tags' });
+  ok(r2.ok && p.play && p.play.id !== 'tags', `one tap picked ${p.play?.id}`);
+  A.cmd('v', { t: 'play', k: 'quit' });
+  // the ladder: the home discount, the gun rung, titles; each granted once
+  p.stats.stars = 45;
+  run(A, 0.2);
+  A.cmd('v', { t: 'play', k: 'go', id: 'jobs' });
+  A.cmd('v', { t: 'play', k: 'quit' });
+  const climbAll = () => { A.cmd('v', { t: 'play', k: 'go', id: 'marks' }); run(A, playDef('marks')!.secs + 1); };
+  climbAll();
+  ok(['regular', 'c15', 'goldleaf', 'home10', 'gl'].every((id) => p.stats.cb!.u.includes(id)), 'the rungs up to 42 stars are granted');
+  ok(p.stats.cb!.t === 'regular' && p.stats.shop!.guns.includes('gl'), 'title set and the GL-40 is owned');
+  const u = p.stats.cb!.u.length;
+  climbAll();
+  ok(p.stats.cb!.u.length === u, 'rungs are granted once');
+  ok(homePrice(p, HOMES[0]) === Math.round(HOMES[0].price * 0.9), 'the home discount applies');
+  // saved records are cleaned on load
+  const cl = cleanCb({ d: 5, s: { tags: 9, bogus: 3, marks: 2 }, pb: { cam: -4, 'ev:tt11': 50 }, u: ['c3', 'nope'], t: 'headliner', n: 'x' });
+  ok(cl.s.tags === undefined && cl.s.marks === 2 && !('bogus' in cl.s) && cl.pb.cam === undefined && cl.pb['ev:tt11'] === 50 && cl.u.join() === 'c3' && cl.t === '' && cl.n === 0, 'a saved record keeps only known ids and sane numbers');
+  // the view carries the play in progress to its owner only
+  A.cmd('v', { t: 'play', k: 'go', id: 'jobs' });
+  const vw = A.view('v') as any;
+  ok(vw.players.v.play && vw.players.v.play.id === 'jobs', 'the owner sees the play and its clock');
+  A.cmd('h', { t: 'join', name: 'Ace', side: 'h' });
+  ok(!(A.view('h') as any).players.v.play, 'other players do not');
+}
+
+section('N18: the banking app (deposit, withdraw, transfers; idempotent, never negative)');
+{
+  const A = mk(18);
+  A.cmd('h', { t: 'join', name: 'Ace', side: 'h' });
+  A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  run(A, 1);
+  const h = A.s.players.h, v = A.s.players.v;
+  const tp = (q: any, x: number, z: number) => { q.x = x; q.z = z; q.pt = A.s.now; };
+  let n = 0;
+  const rid = () => 'r' + (++n).toString().padStart(6, '0');
+  const B = (id: string, c: any) => A.cmd(id, { t: 'bank', ...c }) as any;
+  h.cash = 500;
+  // deposits and withdrawals need a bank or an ATM
+  tp(h, BANKS[0].x + 40, BANKS[0].z);
+  ok(!B('h', { k: 'deposit', amt: 100, rid: rid() }).ok, 'no deposit away from a bank or ATM');
+  ok(!B('h', { k: 'deposit', amt: 100 }).ok && !B('h', { k: 'deposit', amt: 100, rid: 'x' }).ok, 'a request without a proper request id is refused');
+  tp(h, BANKS[0].x, BANKS[0].z);
+  const r1 = rid();
+  const d1 = B('h', { k: 'deposit', amt: 300, rid: r1 });
+  ok(d1.ok && h.cash === 200 && econ(A, h).bank === 300, 'deposit at a bank: $300 moved, no fee');
+  // the same request again (a retried tap, a resent message): the same answer, nothing moves twice
+  const d2 = B('h', { k: 'deposit', amt: 300, rid: r1 });
+  ok(d2.ok && d2.again && h.cash === 200 && econ(A, h).bank === 300, 'the same request id twice moves the money once');
+  ok(!B('h', { k: 'deposit', amt: 201, rid: rid() }).ok && h.cash === 200, 'cannot deposit more than you carry');
+  ok(!B('h', { k: 'withdraw', amt: 301, rid: rid() }).ok && econ(A, h).bank === 300, 'cannot withdraw more than the balance');
+  ok(!B('h', { k: 'deposit', amt: -50, rid: rid() }).ok && !B('h', { k: 'deposit', amt: 'lots', rid: rid() }).ok && !B('h', { k: 'withdraw', amt: 0, rid: rid() }).ok, 'negative, zero and junk amounts refused');
+  ok(B('h', { k: 'withdraw', amt: 50, rid: rid() }).ok && h.cash === 250 && econ(A, h).bank === 250, 'withdraw at a bank');
+  // an ATM charges its fee
+  tp(h, ATMS[0].x, ATMS[0].z);
+  ok(B('h', { k: 'withdraw', amt: 50, rid: rid() }).ok && econ(A, h).bank === 250 - 50 - ECON.atmFee, `an ATM charges $${ECON.atmFee}`);
+  // transfers: bank to bank, from anywhere
+  tp(h, 0, 0);
+  const hb = econ(A, h).bank, vb = econ(A, v).bank;
+  const r2 = rid();
+  const s1 = B('h', { k: 'send', amt: 100, to: 'v', rid: r2 });
+  ok(s1.ok && econ(A, h).bank === hb - 100 && econ(A, v).bank === vb + 100, 'a transfer moves $100 from one bank to the other');
+  ok(B('h', { k: 'send', amt: 100, to: 'v', rid: r2 }).again && econ(A, h).bank === hb - 100 && econ(A, v).bank === vb + 100, 'a resent transfer does not pay twice');
+  ok(econ(A, h).led[0].k === 'send' && econ(A, h).led[0].a === -100 && econ(A, v).led[0].k === 'recv' && econ(A, v).led[0].a === 100, 'both ledgers record it');
+  ok(A.s.events.some((e: any) => e.k === 'bank' && e.to === 'v'), 'the receiver is told');
+  ok((A.view('v') as any).events.some((e: any) => e.k === 'bank') && !(A.view('h') as any).events.some((e: any) => e.k === 'bank' && e.to === 'v'), 'only the receiver\u2019s view carries it');
+  ok(!B('h', { k: 'send', amt: econ(A, h).bank + 1, to: 'v', rid: rid() }).ok, 'cannot send more than the balance');
+  ok(!B('h', { k: 'send', amt: 5, to: 'h', rid: rid() }).ok, 'cannot send to yourself');
+  ok(!B('h', { k: 'send', amt: 5, to: 'nobody', rid: rid() }).ok, 'cannot send to someone who is not there');
+  const bot = Object.values(A.s.players).find((q: any) => q.bot) as any;
+  if (bot) ok(!B('h', { k: 'send', amt: 5, to: bot.id, rid: rid() }).ok, 'cannot send to a bot');
+  ok(!B('h', { k: 'send', amt: ECON.sendMax + 1, to: 'v', rid: rid() }).ok, 'a single transfer is capped');
+  // the daily cap
+  econ(A, h).bank = 100000;
+  let sent = 100;
+  while (sent + ECON.sendMax <= ECON.sendDay) { B('h', { k: 'send', amt: ECON.sendMax, to: 'v', rid: rid() }); sent += ECON.sendMax; }
+  const room = ECON.sendDay - sent;
+  ok(!B('h', { k: 'send', amt: room + 1, to: 'v', rid: rid() }).ok && B('h', { k: 'send', amt: room, to: 'v', rid: rid() }).ok, `at most $${ECON.sendDay} a day`);
+  A.tick(A.s.now + 86400);
+  ok(B('h', { k: 'send', amt: 10, to: 'v', rid: rid() }).ok, 'the daily room comes back the next day');
+  // no balance ever goes below zero, whatever is asked
+  ok(econ(A, h).bank >= 0 && econ(A, v).bank >= 0 && h.cash >= 0, 'no negative balances');
+  // the view: own balances and ledger only
+  const vw = A.view('h') as any;
+  ok(vw.players.h.bank && vw.players.h.bank.bank === econ(A, h).bank && Array.isArray(vw.players.h.bank.led), 'the owner sees their bank');
+  ok(!vw.players.v.bank, 'nobody sees another player’s bank');
+  ok(bankView(A, h).at === null, 'away from a money point, the app says so');
+  // a saved record is cleaned on load
+  const cl = cleanBank(-5, [{ id: 1, t: 2, a: 10, w: 'b', k: 'x'.repeat(40), d: 'ok' }, { id: 'no' }, null]);
+  ok(cl.bank === 0 && cl.led.length === 1 && cl.led[0].k.length === 16, 'a saved bank keeps only sane numbers and short strings');
+  ok(cleanBank(1e12, []).bank === 1e9, 'and an absurd balance is clamped');
+}
+
+section('W1: the shooter is told the zone its round struck (for the bullet camera), nothing more');
+{
+  const A = mk(77);
+  A.cmd('h', { t: 'join', name: 'H', side: 'h' });
+  A.cmd('v', { t: 'join', name: 'V', side: 'v' });
+  const h = A.s.players.h, v = A.s.players.v;
+  h.x = 0; h.z = 0; v.x = 0; v.z = 6; h.ry = 0; v.ry = Math.PI;
+  run(A, 1);
+  const zones = new Set<string>();
+  let hits = 0, missesWithZone = 0;
+  for (let i = 0; i < 60; i++) {
+    run(A, 0.3);
+    v.hp = 100; v.st = 'ACTIVE';
+    const r: any = A.cmd('h', { t: 'shoot', to: 'v', ry: 0, aim: true });
+    if (A.kit(h).ammo.rifle.m < 3) A.kit(h).ammo.rifle.m = 30;
+    if (!r.ok) continue;
+    if (r.a.hits > 0) { hits++; if (r.a.zn) zones.add(r.a.zn); }
+    else if (r.a.zn) missesWithZone++;
+  }
+  ok(hits > 10 && zones.size >= 2, `hits report the zone struck (${[...zones].join(', ')})`);
+  ok(missesWithZone === 0, 'a miss reports no zone');
+  ok([...zones].every((z) => ['head', 'torso', 'arms', 'legs', 'feet'].includes(z)), 'only the authority’s own zones');
+}
+
+section('W3: health refills and spare lives are bought from the authority, priced and limited there');
+{
+  const A = mk(91);
+  A.cmd('h', { t: 'join', name: 'H', side: 'h' });
+  A.cmd('v', { t: 'join', name: 'V', side: 'v' });
+  const h = A.s.players.h, v = A.s.players.v;
+  h.x = 0; h.z = 0; v.x = 0; v.z = 2;
+  run(A, 1);
+  h.cash = 1000;
+  ok(!A.cmd('h', { t: 'life', k: 'refill' }).ok, 'no refill at full health');
+  h.hp = 30; h.lastHurt = A.s.now; // mid-fight
+  const price = refillPrice(30, h.max);
+  const r: any = A.cmd('h', { t: 'life', k: 'refill' });
+  ok(r.ok && h.hp === h.max && h.cash === 1000 - price && r.a.price === price, `a refill works under fire, to full, for $${price}`);
+  h.hp = 40;
+  const r2: any = A.cmd('h', { t: 'life', k: 'refill' });
+  ok(!r2.ok && /again in/.test(r2.why) && h.hp === 40, 'then a cooldown before the next one');
+  run(A, CFG.refillCool + 0.5);
+  h.cash = 5;
+  ok(!A.cmd('h', { t: 'life', k: 'refill' }).ok && h.cash === 5, 'no money, no refill, nothing taken');
+  // spare lives
+  h.cash = 5000;
+  ok(A.cmd('h', { t: 'life', k: 'buy' }).ok && h.stats.lives === 1 && h.cash === 5000 - CFG.lifeCost, 'a spare life is bought');
+  for (let i = 0; i < 4; i++) A.cmd('h', { t: 'life', k: 'buy' });
+  ok(h.stats.lives === CFG.lifeMax && h.cash === 5000 - CFG.lifeMax * CFG.lifeCost, `at most ${CFG.lifeMax}, and only those are paid for`);
+  // a lethal blow spends one instead of going down
+  h.hp = 5;
+  A.damage(h, 50, 'v');
+  ok(h.st === 'ACTIVE' && h.hp === Math.round(h.max * CFG.lifeHp) && h.stats.lives === CFG.lifeMax - 1, 'at 0 health a spare life gets you back up');
+  ok(A.s.events.some((e: any) => e.k === 'life' && e.by === 'h'), 'everyone near sees it happen');
+  const hp = h.hp;
+  ok(A.damage(h, 30, 'v') === 0 && h.hp === hp, 'a moment of grace right after');
+  run(A, CFG.lifeGrace + 0.2);
+  h.stats.lives = 0;
+  h.hp = 5;
+  A.damage(h, 50, 'v');
+  ok(h.st === 'DOWNED', 'with no lives left, down as before');
+  // the view: own lives and refill clock only
+  const vw = A.view('v') as any;
+  ok(vw.players.v.lives === 0 && vw.players.v.refAt !== undefined && vw.players.h.lives === undefined, 'only the owner sees their lives');
+  // a saved count is kept within limits by the hub; the rules only ever spend what was bought
+  ok(!A.cmd('v', { t: 'life', k: 'buy', n: 99 } as any).ok || v.stats.lives === 1, 'a client cannot ask for more than one at a time');
+}
+
+section('W4: gun shield and combat shield: owned, timed, front only; the authority decides every block');
+{
+  const A = mk(93);
+  A.cmd('h', { t: 'join', name: 'H', side: 'h' });
+  A.cmd('v', { t: 'join', name: 'V', side: 'v' });
+  const h = A.s.players.h, v = A.s.players.v;
+  h.x = 0; h.z = 0; v.x = 0; v.z = 6; h.ry = 0; v.ry = Math.PI; // facing each other
+  run(A, 1);
+  const S = (id: string, c: any) => A.cmd(id, { t: 'shield', ...c }) as any;
+  ok(!S('v', { k: 'up', w: 'g' }).ok, 'no shield to raise before buying one');
+  v.cash = 100;
+  ok(!S('v', { k: 'buy', w: 'g' }).ok && v.cash === 100, 'not without the money');
+  v.cash = 5000;
+  ok(S('v', { k: 'buy', w: 'g' }).ok && v.cash === 5000 - SHIELDS.g.cost, 'the gun shield is bought');
+  ok(!S('v', { k: 'buy', w: 'g' }).ok && v.cash === 5000 - SHIELDS.g.cost, 'once');
+  ok(S('v', { k: 'buy', w: 'c' }).ok && /g/.test(v.stats.shd) && /c/.test(v.stats.shd), 'and the combat shield');
+  ok(!S('v', { k: 'up', w: 'x' }).ok, 'only the two kinds');
+  // bullets from the front are stopped
+  ok(S('v', { k: 'up', w: 'g' }).ok, 'the gun shield goes up');
+  ok(!S('v', { k: 'up', w: 'c' }).ok, 'one shield at a time');
+  const hp0 = v.hp;
+  let blk = 0, got = 0;
+  for (let i = 0; i < 12; i++) {
+    run(A, 0.35);
+    if (A.kit(h).ammo.rifle && A.kit(h).ammo.rifle.m < 3) A.kit(h).ammo.rifle.m = 30;
+    const r: any = A.cmd('h', { t: 'shoot', to: 'v', ry: 0, aim: true });
+    if (r.ok && r.a) { blk += r.a.blk || 0; got += r.a.hits || 0; }
+  }
+  ok(blk > 0 && got === 0 && v.hp === hp0, `rounds from the front are stopped (${blk} blocked, health unchanged)`);
+  ok((A.view('h') as any).players.v.shu === 'g', 'everyone sees the shield up');
+  ok((A.view('v') as any).players.h.shB > 0, 'the shooter’s blocked count is public with the shot (the ricochets are drawn for everyone)');
+  // from behind it does not help
+  v.ry = 0; // turned away
+  let hitBack = 0;
+  for (let i = 0; i < 10 && !hitBack; i++) {
+    run(A, 0.35);
+    if (A.kit(h).ammo.rifle && A.kit(h).ammo.rifle.m < 3) A.kit(h).ammo.rifle.m = 30;
+    const r: any = A.cmd('h', { t: 'shoot', to: 'v', ry: 0, aim: true });
+    if (r.ok && r.a && r.a.hits) hitBack++;
+  }
+  ok(hitBack > 0, 'a round from behind gets through');
+  // timed: it drops, then recharges
+  run(A, SHIELDS.g.up + 0.3);
+  ok(!(A.view('h') as any).players.v.shu, `it drops after ${SHIELDS.g.up} s`);
+  const rc: any = S('v', { k: 'up', w: 'c' });
+  ok(!rc.ok && /Recharging/.test(rc.why), 'then a recharge before any shield goes up again');
+  run(A, SHIELDS.g.cool + 0.3);
+  // combat shield: the attacker hurts themself
+  v.ry = Math.PI; h.x = 0; h.z = 4.2; v.hp = 100; h.hp = 100;
+  ok(S('v', { k: 'up', w: 'c' }).ok, 'the combat shield goes up after the recharge');
+  run(A, 0.4);
+  const r: any = A.cmd('h', { t: 'hit', to: 'v', dmg: 20, k: 'p1', ry: Math.PI });
+  ok(r.ok && r.a.blk === 1 && v.hp === 100 && h.hp < 100, 'a punch on it costs the target nothing and hurts the puncher');
+  ok(A.s.events.some((e: any) => e.k === 'ouch' && e.by === 'h'), 'everyone sees the puncher hurt');
+  run(A, 0.4);
+  const r2: any = A.cmd('h', { t: 'hit', to: 'v', dmg: 20, k: 'p1', ry: Math.PI });
+  ok(!r2.ok && r2.why === 'hurt', `and they cannot strike for ${RECOIL.stun} s`);
+  run(A, RECOIL.stun);
+  v.ry = 0; // turned away: the shield is on the wrong side
+  const r3: any = A.cmd('h', { t: 'hit', to: 'v', dmg: 20, k: 'p1', ry: Math.PI });
+  ok(r3.ok && !r3.a.blk && v.hp < 100, 'from behind the blow lands');
+  // the owner's clock and what they own are theirs alone
+  const vv = A.view('v') as any, hv = A.view('h') as any;
+  ok(vv.players.v.shd && vv.players.v.shd.own === 'gc' && !hv.players.v.shd, 'only the owner sees what they own and the clock');
+  ok(cleanShd('ccxxg') === 'gc' && cleanShd(null) === '', 'a saved record keeps only the two letters');
+  ok(!S('h', { k: 'up', w: 'g' }).ok, 'someone who never bought one has none');
+}
+
+section('W5: heavy weapons: the RK-9 rocket, the HX-60 machine gun, frag grenades; the authority counts, flies and bursts them');
+{
+  const A = mk(515);
+  {
+    const fs = await import('node:fs');
+    const { makeWalls } = await import('../src/conflict/walls.ts');
+    A.walls = makeWalls(JSON.parse(fs.readFileSync(new URL('../public/data/nyc-midtown.json', import.meta.url), 'utf8')));
+  }
+  A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  A.cmd('h', { t: 'join', name: 'Hal', side: 'h' });
+  const v = A.s.players.v, h = A.s.players.h;
+  run(A, 0.3);
+  const tp = (p: any, x: number, z: number) => { p.x = x; p.z = z; p.pt = A.s.now; };
+  ok(WEAPONS.rpg.cls === 'launcher' && WEAPONS.rpg.price > WEAPONS.gl.price, 'the RK-9 is a launcher, dearer than the GL-40');
+  ok(WEAPONS.lmg.auto && WEAPONS.lmg.mag === 100, 'the HX-60 is automatic with a 100-round box');
+  ok(BLAST.rpg.r > BLAST.gl.r && BLAST.rpg.dmg > BLAST.gl.dmg && BLAST.rpg.site > BLAST.gl.site, 'a rocket hits harder and wider than a 40 mm round');
+  const gun = STORES.find((s) => s.kind === 'gun')!;
+  tp(v, gun.x, gun.z);
+  ok(!A.cmd('v', { t: 'loadout', w: ['knife', 'pistol', 'rpg'], a: [] }).ok, 'the RK-9 is not in a loadout before it is bought');
+  v.cash = 20000;
+  ok(A.cmd('v', { t: 'shop', k: 'gun', id: gun.id, item: 'rpg' }).ok && v.cash === 20000 - WEAPONS.rpg.price, `the RK-9 is sold for $${WEAPONS.rpg.price}`);
+  ok(A.cmd('v', { t: 'shop', k: 'gun', id: gun.id, item: 'lmg' }).ok && v.cash === 20000 - WEAPONS.rpg.price - WEAPONS.lmg.price, `the HX-60 for $${WEAPONS.lmg.price}`);
+  ok(cleanShop({ guns: ['rpg', 'lmg', 'rpg', 'bazooka'] }).guns.join() === 'rpg,lmg', 'saved: both, once each, nothing made up');
+  v.lastHurt = -1e9;
+  ok(A.cmd('v', { t: 'loadout', w: ['knife', 'pistol', 'rpg'], a: [] }).ok && A.kit(v).w[2] === 'rpg', 'the RK-9 in the primary slot');
+  // a clear spot 40 m from a storefront
+  const site = HSITES[1] || HSITES[0];
+  let sx = 0, sz = 0;
+  for (let a = 0; a < 64 && !sx; a++) for (const rr of [40, 34, 28]) {
+    const x = site.x + Math.cos(a / 10) * rr, z = site.z + Math.sin(a / 10) * rr;
+    if (A.walls!.depth(x, z) === 0 && A.walls!.clear(x, z, site.x, site.z, 0)) { sx = x; sz = z; break; }
+  }
+  ok(!!sx, 'a clear firing spot');
+  tp(v, sx, sz);
+  tp(h, site.x + 1.5, site.z);
+  const k = A.kit(v);
+  k.sel = 2; k.ready = 0; k.rel = 0;
+  const h0 = h.hp, hp1 = havocOf(A.s).sites[site.id] ? havocOf(A.s).sites[site.id].hp : 100;
+  let r: any = A.cmd('v', { t: 'shoot', ry: Math.atan2(site.x - sx, site.z - sz), x: site.x, z: site.z });
+  ok(r.ok && r.a.k === 'rpg' && k.ammo.rpg.m === 0, 'the rocket is away (the tube holds one)');
+  const sh = (A.view('h') as any).havoc.shells.find((q: any) => q.id === r.a.shell);
+  ok(sh && sh.k === 'rpg', 'everyone sees it is a rocket in flight');
+  ok(r.a.t < 40 / BLAST.gl.spd, `it flies faster than a 40 mm round (${r.a.t} s for ~40 m)`);
+  ok(h.hp === h0, 'nothing before it arrives');
+  run(A, 1);
+  ok(h0 - h.hp > 90, `the warhead hurts a Hero 1.5 m away badly (${Math.round(h0)} -> ${Math.round(h.hp)})`);
+  const st = havocOf(A.s).sites[site.id];
+  ok(st && st.hp <= hp1 - BLAST.rpg.site * 0.5, `the storefront takes a rocket's damage (${st && Math.round(st.hp)})`);
+  ok(A.s.events.some((e: any) => e.k === 'blast' && e.a && e.a.k === 'rpg'), 'the blast is announced as a rocket');
+  k.ammo.rpg.m = 1; k.rel = 0; k.ready = 0; k.bud = 2;
+  r = A.cmd('v', { t: 'shoot', ry: 0, x: sx + 5000, z: sz });
+  ok(r.ok && Math.hypot(r.a.x - sx, r.a.z - sz) <= BLAST.rpg.range + 0.5, `never past ${BLAST.rpg.range} m`);
+  run(A, 3);
+  // the machine gun: a hundred rounds, real damage, through the normal rules
+  v.lastHurt = -1e9;
+  ok(A.cmd('v', { t: 'loadout', w: ['knife', 'pistol', 'lmg'], a: [] }).ok, 'the HX-60 in the primary slot');
+  const k2 = A.kit(v);
+  k2.sel = 2; k2.ready = 0; k2.rel = 0;
+  h.hp = h.max; h.st = 'ACTIVE';
+  let ang = 0;
+  for (let a = 0; a < 32; a++) {
+    const x = v.x + Math.sin(a / 5) * 12, z = v.z + Math.cos(a / 5) * 12;
+    if (A.walls!.depth(x, z) === 0 && A.walls!.clear(v.x, v.z, x, z, 0)) { ang = a / 5; break; }
+  }
+  tp(h, v.x + Math.sin(ang) * 12, v.z + Math.cos(ang) * 12);
+  let hits = 0, lastWhy = '';
+  for (let i = 0; i < 20; i++) {
+    run(A, WEAPONS.lmg.rate + 0.01);
+    const q: any = A.cmd('v', { t: 'shoot', to: 'h', ry: ang, aim: true });
+    if (q.ok && q.a && q.a.hits) hits++;
+    else lastWhy = JSON.stringify(q);
+  }
+  ok(hits > 0 && k2.ammo.lmg.m <= 80, `it fires and hits (${hits} hits, ${k2.ammo.lmg.m} left in the box) ${hits ? '' : lastWhy}`);
+  // frag grenades
+  run(A, 2);
+  h.hp = h.max; h.st = 'ACTIVE';
+  ok(!(A.cmd('v', { t: 'throw', x: v.x + 10, z: v.z }) as any).ok, 'no grenade to throw before buying one');
+  tp(v, gun.x, gun.z);
+  v.cash = 2000;
+  for (let i = 0; i < FRAG.max; i++) A.cmd('v', { t: 'shop', k: 'frag', id: gun.id });
+  ok(v.stats.frag === FRAG.max && v.cash === 2000 - FRAG.max * FRAG.price, `${FRAG.max} grenades at $${FRAG.price}`);
+  ok(!A.cmd('v', { t: 'shop', k: 'frag', id: gun.id }).ok && v.cash === 2000 - FRAG.max * FRAG.price, `no more than ${FRAG.max} carried`);
+  ok((A.view('v') as any).players.v.frag === FRAG.max && (A.view('h') as any).players.v.frag === undefined, 'the count is the owner’s alone');
+  tp(v, sx, sz); tp(h, sx + 14, sz);
+  if (!A.walls!.clear(sx, sz, sx + 14, sz, 0) || A.walls!.depth(sx + 14, sz) !== 0) tp(h, sx, sz + 14);
+  const hx = h.x, hz = h.z;
+  const h2 = h.hp;
+  r = A.cmd('v', { t: 'throw', x: hx, z: hz, ry: 0 });
+  ok(r.ok && r.a.k === 'frag' && v.stats.frag === FRAG.max - 1, 'thrown: one fewer carried');
+  ok(r.a.t >= FUSE - 0.01, `it goes off on its ${FUSE} s fuse, not when it lands`);
+  ok(!(A.cmd('v', { t: 'throw', x: hx, z: hz, ry: 0 }) as any).ok, 'not two in the same second');
+  run(A, FUSE - 0.4);
+  ok(h.hp === h2, 'nothing before the fuse burns down');
+  run(A, 0.6);
+  ok(h.hp < h2 - 40, `it bursts at the Hero's feet (${Math.round(h2)} -> ${Math.round(h.hp)})`);
+  run(A, 1.2);
+  r = A.cmd('v', { t: 'throw', x: v.x + 500, z: v.z, ry: Math.PI / 2 });
+  ok(r.ok && Math.hypot(r.a.x - v.x, r.a.z - v.z) <= BLAST.frag.range + 0.5, `a throw goes ${BLAST.frag.range} m at most`);
+  run(A, 3);
+  // bots carry two, without buying
+  A.cmd('b1', { t: 'join', name: 'Bot', side: 'v' });
+  const b = A.s.players.b1;
+  (b as any).bot = true; tp(b, sx, sz); run(A, 0.2);
+  const t1: any = A.cmd('b1', { t: 'throw', x: sx + 10, z: sz }); run(A, 1.2);
+  const t2: any = A.cmd('b1', { t: 'throw', x: sx + 10, z: sz }); run(A, 1.2);
+  const t3: any = A.cmd('b1', { t: 'throw', x: sx + 10, z: sz });
+  ok(t1.ok && t2.ok && !t3.ok, 'a solo bot has two grenades');
+}
+
+section('W6: Destroyers can wreck the whole city (storefronts and high-rises), and fights leave scars');
+{
+  const A = mk(616);
+  A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  A.cmd('h', { t: 'join', name: 'Hal', side: 'h' });
+  const v = A.s.players.v, h = A.s.players.h;
+  run(A, 0.3);
+  const tp = (p: any, x: number, z: number) => { p.x = x; p.z = z; p.pt = A.s.now; };
+  const H = havocOf(A.s);
+  ok(TOWERS.length >= 6 && TOWERS.every((q) => H.sites[q.id] && H.sites[q.id].hp === RUIN.towerHp), `${TOWERS.length} high-rises, each at full strength`);
+  ok(devastation(A.s) === 0, 'an untouched city: 0% devastation');
+  // a storefront set on fire by hand
+  const q = HSITES[2];
+  tp(h, q.x + 2, q.z);
+  ok(!(A.cmd('h', { t: 'havoc', k: 'burn', id: q.id }) as any).ok, 'Heroes do not burn the city');
+  tp(v, q.x + 60, q.z);
+  ok(!(A.cmd('v', { t: 'havoc', k: 'burn', id: q.id }) as any).ok, 'not from across the street');
+  tp(v, q.x + 3, q.z);
+  ok(!(A.cmd('v', { t: 'havoc', k: 'burn', id: 'nowhere' }) as any).ok, 'only real places');
+  const heat0 = v.heat || 0;
+  let r: any = A.cmd('v', { t: 'havoc', k: 'burn', id: q.id });
+  ok(r.ok && r.a.need === RUIN.torchFor, `a Destroyer at ${q.name} starts a fire (${RUIN.torchFor} s on site)`);
+  run(A, 1);
+  ok(H.sites[q.id].st !== 'fire', 'not before the time is up');
+  run(A, RUIN.torchFor);
+  ok(H.sites[q.id].st === 'fire', 'then it is burning');
+  ok((v.heat || 0) > heat0 && (v.stats.torched || 0) === 1, 'arson is a crime (heat) and it is counted');
+  ok(Object.values(H.engines).some((e: any) => e.site === q.id), 'the fire department is sent');
+  ok(!(A.cmd('v', { t: 'havoc', k: 'burn', id: q.id }) as any).ok, 'it is already burning');
+  // walking away stops a fire being set
+  const q2 = HSITES[5];
+  tp(v, q2.x + 2, q2.z);
+  ok(!(A.cmd('v', { t: 'havoc', k: 'burn', id: q2.id }) as any).ok, `one fire per ${RUIN.torchCool} s`);
+  run(A, RUIN.torchCool);
+  ok((A.cmd('v', { t: 'havoc', k: 'burn', id: q2.id }) as any).ok, 'then the next one');
+  tp(v, q2.x + 80, q2.z);
+  run(A, RUIN.torchFor + 0.5);
+  ok(H.sites[q2.id].st !== 'fire', 'walking away before it catches: no fire');
+  // a high-rise
+  const tw = TOWERS[0];
+  tp(v, tw.x + 10, tw.z);
+  run(A, RUIN.torchCool);
+  r = A.cmd('v', { t: 'havoc', k: 'burn', id: tw.id });
+  ok(r.ok, `${tw.name} can be set alight from the street outside`);
+  run(A, RUIN.torchFor + 0.5);
+  ok(H.sites[tw.id].st === 'fire', 'the high-rise burns');
+  ok(A.s.events.some((e: any) => e.k === 'site' && /floor after floor/.test(e.m)), 'the city is told the tower is on fire');
+  ok(devastation(A.s) > 0, `devastation rises (${devastation(A.s)}%)`);
+  // a rocket at a high-rise's foot hurts it less than a storefront
+  // the whole city in ruins: it falls
+  const ctl0 = A.s.city.control;
+  for (const p of PLACES) Object.assign(H.sites[p.id], { st: 'ruin', hp: 0 });
+  run(A, 0.5);
+  ok(devastation(A.s) === 100 && A.s.city.wreck === 100, 'everything gutted: 100%');
+  ok(A.s.city.fallen && A.s.city.control === -100, `the city falls to the Destroyers (control ${ctl0} -> -100)`);
+  ok(A.s.events.some((e: any) => e.k === 'wreck' && e.a && e.a.fall), 'everyone is told the city has fallen');
+  ok((A.view('h') as any).city.wreck === 100, 'every client sees the devastation');
+  // Heroes rebuild: a high-rise takes longer
+  tp(h, tw.x + 8, tw.z);
+  r = A.cmd('h', { t: 'havoc', k: 'build', id: tw.id });
+  ok(r.ok && r.a.need === RUIN.towerBuild, `a Hero rebuilds ${tw.name} (${RUIN.towerBuild} s)`);
+  run(A, RUIN.towerBuild + 0.5);
+  ok(H.sites[tw.id].st === 'ok' && H.sites[tw.id].hp === RUIN.towerHp, 'standing again, at full strength');
+  for (const p of PLACES) Object.assign(H.sites[p.id], { st: 'ok', hp: p.tower ? RUIN.towerHp : HAVOC.siteHp });
+  run(A, 0.5);
+  ok(!A.s.city.fallen && A.s.events.some((e: any) => e.k === 'wreck' && e.a && e.a.stand), 'rebuilt below half: the city stands again');
+  // part ruined: the Destroyers gain ground slowly
+  A.s.city.control = 40;
+  let n = 0;
+  for (const p of PLACES) if (devastation(A.s) < 45) (Object.assign(H.sites[p.id], { st: 'ruin', hp: 0 }), n++);
+  run(A, RUIN.driftEvery + 1);
+  ok(A.s.city.control < 40 && !A.s.city.fallen, `at ${devastation(A.s)}% the Destroyers gain ground (control 40 -> ${A.s.city.control})`);
+  for (const p of PLACES) Object.assign(H.sites[p.id], { st: 'ok', hp: p.tower ? RUIN.towerHp : HAVOC.siteHp });
+  run(A, 1);
+  // scars
+  const B = mk(617);
+  B.cmd('v', { t: 'join', name: 'V', side: 'v' });
+  B.cmd('h', { t: 'join', name: 'H', side: 'h' });
+  run(B, 0.3);
+  const bv = B.s.players.v, bh = B.s.players.h;
+  bv.x = 0; bv.z = 0; bh.x = 0; bh.z = 8; bv.ry = 0;
+  run(B, 0.2);
+  for (let i = 0; i < 6; i++) {
+    run(B, 0.4);
+    if (B.kit(bv).ammo.rifle) B.kit(bv).ammo.rifle.m = 30;
+    B.cmd('v', { t: 'shoot', to: 'h', ry: 0, aim: true });
+  }
+  const sv = (B.view('h') as any).scars as any[];
+  const at = (x: number, z: number) => sv.find((q) => Math.floor(q.x / SCAR.cell) === Math.floor(x / SCAR.cell) && Math.floor(q.z / SCAR.cell) === Math.floor(z / SCAR.cell));
+  ok(sv.length > 0 && at(0, 0) && at(0, 0).f >= 6, 'a gunfight leaves brass where the shooter stood');
+  ok(at(0, 8) || at(0, 0).f > 6, 'and marks where the rounds struck');
+  scarAt(B.s, 50, 50, 'blast');
+  scarAt(B.s, 50, 50, 'down');
+  const big = (B.view('v') as any).scars.find((q: any) => q.c === 1 && q.d === 1);
+  ok(big && big.w >= 1.4, 'a blast leaves a crater, someone going down leaves markers');
+  for (let i = 0; i < 200; i++) scarAt(B.s, i * 30, 900, 'shot');
+  ok(Object.keys(B.s.scars).length <= SCAR.max, `never more than ${SCAR.max} scars kept`);
+  ok(Object.values(B.s.scars).some((q: any) => q.c === 1), 'the heaviest scars are the ones kept');
+  run(B, SCAR.fade * 2 + 5);
+  ok(!(B.view('v') as any).scars.some((q: any) => q.c === 1), 'scars fade in time');
+}
+
+section('W8: the Dawnstone, an ancient relic a Hero raises to restore the city around them');
+{
+  const A = mk(808);
+  A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  A.cmd('h', { t: 'join', name: 'Hal', side: 'h' });
+  const v = A.s.players.v, h = A.s.players.h;
+  run(A, 0.3);
+  const tp = (p: any, x: number, z: number) => { p.x = x; p.z = z; p.pt = A.s.now; };
+  const rel = STORES.find((s) => s.kind === 'relic')!;
+  ok(!!rel, `an antiquities dealer sells it (${rel && rel.name})`);
+  v.cash = 50000; h.cash = 50000;
+  tp(v, rel.x, rel.z); tp(h, rel.x, rel.z);
+  ok(!(A.cmd('v', { t: 'shop', k: 'relic', id: rel.id }) as any).ok && v.cash === 50000, 'a Destroyer cannot buy it');
+  ok(!(A.cmd('h', { t: 'relic', k: 'raise' }) as any).ok, 'no stone, nothing to raise');
+  h.cash = RELIC.price - 1;
+  ok(!(A.cmd('h', { t: 'shop', k: 'relic', id: rel.id }) as any).ok && !h.stats.relic, 'not without the money');
+  h.cash = 50000;
+  ok((A.cmd('h', { t: 'shop', k: 'relic', id: rel.id }) as any).ok && h.stats.relic === 1 && h.cash === 50000 - RELIC.price, `a Hero buys it for $${RELIC.price}`);
+  ok(!(A.cmd('h', { t: 'shop', k: 'relic', id: rel.id }) as any).ok && h.stats.relic === 1, `carry no more than ${RELIC.max}`);
+  ok(!(A.cmd('v', { t: 'relic', k: 'raise' }) as any).ok, 'a Destroyer cannot raise one');
+  // wreck the street round a storefront, then raise it there
+  const H = havocOf(A.s);
+  const q = HSITES[3];
+  const near = PLACES.filter((o) => Math.hypot(o.x - q.x, o.z - q.z) < RELIC.r - 5);
+  const far = PLACES.find((o) => Math.hypot(o.x - q.x, o.z - q.z) > RELIC.r + 20)!;
+  for (const o of near) H.sites[o.id] = { hp: 0, st: 'ruin', t: A.s.now } as any;
+  H.sites[q.id] = { hp: 10, st: 'fire', t: A.s.now } as any;
+  H.sites[far.id] = { hp: 0, st: 'ruin', t: A.s.now } as any;
+  scarAt(A.s, q.x + 4, q.z + 4, 'blast');
+  scarAt(A.s, far.x, far.z, 'blast');
+  tp(h, q.x + 3, q.z);
+  run(A, 0.2);
+  // moving breaks it off and keeps the stone
+  ok((A.cmd('h', { t: 'relic', k: 'raise' }) as any).ok && h.relic, 'the Hero raises the stone');
+  ok(!(A.cmd('h', { t: 'relic', k: 'raise' }) as any).ok, 'not twice at once');
+  ok((A.view('v') as any).players.h?.rk != null, 'everyone sees the Hero raising it');
+  run(A, 1);
+  tp(h, q.x + 3 + RELIC.moveR + 2, q.z);
+  run(A, 0.3);
+  ok(!h.relic && h.stats.relic === 1 && H.sites[q.id].st === 'fire', 'stepping off the spot breaks it off; the stone is kept');
+  ok((A.cmd('h', { t: 'relic', k: 'raise' }) as any).ok, 'raised again');
+  run(A, 1);
+  ok((A.cmd('h', { t: 'relic', k: 'lower' }) as any).ok && !h.relic && h.stats.relic === 1, 'lowered by choice: kept');
+  const c0 = A.s.city.control;
+  ok((A.cmd('h', { t: 'relic', k: 'raise' }) as any).ok, 'raised a third time');
+  run(A, RELIC.chant - 1);
+  ok(h.relic && H.sites[q.id].st === 'fire', 'nothing before the chant is done');
+  run(A, 1.2);
+  ok(!h.relic && h.stats.relic === 0 && h.stats.relics === 1, 'then the stone is spent');
+  ok(near.every((o) => H.sites[o.id].st === 'ok') && H.sites[q.id].st === 'ok', `${near.length} places within ${RELIC.r} m restored, the fire is out`);
+  ok(H.sites[far.id].st === 'ruin', 'a place far away is not');
+  const sc = Object.values(A.s.scars || {}) as any[];
+  ok(!sc.some((o) => Math.hypot(o.x - q.x, o.z - q.z) < RELIC.r - 10) && sc.some((o) => Math.hypot(o.x - far.x, o.z - far.z) < 20), 'scars near it fade, far ones stay');
+  ok(A.s.city.control >= Math.min(100, c0 + RELIC.ctrl) - 1, `the Heroes gain ${RELIC.ctrl} city control`);
+  // cooldown, and getting knocked down
+  h.cash = 50000;
+  tp(h, rel.x, rel.z);
+  A.cmd('h', { t: 'shop', k: 'relic', id: rel.id });
+  ok(h.stats.relic === 1 && !(A.cmd('h', { t: 'relic', k: 'raise' }) as any).ok, `one raising every ${RELIC.cool} s`);
+  run(A, RELIC.cool);
+  ok((A.cmd('h', { t: 'relic', k: 'raise' }) as any).ok, 'then the next');
+  h.st = 'DOWNED';
+  run(A, 0.3);
+  ok(!h.relic && h.stats.relic === 1, 'a Hero knocked down drops it before it is done');
+}
+
+section('W9: people on the street give money to a broke Hero; the authority decides who, how much and how often');
+{
+  const A = mk(909);
+  A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  A.cmd('h', { t: 'join', name: 'Hal', side: 'h' });
+  const v = A.s.players.v, h = A.s.players.h;
+  run(A, 0.3);
+  const tp = (p: any, x: number, z: number) => { p.x = x; p.z = z; p.pt = A.s.now; };
+  tp(v, 3000, 3000); tp(h, 100, 100);
+  econ(A, h).bank = 0;
+  const ask = (id = 'h') => A.cmd(id, { t: 'donate', k: 'ask' }) as any;
+  ok(!ask('v').ok, 'Destroyers are not given money');
+  h.cash = 5000;
+  ok(!ask().ok, 'a Hero with money is not broke');
+  h.cash = 100; econ(A, h).bank = 900;
+  ok(!ask().ok, 'money in the bank counts too');
+  econ(A, h).bank = 0;
+  h.lastHurt = A.s.now;
+  ok(!ask().ok, 'nobody comes over during a fight');
+  run(A, DONATE.quiet + 0.5);
+  tp(v, h.x + 10, h.z);
+  ok(!ask().ok, 'nor with a Destroyer close by');
+  tp(v, 3000, 3000);
+  run(A, 0.2);
+  const c0 = h.cash;
+  const r = ask();
+  ok(r.ok && h.dn && r.a.n >= DONATE.donors[0] && r.a.n <= DONATE.donors[1], `a broke Hero asks; ${r.a && r.a.n} people will come over`);
+  ok(!ask().ok, 'not twice at once');
+  ok((A.view('v') as any).players.h?.dk != null, 'everyone sees the Hero asking');
+  const seq0 = A.s.seq;
+  run(A, 20);
+  const gives = A.s.events.filter((e: any) => e.n > seq0 && e.k === 'donate' && e.a?.st === 'give');
+  const sum = gives.reduce((a: number, e: any) => a + e.a.amt, 0);
+  ok(!h.dn && gives.length === r.a.n, `${gives.length} people each walked up and gave`);
+  ok(h.cash - c0 === sum && sum > 0 && gives.every((e: any) => e.a.amt >= DONATE.gift[0] && e.a.amt <= DONATE.gift[1] * 2), `$${sum} given, every dollar paid by the authority`);
+  ok(A.s.events.some((e: any) => e.n > seq0 && e.k === 'donate' && e.a?.st === 'done') && h.stats.helped === 1 && h.stats.gifted === sum, 'then it is over, and counted');
+  ok(econ(A, h).led.some((t: any) => t.k === 'gift'), 'the gifts are in the money history');
+  h.cash = 50;
+  ok(!ask().ok, `one ask every ${DONATE.cool / 60} min`);
+  // walking off, and trouble, cut it short (what was given is kept)
+  run(A, DONATE.cool);
+  ok(ask().ok, 'asking again later');
+  run(A, DONATE.first + 0.2);
+  const got = h.dn.got, cash1 = h.cash;
+  tp(h, h.x + DONATE.moveR + 3, h.z);
+  run(A, 0.3);
+  ok(!h.dn && h.cash === cash1 && got >= 1, 'walking off ends it; the money already given is kept');
+  run(A, DONATE.cool);
+  h.cash = 50;
+  ok(ask().ok, 'a third ask');
+  run(A, 0.5);
+  tp(v, h.x + 12, h.z);
+  run(A, 0.3);
+  ok(!h.dn && A.s.events.some((e: any) => e.k === 'donate' && e.a?.st === 'scare'), 'a Destroyer walking up scares the givers off');
+  tp(v, 3000, 3000);
+  run(A, DONATE.cool);
+  h.cash = 50;
+  ok(!ask().ok, `${DONATE.perDay} asks a day`);
+  // the daily total is capped
+  h.stats.dnd = { day: Math.floor(A.s.now / 86400), n: 0, sum: DONATE.dayMax - 30 };
+  ok(ask().ok, 'a new allowance');
+  run(A, 20);
+  ok(h.stats.dnd.sum <= DONATE.dayMax, `never more than $${DONATE.dayMax} a day`);
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -108,6 +108,19 @@ WEAPONS.gl = {
   cone: 0.9, draw: 0.9, move: 0.88, headAim: 0, kg: 3.2, price: 2500,
   blurb: 'Single-shot 40 mm launcher. The round bursts on impact: everything within 7 m is hurt, storefronts catch fire. Firing one in the city brings the police.',
 };
+// W5: the rest of the heavy arsenal, bought once at a gun store like the launcher.
+WEAPONS.rpg = {
+  id: 'rpg', name: 'RK-9 rocket launcher', cls: 'launcher', slot: 2, dmg: 0, pellets: 1, near: 0, range: 150, minF: 1,
+  rate: 1.6, auto: false, mag: 1, reserve: 4, reload: 3.4, spread: 0.015, moveSpread: 0.03, aimMul: 0.6, recoil: 0.22,
+  cone: 0.9, draw: 1.1, move: 0.84, headAim: 0, kg: 7, price: 6500,
+  blurb: 'Shoulder-fired rocket. Flies straight and fast; the warhead wrecks cars, guts storefronts and hurts everyone within 10 m. Mind the back-blast.',
+};
+WEAPONS.lmg = {
+  id: 'lmg', name: 'HX-60 machine gun', cls: 'rifle', slot: 2, dmg: 21, pellets: 1, near: 35, range: 110, minF: 0.6,
+  rate: 0.075, auto: true, mag: 100, reserve: 200, reload: 4.6, spread: 0.03, moveSpread: 0.08, aimMul: 0.4, recoil: 0.026,
+  cone: 0.93, draw: 1.0, move: 0.84, headAim: 0, kg: 9, price: 4200,
+  blurb: 'Belt-fed, a hundred rounds a box. Holds a street on its own; heavy to carry and slow to reload.',
+};
 export const WEAPON_IDS = Object.keys(WEAPONS);
 export const PRIMARIES = WEAPON_IDS.filter((k) => WEAPONS[k].slot === 2);
 export const SIDEARMS = WEAPON_IDS.filter((k) => WEAPONS[k].slot === 1);

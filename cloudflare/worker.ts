@@ -8,6 +8,9 @@
 //   /status          status JSON (city control, players online, the global war, whether saving works)
 //   /war             the global war: faction totals since the war began and the latest history (public, read-only)
 //   /config          public settings the game needs for sign-in (Supabase URL and publishable key; both public)
+//   /admin           the private admin dashboard page (dist/admin.html; the statistics themselves need a
+//                    signed-in administrator account that has a row in the admin_users table)
+//   /admin/api/statistics   the seven player statistics as JSON (verified Supabase token + admin check, no CORS)
 //   /health          liveness (kept from the first abaddon-api Worker)
 //   /supabase-check  can the Worker reach Supabase Auth (kept from the first abaddon-api Worker)
 //
@@ -19,6 +22,8 @@ import { Hub, basesFromGrid } from '../server/hub.ts';
 import type { Saved, Progress } from '../server/hub.ts';
 import type { HistoryRow, WarTotals } from '../server/war.ts';
 import { makeVerifier } from '../server/auth.ts';
+import { makeSupabaseDb, makeStatisticsHandler, makeTrackHandler, makePlayReporter, makePerfHandler } from '../server/admin.ts';
+import { makePresenceSync } from '../server/presence.ts';
 import { makeWalls } from '../src/conflict/walls.ts';
 import { CFG } from '../src/conflict/rules.ts';
 // Faction bases and building footprints, bundled into the Worker so the server's walls always match the code that
@@ -36,6 +41,12 @@ export interface Env {
   /** testing only (tests/citywar-server.test.mjs): game seconds per real second */
   CITYWAR_TIME_SCALE?: string;
   CITYWAR_MAX_PLAYERS?: string;
+  /** admin dashboard: seconds a presence heartbeat stays valid (default 120) */
+  PRESENCE_TIMEOUT?: string;
+  /** admin dashboard: seconds between presence heartbeats (default 15) */
+  PRESENCE_INTERVAL?: string;
+  /** admin dashboard: ms one statistics answer may be reused (default 5000) */
+  ADMIN_CACHE_MS?: string;
 }
 
 /** Client error reports (src/net/report.ts): logged with console.log so they show in Workers Logs; nothing is
@@ -57,10 +68,97 @@ async function report(req: Request): Promise<Response> {
 }
 
 const JSONH = { 'content-type': 'application/json', 'cache-control': 'no-store' };
+const num = (v: string | undefined, d: number, min = 0) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n >= min ? n : d;
+};
+
+/* ---------------------------------------------------------------- admin dashboard */
+// GET /admin/api/statistics: the seven metrics, for a signed-in administrator only. The handler is built once per
+// Supabase configuration so its short aggregate cache survives between requests (the isolate lives as long as it
+// is active); the administrator check itself runs on every request (server/admin.ts).
+const verifiers = new Map<string, ReturnType<typeof makeVerifier>>();
+let statsKey = '';
+let statsHandler: ReturnType<typeof makeStatisticsHandler> | null = null;
+function statistics(env: Env) {
+  const k = (env.SUPABASE_URL || '') + '|' + (env.SUPABASE_SERVICE_KEY || '');
+  if (k !== statsKey || !statsHandler) {
+    statsKey = k;
+    const url = env.SUPABASE_URL || '';
+    let verify = url ? verifiers.get(url) : undefined;
+    if (url && !verify) verifiers.set(url, (verify = makeVerifier(url)));
+    statsHandler = makeStatisticsHandler({
+      db: url && env.SUPABASE_SERVICE_KEY ? makeSupabaseDb(url, env.SUPABASE_SERVICE_KEY) : null,
+      verify: verify || null,
+      presenceTimeout: num(env.PRESENCE_TIMEOUT, 120, 10),
+      cacheMs: num(env.ADMIN_CACHE_MS, 5000),
+      log: (s) => console.log('[abaddon] ' + s),
+    });
+  }
+  return statsHandler;
+}
+
+// POST /api/track: the traffic beacon from the game page (one device id per browser, posted the moment the
+// page opens — splash screen included). Built once per Supabase configuration, like the statistics handler.
+let trackKey = '';
+let trackHandler: ReturnType<typeof makeTrackHandler> | null = null;
+function track(env: Env) {
+  const k = (env.SUPABASE_URL || '') + '|' + (env.SUPABASE_SERVICE_KEY || '');
+  if (k !== trackKey || !trackHandler) {
+    trackKey = k;
+    trackHandler = makeTrackHandler({
+      db: env.SUPABASE_URL && env.SUPABASE_SERVICE_KEY ? makeSupabaseDb(env.SUPABASE_URL, env.SUPABASE_SERVICE_KEY) : null,
+      log: (s) => console.log('[abaddon] ' + s),
+    });
+  }
+  return trackHandler;
+}
+
+let perfKey = '';
+let perfHandler: ReturnType<typeof makePerfHandler> | null = null;
+function perf(env: Env) {
+  const k = (env.SUPABASE_URL || '') + '|' + (env.SUPABASE_SERVICE_KEY || '');
+  if (k !== perfKey || !perfHandler) {
+    perfKey = k;
+    perfHandler = makePerfHandler({
+      db: env.SUPABASE_URL && env.SUPABASE_SERVICE_KEY ? makeSupabaseDb(env.SUPABASE_URL, env.SUPABASE_SERVICE_KEY) : null,
+      log: (s) => console.log('[abaddon] ' + s),
+    });
+  }
+  return perfHandler;
+}
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const path = new URL(req.url).pathname;
+    // the traffic beacon: public, rate-limited, accepts nothing but a device id (server/admin.ts)
+    if (path === '/api/track') {
+      if (req.method !== 'POST') return new Response(JSON.stringify({ error: 'POST only' }), { status: 405, headers: JSONH });
+      const body = await req.text().catch(() => '');
+      const r = await track(env).handle(body.length > 1024 ? null : body, req.headers.get('cf-connecting-ip') || 'x');
+      if (r.status === 204) return new Response(null, { status: 204 });
+      return new Response(JSON.stringify(r.body || {}), { status: r.status, headers: JSONH });
+    }
+    // a minute of frame times from a player's device (server/admin.ts makePerfHandler)
+    if (path === '/api/perf') {
+      if (req.method !== 'POST') return new Response(JSON.stringify({ error: 'POST only' }), { status: 405, headers: JSONH });
+      const body = await req.text().catch(() => '');
+      const r = await perf(env).handle(body.length > 1024 ? null : body, req.headers.get('cf-connecting-ip') || 'x');
+      if (r.status === 204) return new Response(null, { status: 204 });
+      return new Response(JSON.stringify(r.body || {}), { status: r.status, headers: JSONH });
+    }
+    // the admin dashboard: statistics (JSON, authorized administrators only) and its page (static, from dist/)
+    if (path === '/admin/api/statistics') {
+      const r = await statistics(env).handle(
+        req.headers.get('authorization'),
+        req.headers.get('cf-connecting-ip') || 'x',
+      );
+      return new Response(JSON.stringify(r.body), { status: r.status, headers: JSONH });
+    }
+    if (path === '/admin') {
+      if (env.ASSETS) return env.ASSETS.fetch(new Request(new URL('/admin.html', req.url), req));
+      return new Response('the admin dashboard is not built into this Worker', { status: 404 });
+    }
     // one city: every player joins the same object
     if (path === '/ws' || path === '/status' || path === '/war') return env.CITY.get(env.CITY.idFromName('city')).fetch(req);
     if (path === '/config')
@@ -102,6 +200,8 @@ export class CityWar extends DurableObject<Env> {
   hub!: Hub;
   /** 'supabase' when loading worked, otherwise why the city is not being saved */
   saving = 'off';
+  /** the admin dashboard's presence heartbeat (null when the Worker has no Supabase secret) */
+  presence: ReturnType<typeof makePresenceSync> | null = null;
   socks = 0;
   loop: ReturnType<typeof setInterval> | null = null;
   lastCity = 0;
@@ -164,6 +264,20 @@ export class CityWar extends DurableObject<Env> {
     }
     const url = this.env.SUPABASE_URL || '';
     const verify = url ? makeVerifier(url) : undefined;
+    // presence heartbeats for the admin dashboard: only with a working Supabase connection (the same condition
+    // as saving). The instance id is the Durable Object's own id, so it stays stable across restarts and this
+    // object's rows replace themselves instead of piling up.
+    this.presence =
+      url && this.key()
+        ? makePresenceSync({
+            db: (p, i) => this.db(p, i),
+            instance: ('cf:' + this.ctx.id.toString()).slice(0, 64),
+            intervalS: num(this.env.PRESENCE_INTERVAL, 15, 1),
+            log: (s) => console.log('[citywar] ' + s),
+          })
+        : null;
+    // "this device actually played" for the dashboard's player counter — same Supabase condition as presence
+    const play = url && this.key() ? makePlayReporter({ db: (p, i) => this.db(p, i), log: (s) => console.log('[citywar] ' + s) }) : null;
     this.hub = new Hub(basesFromGrid(md.grid), saved, {
       scale: Number(this.env.CITYWAR_TIME_SCALE) || 1,
       maxPlayers: Number(this.env.CITYWAR_MAX_PLAYERS) || undefined,
@@ -171,6 +285,8 @@ export class CityWar extends DurableObject<Env> {
       verify,
       loadProgress: this.saving === 'supabase' ? (sub) => this.loadProgress(sub) : undefined,
       war,
+      onClientsChange: this.presence ? () => this.presence!.changed(this.hub) : undefined,
+      onPlayed: play || undefined,
     });
     console.log(`[citywar] started; ${saved ? 'loaded the saved city' : 'new city'}; saving: ${this.saving}`);
   }
@@ -287,12 +403,17 @@ export class CityWar extends DurableObject<Env> {
       if (t - this.lastCity >= SAVE_CITY || t - this.lastProg >= SAVE_PROGRESS || (this.hub.war.dirty && t - this.lastWar >= SAVE_WAR))
         this.ctx.waitUntil(this.save());
     }, 100);
+    // the admin dashboard's presence heartbeat; joins and drops schedule their own refresh through the hub
+    this.presence && this.presence.start(this.hub);
   }
   stop() {
     if (this.loop) clearInterval(this.loop);
     this.loop = null;
     this.socks = 0;
     this.ctx.waitUntil(this.save(true));
+    // nobody is connected: push the (empty) current set once so no row of this object outlives its players —
+    // a row written by a player who joined during this stop keeps its row instead of being wiped
+    if (this.presence) this.ctx.waitUntil(this.presence.stop(this.hub));
   }
 }
 

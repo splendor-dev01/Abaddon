@@ -192,6 +192,9 @@ const PED_LIFE = {
   fleeT: 0,
   fallK: 1,
   pool: null as any,
+  /** W1: where a bullet left them hurt: 'leg' (limps), 'arm' (holds it), 'gut' (doubled over); '' unhurt */
+  wound: '' as '' | 'leg' | 'arm' | 'gut',
+  dripT: 0,
 };
 /** The player's blow (`att` facing att.yaw) lands on pedestrians within `rng` and in front (arc < 0: all round). */
 export function hitPeds(att, dmg: number, rng: number, arc: number, kn: number, strong: boolean) {
@@ -219,8 +222,10 @@ function hitPed(
   kn: number,
   strong: boolean,
   how: 'shot' | 'beaten' = 'beaten',
+  zone: '' | 'head' | 'chest' | 'gut' | 'arm' | 'leg' = '',
 ) {
   p.hp -= dmg;
+  if (zone === 'leg' || zone === 'arm' || zone === 'gut') p.wound = zone;
   p.hurtT = strong ? 0.4 : 0.28;
   p.barT = 10;
   p.free = true;
@@ -268,6 +273,8 @@ export function alarm(x: number, z: number, r: number, secs: number) {
     }
   DANGER.push({ x, z, r, until: nowS + secs });
 }
+/** W7 (fans.ts): passers-by gathered round a Hero are moved and posed by the crowd, not by their sidewalk path. */
+export const FAN_HOOK = { pose: null as null | ((p: any, h: Human, side: T.Vector3) => void) };
 /** Called once when the player's gunfire kills a passer-by (citywar reports it to the authority as heat). */
 export const PED_HOOK = { killed: null as null | ((how: 'shot' | 'beaten') => void) };
 const _sa = new T.Vector3(),
@@ -279,7 +286,7 @@ const _sa = new T.Vector3(),
  * money or capture depends on it, only the player's own heat (reported, never awarded).
  */
 /** The last bullet tested against the crowd (for browser checks). */
-export const PED_SHOT = { a: [0, 0, 0], b: [0, 0, 0], near: 1e9 };
+export const PED_SHOT = { a: [0, 0, 0], b: [0, 0, 0], near: 1e9, zone: '', kill: false, ped: null as any };
 export function shootPeds(att, a: T.Vector3, b: T.Vector3, dmg: number): T.Vector3 | null {
   PED_SHOT.a = [a.x, a.y, a.z];
   PED_SHOT.b = [b.x, b.y, b.z];
@@ -312,9 +319,19 @@ export function shootPeds(att, a: T.Vector3, b: T.Vector3, dmg: number): T.Vecto
   const kx = _sa.x,
     kz = _sa.z,
     hk = Math.hypot(kx, kz) || 1;
-  const head = by > 1.5;
+  // W1: where on the body, from the height and how far off the centre line the bullet passed: a head shot is fatal,
+  // the chest nearly always is, the gut and limbs wound (they limp, hold an arm or double over, and bleed as they go)
+  const cx = a.x + _sa.x * bt - p.x,
+    cz = a.z + _sa.z * bt - p.z;
+  const off = Math.hypot(cx, cz);
+  const zone: 'head' | 'chest' | 'gut' | 'arm' | 'leg' =
+    by > 1.5 ? 'head' : by < 0.88 ? 'leg' : off > 0.2 && by > 0.95 ? 'arm' : by > 1.17 ? 'chest' : 'gut';
+  const mul = { head: 99, chest: 2.6, gut: 1.5, arm: 0.6, leg: 0.75 }[zone];
   const was = p.hp;
-  hitPed(p, att, dmg * (head ? 2.5 : 1.6), kx / hk, kz / hk, head ? 3 : 2.2, true, 'shot');
+  hitPed(p, att, dmg * mul, kx / hk, kz / hk, zone === 'head' ? 3 : 2.2, true, 'shot', zone);
+  PED_SHOT.zone = zone;
+  PED_SHOT.kill = was > 0 && p.hp <= 0;
+  PED_SHOT.ped = p;
   if (was > 0 && p.hp <= 0 && PED_HOOK.killed) PED_HOOK.killed('shot');
   return _sb.set(a.x + _sa.x * bt, a.y + _sa.y * bt, a.z + _sa.z * bt);
 }
@@ -387,7 +404,7 @@ function pedCombat(p, i: number, dt: number, pathX: number, pathZ: number) {
       d = Math.hypot(dx, dz) || 1;
     mx = dx / d;
     mz = dz / d;
-    sp = 5;
+    sp = p.wound === 'leg' ? 1.5 : p.wound === 'gut' ? 2.2 : p.wound === 'arm' ? 4.2 : 5;
     p.yaw = Math.atan2(mx, mz);
   } else {
     // calm again: walk back to the sidewalk path, then carry on
@@ -404,6 +421,12 @@ function pedCombat(p, i: number, dt: number, pathX: number, pathZ: number) {
     p.yaw = Math.atan2(mx, mz);
   }
   if (p.hurtT > 0) sp *= 0.3;
+  else if (p.wound === 'leg') sp = Math.min(sp, 1.5);
+  // a wound bleeds: drops on the sidewalk behind them as they go
+  if (p.wound && (p.dripT -= dt) <= 0) {
+    p.dripT = 0.5 + Math.random() * 0.5;
+    if (Math.hypot(p.x - camera.position.x, p.z - camera.position.z) < 40) bloodBurst(p.x, groundAt(p.x, p.z) + 0.9, p.z, 0, 0, 2);
+  }
   p.x += mx * sp * dt;
   p.z += mz * sp * dt;
   pushOut(p, 0.35);
@@ -486,7 +509,8 @@ const _fr = new T.Frustum(),
   _sp = new T.Sphere(new T.Vector3(), 2.2);
 let peopleT = 0;
 const HIDDEN = new T.Matrix4().makeScale(0, 0, 0);
-const _lat = new T.Vector3();
+const _lat = new T.Vector3(),
+  _fw = new T.Vector3();
 /** The passer-by bodies in use: those loaded at start; growCrowd adds the rest when they arrive. */
 let CROWD: string[] = [];
 let PEOPLE_K = 0;
@@ -645,6 +669,34 @@ function updPeople(dt) {
       h.addWorldRot('Spine', _lat, 0.5 * sag * (1 - dead));
       h.addWorldRot('Neck', _lat, -0.4 * (1 - dead) * sag);
     }
+    if (p.wound && !dead) {
+      h.root.updateMatrixWorld();
+      _lat.set(Math.cos(p.yaw), 0, -Math.sin(p.yaw));
+      const t = performance.now() / 1000;
+      if (p.wound === 'gut') {
+        h.addWorldRot('Spine', _lat, 0.45);
+        h.addWorldRot('Neck', _lat, -0.2);
+      } else if (p.wound === 'leg') {
+        // a limp: the body dips and leans over the good leg on every step
+        const st = Math.abs(Math.sin(t * 4.2 + p.x));
+        h.root.position.y -= st * 0.07;
+        h.addWorldRot('Spine', _lat, 0.15 + st * 0.12);
+        _fw.set(Math.sin(p.yaw), 0, Math.cos(p.yaw));
+        h.addWorldRot('Hips', _fw, 0.12 * st);
+      } else {
+        // holding the arm: the other hand clamps it, the hurt one hangs in close
+        _fw.set(Math.sin(p.yaw), 0, Math.cos(p.yaw));
+        h.addWorldRot('LeftArm', _fw, 0.55);
+        h.addWorldRot('RightArm', _lat, -0.9);
+        h.addWorldRot('RightForeArm', _lat, -1.1);
+        h.addWorldRot('Spine', _fw, 0.12);
+      }
+    }
+    if ((p.fan || p.give) && FAN_HOOK.pose && !dead) {
+      h.root.updateMatrixWorld();
+      _lat.set(Math.cos(p.yaw), 0, -Math.sin(p.yaw));
+      FAN_HOOK.pose(p, h, _lat);
+    }
     if (p.hurtT > 0 && !dead) {
       h.root.updateMatrixWorld();
       _lat.set(Math.cos(p.yaw), 0, -Math.sin(p.yaw));
@@ -755,6 +807,18 @@ export function updPeds(dt, now) {
         p.off = 2.1 + (i % 5) * 0.35;
       }
     }
+    // W9: walking over to give a broke Hero money (donate-ui.ts moves them; a scare ends it)
+    if (p.give && p.deadT <= 0) {
+      if (p.panic > 0 || p.hurtT > 0 || p.fight || p.fleeT > 0) p.give = null;
+      else continue;
+    }
+    // W7: one of a Hero's crowd (fans.ts moves them; a scare sends them running like anyone else)
+    if (p.fan && p.deadT <= 0) {
+      if (p.panic > 0 || p.hurtT > 0 || p.fight || p.fleeT > 0) {
+        p.fan = null;
+        if (!p.fight) p.fleeT = Math.max(p.fleeT, 4 + Math.random() * 3);
+      } else continue;
+    }
     if (p.free || p.deadT > 0) {
       // off the path: the path point is where they go back to once it is over
       edgePoint(e, p.dir > 0 ? p.s : e.len - p.s, _ep);
@@ -825,3 +889,9 @@ export const crowdInfo = () => ({
   slots: PEOPLE.length,
   shown: PEOPLE.filter((s) => s.ped >= 0).length,
 });
+
+/** W1: the skinned person drawing a pedestrian right now (null when they are too far to have one). */
+export function pedHuman(p): Human | null {
+  for (const s of PEOPLE) if (s.ped >= 0 && PEDS[s.ped] === p) return s.h;
+  return null;
+}

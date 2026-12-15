@@ -9,9 +9,14 @@
 // A host only moves bytes: it hands the hub each connection (a Sock), each message, each close, calls tick() every
 // 100 ms and saves snapshot() (and progress(), for accounts) wherever it keeps data.
 import { cleanText } from '../src/conflict/filter.ts';
-import { Authority, RULES_VERSION, cleanGarage } from '../src/conflict/rules.ts';
+import { Authority, CFG, RULES_VERSION, cleanGarage } from '../src/conflict/rules.ts';
+import { cleanShd } from '../src/conflict/shields.ts';
 import { cleanSolo } from '../src/conflict/solo.ts';
-import { cleanShop } from '../src/conflict/stores.ts';
+import { FRAG, cleanShop } from '../src/conflict/stores.ts';
+import { RELIC } from '../src/conflict/relic.ts';
+import { DONATE } from '../src/conflict/donate.ts';
+import { cleanCb } from '../src/conflict/comeback.ts';
+import { cleanBank, econ } from '../src/conflict/econ.ts';
 import type { Cmd, Side, Stats } from '../src/conflict/rules.ts';
 import type { Walls } from '../src/conflict/walls.ts';
 import { War } from './war.ts';
@@ -54,10 +59,15 @@ export type HubOpts = {
   loadProgress?: (sub: string) => Promise<Pick<Progress, 'cash' | 'stats'> | null>;
   /** The global war as saved (server/war.ts): totals that never go down, and recent history. */
   war?: { totals?: Partial<WarTotals> | null; history?: HistoryRow[] | null };
+  /** A player connected or disconnected. The host uses it to refresh the admin dashboard's presence (server/presence.ts). */
+  onClientsChange?: () => void;
+  /** A device completed the handshake: the host reports it to the admin dashboard's traffic counter
+   * (server/admin.ts makePlayReporter → SQL game_visit_play). Blank sub = a guest device. */
+  onPlayed?: (device: string, sub: string) => void;
 };
 type Client = { sock: Sock; id: string; sub: string; chatAt: number; known: Set<string>; last: number; sent?: Map<string, string> };
 
-const COMMANDS = new Set(['pos', 'start', 'hit', 'arrest', 'bribe', 'dig', 'distract', 'join', 'leave', 'hurt', 'loadout', 'equip', 'reload', 'shoot', 'drop', 'pickup', 'veh', 'vdmg', 'ram', 'repair', 'breakin', 'offence', 'respray', 'buy', 'sell', 'chop', 'insure', 'mod', 'fetch', 'release', 'job', 'race', 'quit', 'use', 'paint', 'eat', 'medkit', 'strip', 'solo', 'shop', 'havoc']);
+const COMMANDS = new Set(['pos', 'start', 'hit', 'arrest', 'bribe', 'dig', 'distract', 'join', 'leave', 'hurt', 'loadout', 'equip', 'reload', 'shoot', 'drop', 'pickup', 'veh', 'vdmg', 'ram', 'repair', 'breakin', 'offence', 'respray', 'buy', 'sell', 'chop', 'insure', 'mod', 'fetch', 'release', 'job', 'race', 'quit', 'use', 'paint', 'eat', 'medkit', 'life', 'shield', 'throw', 'strip', 'solo', 'shop', 'havoc', 'play', 'bank', 'relic', 'donate']);
 // a player's slow-changing details: sent once a second and to a client that has not had them yet
 const STATIC_KEYS = ['name', 'side', 'bot', 'max', 'stats', 'ar'];
 /** Largest client message the hub reads; hosts should refuse larger frames before they get here. */
@@ -72,6 +82,11 @@ export const MAX_PLAYERS = 80;
 export const STALE_GUEST = 24 * 3600,
   STALE_ACCOUNT = 2 * 3600;
 const real = () => Date.now() / 1000;
+
+/** N18: what of the bank goes into the saved account row (nothing for a player who never had one). */
+function bankRow(A: any, p: any): Record<string, any> {
+  return p.econ ? { bank: Math.floor(p.econ.bank || 0), led: (p.econ.led || []).slice(0, 25) } : {};
+}
 
 export class Hub {
   A: Authority;
@@ -162,7 +177,8 @@ export class Hub {
       const p = this.A.s.players[id];
       if (!p) continue;
       // owned cars (V5) travel with the account inside the stats column
-      const row: Progress = { user_id: sub, name: p.name, side: p.side, cash: Math.round(p.cash), stats: { ...p.stats, cars: p.garage || [] } as Stats };
+      // N18: the bank balance and its history travel with the account too
+      const row: Progress = { user_id: sub, name: p.name, side: p.side, cash: Math.round(p.cash), stats: { ...p.stats, cars: p.garage || [], ...bankRow(this.A, p) } as unknown as Stats };
       if (JSON.stringify(row) !== this.savedProg[id]) out.push(row);
     }
     return out;
@@ -255,6 +271,7 @@ export class Hub {
 
   private drop(me: Client) {
     if (!this.clients.delete(me)) return;
+    this.opts.onClientsChange && this.opts.onClientsChange();
     this.seen[me.id] = real();
     // still connected in another tab?
     if ([...this.clients].some((o) => o.id === me.id)) return;
@@ -321,6 +338,27 @@ export class Hub {
       // solo activities (landmarks found, camera bests, shops owned) travel with the account too
       if (prog.stats && (prog.stats as any).solo) p.stats.solo = cleanSolo((prog.stats as any).solo);
       if (prog.stats && (prog.stats as any).shop) p.stats.shop = cleanShop((prog.stats as any).shop);
+      // N16: today's stars, bests and the unlock ladder
+      if (prog.stats && (prog.stats as any).cb) p.stats.cb = cleanCb((prog.stats as any).cb);
+      // W4: the shields owned
+      if ((prog.stats as any)?.shd) (p.stats as any).shd = cleanShd((prog.stats as any).shd);
+      // W5: frag grenades carried (whole number, at most FRAG.max)
+      { const fr = Number((prog.stats as any)?.frag); if (Number.isInteger(fr) && fr > 0) (p.stats as any).frag = Math.min(FRAG.max, fr); }
+      // W8: Dawnstones carried, and how many raised
+      { const rl = Number((prog.stats as any)?.relic); if (Number.isInteger(rl) && rl > 0) (p.stats as any).relic = Math.min(RELIC.max, rl); }
+      { const rs = Number((prog.stats as any)?.relics); if (Number.isInteger(rs) && rs > 0) (p.stats as any).relics = Math.min(1e6, rs); }
+      // W9: today's help from the street (so a reconnect does not reset the daily limits), and the totals
+      { const q = (prog.stats as any)?.dnd; const dd = Number(q?.day), dn = Number(q?.n), ds = Number(q?.sum);
+        if (Number.isInteger(dd) && Number.isInteger(dn) && Number.isInteger(ds) && dn >= 0 && ds >= 0) (p.stats as any).dnd = { day: dd, n: Math.min(DONATE.perDay, dn), sum: Math.min(DONATE.dayMax, ds) }; }
+      for (const k of ['gifted', 'helped']) { const v = Number((prog.stats as any)?.[k]); if (Number.isInteger(v) && v > 0) (p.stats as any)[k] = Math.min(1e9, v); }
+      // W3: spare lives bought (whole number, at most lifeMax)
+      { const lv = Number((prog.stats as any)?.lives); if (Number.isInteger(lv) && lv > 0) p.stats.lives = Math.min(CFG.lifeMax, lv); }
+      if (prog.stats && (prog.stats as any).bank !== undefined) {
+        const b = cleanBank((prog.stats as any).bank, (prog.stats as any).led);
+        const e = econ(A, p);
+        e.bank = b.bank;
+        e.led = b.led;
+      }
       // the car in use: only if it is still one of theirs
       const ac = (prog.stats as any)?.activeCar;
       if (typeof ac === 'string' && (p.garage || []).some((o) => o.id === ac)) p.stats.activeCar = ac;
@@ -329,7 +367,7 @@ export class Hub {
         name: p.name,
         side: p.side,
         cash: p.cash,
-        stats: { ...p.stats, cars: p.garage || [] },
+        stats: { ...p.stats, cars: p.garage || [], ...bankRow(A, p) },
       });
     }
     p.lastN = -1; // the client starts counting its commands again
@@ -337,6 +375,11 @@ export class Hub {
     this.clients.add(cl);
     this.seen[id] = real();
     this.dirty = true;
+    // the device that just played (sent with the hello by the game page): reported to the traffic counter as
+    // "actually played" — the authority's own confirmation, not a client claim. Malformed ids are ignored.
+    const device = typeof d.device === 'string' && /^[A-Za-z0-9_-]{16,40}$/.test(d.device) ? d.device : '';
+    if (device && this.opts.onPlayed) this.opts.onPlayed(device, acct ? acct.sub : '');
+    this.opts.onClientsChange && this.opts.onClientsChange();
     sock.send(JSON.stringify({ t: 'welcome', id, side: p.side, account: !!acct, why: r.ok ? '' : r.why }));
     sock.send(JSON.stringify({ t: 'war', war: this.war.summary(), history: this.war.history }));
     sock.send(JSON.stringify({ t: 'state', v: A.view(id) }));

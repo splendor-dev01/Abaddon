@@ -1,15 +1,20 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 // Module evaluation order mirrors the order of sections in the original single-file prototype.
 import { cwBanner } from './conflict/cwui';
+import { LOBBY } from './core/hooks';
 import { initReports } from './net/report';
 initReports();
 import { updPulse } from './conflict/pulse-ui';
 import { updActivities } from './ui/activities';
+import { updLifeFx } from './ui/lifeline';
+import { SHIELD_STAT, ricochetAt, updShieldFx } from './combat/shields-fx';
+import { startAttack } from './combat/attacks';
 import { postCount, postsNear } from './world/posts';
 import { FOOD } from './conflict/rules';
 import { CLIPS, clipFrame, clipNow, updClips } from './share/clips';
 import './styles.css';
 import './ui/hud2.css';
+import './ui/cine.css';
 import './core/util';
 import './core/renderer';
 import './core/geom';
@@ -28,7 +33,8 @@ import './world/furniture';
 import './world/billboards';
 import './world/filler';
 import './traffic/traffic';
-import { warmShaders } from './core/warmup';
+import { WARM_RT, warmShaders } from './core/warmup';
+import { GUARD, guardCompiles } from './core/compileguard';
 import { MergedBlocks } from './world/loTiles';
 import { setPrisonLighting } from './conflict/prison';
 import { updateCull } from './core/cull';
@@ -65,16 +71,21 @@ import { CORE_BASES, cullHumans, loadHumans, loadLaterBases, startCharacterDownl
 import { cleanSkin } from './characters/skins';
 import { resetBots } from './combat/ai';
 import { FAULT_C, updBlood, updFlash, updParticles, updRings } from './combat/effects';
+import { updImpacts, IMPACT_STAT, bulletImpact } from './combat/impacts';
+import { updLock, updPain } from './combat/meleefx';
+import { KC, updKillCam, killCam, cancelKillCam } from './combat/killcam';
+import { buildingAt } from './world/collision';
 import { FIGHTERS, attachRig, mkFighter } from './combat/fighters';
 import { FITS } from './characters/gear';
 import { keys } from './combat/player';
 import { separate, updFighter } from './combat/simulate';
 import { LEGACY_LIGHT, camera, renderer, scene } from './core/renderer';
-import { S, cam, player, setPlayer } from './core/state';
+import { S, cam, input, player, setPlayer } from './core/state';
 import { $, HERO, VILL, clamp, fail, isTouch, lerp, nextFrame } from './core/util';
 import { resize } from './core/viewport';
 import { gunFired, holdWeapon } from './combat/guns';
 import { PEDS, PED_SHOT, crowdInfo, growCrowd, initPeds, updPeds } from './crowds/peds';
+import { FANS_DEBUG, updFans } from './crowds/fans';
 import { CW, initCityWar, updCityWar } from './conflict/citywar';
 import { BW, TS } from './data/nyc';
 import { ENV, QUAL, sky, stars, updEnv, updRain } from './environment/env';
@@ -103,6 +114,12 @@ import { updStrip } from './vehicles/strip-ui';
 import { SOLO_DEBUG, updSolo } from './ui/solo-ui';
 import { STORES_DEBUG, updStores } from './ui/stores-ui';
 import { HAVOC_DEBUG, updHavoc } from './ui/havoc-ui';
+import { RUIN_DEBUG, updRuin } from './ui/ruin-ui';
+import { RELIC_DEBUG, updRelic } from './ui/relic-ui';
+import { PERF, perfFrame } from './core/perfmon';
+import { DONATE_DEBUG, updDonate } from './ui/donate-ui';
+import { PLAY_DEBUG, updPlay } from './ui/play-ui';
+import { PHONE_DEBUG, updPhone } from './ui/phone-ui';
 import { DANCE_DEBUG, updDanceUI } from './ui/dance-ui';
 import { renderShowroom, updShowroom } from './showroom/showroom';
 import { updControls } from './ui/controls';
@@ -256,8 +273,10 @@ async function boot() {
     camera.lookAt(TS.x, 0, TS.z);
     capTextures(scene, 1e12); // phones: shrink what has loaded before the first upload (core/texcap.ts)
     sweepGeometry(scene); // what the warm-up draws gives up its page-memory copy (core/geofree.ts)
+    WARM_RT.get = () => (LOOK.post && ENV.quality !== 'low' ? (LOOK.post as any).renderTarget1 : null);
     const ms = await warmShaders(scene, camera, () => renderCity(S.time), [[gScene, gCam]]);
     console.info('Shaders compiled in ' + Math.round(ms) + ' ms (' + renderer.info.programs!.length + ' programs)');
+    guardCompiles(scene, camera); // from now on, new effects never make a frame wait for a shader (core/compileguard.ts)
   }
   setProg(1, 'Ready');
   camera.position.set(TS.x - BW.x * 200, 140, TS.z - BW.z * 200);
@@ -304,6 +323,7 @@ function frame(now) {
     nextFrame60 = now - nextFrame60 > FRAME_MS ? now + FRAME_MS : nextFrame60 + FRAME_MS;
   }
   govern(now - last);
+  perfFrame(now - last, S.mode === 'play');
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   update(dt);
@@ -316,7 +336,9 @@ function frame(now) {
   render();
 }
 function render() {
-  if (S.view === 'globe') renderer.render(gScene, gCam);
+  if (S.view === 'globe') {
+    if (!LOBBY.cover) renderer.render(gScene, gCam);
+  }
   else if (S.showroom) renderShowroom();
   else {
     // draw only what somebody can see (core/cull.ts): after the camera has moved, right before rendering
@@ -339,7 +361,7 @@ function render() {
 function update(dt) {
   updStats(dt);
   if (S.view === 'globe') {
-    updGlobe(dt);
+    if (!LOBBY.cover) updGlobe(dt);
     return;
   }
   let sdt = dt;
@@ -347,6 +369,8 @@ function update(dt) {
     S.hitstop -= dt;
     sdt *= 0.12;
   }
+  // W1: the bullet camera slows the player's own world while it plays
+  if (KC.on) sdt *= KC.scale;
   S.time += sdt;
   if (S.mode === 'menu' || S.mode === 'wardrobe' || S.mode === 'flyover') {
     for (const f of FIGHTERS) if (f.type === 'bot') f.active = true;
@@ -374,17 +398,31 @@ function update(dt) {
   updSolo(sdt);
   updStores(sdt);
   updHavoc(sdt);
+  updRuin(sdt);
+  updRelic(sdt);
+  updDonate(sdt);
+  updPlay(sdt);
+  updPhone(sdt);
   updDanceUI(sdt);
   updPulse(sdt);
   updActivities(sdt);
+  updLifeFx(sdt);
   updClips(dt, keys);
   updShowroom(dt);
   updCityWar(sdt);
   updEmergency(sdt);
   updTraffic(sdt);
   updPeds(sdt, S.time);
+  updFans(sdt);
   updParticles(sdt);
   updBlood(sdt);
+  updImpacts(sdt);
+  updShieldFx(sdt);
+  if (player) {
+    updPain(player.hp / (player.max || 100), S.mode === 'play' && player.dead <= 0 && !player.inPrison, dt);
+    if (player.lockT > 0) player.lockT -= dt;
+    updLock(player.lockT > 0 && S.mode === 'play' && !GUN_IN.firearm ? player.lock : null, (player.lock && player.lock.gy) || 0, dt);
+  }
   updRings(sdt);
   updRain(dt);
   updBillboards(dt, ENV.night);
@@ -430,6 +468,8 @@ function update(dt) {
   }
   if (S.mode === 'play') netTick(dt);
   updCamera(dt);
+  if (KC.on && (!player || player.dead > 0 || driving() || S.mode !== 'play')) cancelKillCam();
+  updKillCam(dt);
   // in prison the city keeps streaming around the spot where the player was taken
   const fx = S.mode === 'flyover' ? { x: camera.position.x, z: camera.position.z } : player.inPrison ? CW.cityPos : player;
   updEnv(dt, player);
@@ -483,6 +523,17 @@ import { FSTAT } from './street/facades';
 import { GUN_IN } from './combat/gunInput';
 import { TSTAT } from './world/streaming';
 window.__fl = {
+  get W4() {
+    return { SHIELD_STAT, startAttack, ricochetAt };
+  },
+  get INPUT() {
+    return input;
+  },
+  KC,
+  IMPACT_STAT,
+  get W1() {
+    return { bulletImpact, killCam, buildingAt };
+  },
   CLIPS,
   cwBanner,
   clipNow,
@@ -536,6 +587,14 @@ window.__fl = {
   SOLO: SOLO_DEBUG,
   STORES: STORES_DEBUG,
   HAVOC: HAVOC_DEBUG,
+  RUIN: RUIN_DEBUG,
+  RELIC: RELIC_DEBUG,
+  DONATE: DONATE_DEBUG,
+  PERF,
+  GUARD,
+  FANS: FANS_DEBUG,
+  PLAY: PLAY_DEBUG,
+  PHONE: PHONE_DEBUG,
   DANCE: DANCE_DEBUG,
   RIGS: { mkFighter, attachRig, FITS },
   EMERG: EMERG_DEBUG,

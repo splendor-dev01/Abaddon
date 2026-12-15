@@ -20,6 +20,10 @@ import { highlight } from '../share/clips';
 import { camFlash, setSolo, soloResult } from '../ui/solo-ui';
 import { shopResult } from '../ui/stores-ui';
 import { blastEvent, havocResult, setHavoc } from '../ui/havoc-ui';
+import { setRuin } from '../ui/ruin-ui';
+import { PLACES, placeOf, type Place } from './havoc';
+import { playEvent, setPlay } from '../ui/play-ui';
+import { bankResult } from '../ui/phone-ui';
 import { MINI_HOOK } from '../ui/minimap';
 import { feedLine } from '../ui/hud';
 import { astar, nearestNode } from '../navigation/nav';
@@ -41,6 +45,11 @@ import { setTrade, tradeClock, tradeResult } from '../vehicles/trade';
 import { setStrip } from '../vehicles/strip-ui';
 import { CTL } from '../ui/controls';
 import { healResult } from '../ui/activities';
+import { lifeEvent, lifeResult, updLifeline } from '../ui/lifeline';
+import { ouchEvent, shieldResult, updShieldUi } from '../ui/shield-ui';
+import { fragResult, updFragUi } from '../ui/frag-ui';
+import { relicEvent, relicResult, setRelic, updRelicUi } from '../ui/relic-ui';
+import { donateEvent, donateResult, updDonateUi } from '../ui/donate-ui';
 
 const params = new URLSearchParams(location.search);
 export const CW = {
@@ -188,9 +197,49 @@ function miniScreen(ctx: CanvasRenderingContext2D, px: number, pz: number, rot: 
     ctx.fill();
   }
 }
+/** Solo (this device runs the city, with bots; saved on this device) or Live (the shared online city and the global
+ *  war). Chosen on the home screen; Live needs a City War server in this build. */
+export const PLAY = {
+  mode: ((): 'solo' | 'live' => {
+    try {
+      return localStorage.getItem('abaddon.mode') === 'solo' ? 'solo' : 'live';
+    } catch (e) {
+      return 'live';
+    }
+  })(),
+  canLive: () => !!cwServerUrl(),
+  /** The mode actually chosen: Live is only possible when this build has a server. */
+  eff: (): 'solo' | 'live' => (PLAY.mode === 'live' && PLAY.canLive() ? 'live' : 'solo'),
+};
+/** Home screen: switch between Solo and Live. Live reconnects to the server; Solo hands the city to this device. */
+export function setPlayMode(m: 'solo' | 'live') {
+  if (m === 'live' && !PLAY.canLive()) m = 'solo';
+  PLAY.mode = m;
+  try {
+    localStorage.setItem('abaddon.mode', m);
+  } catch (e) {}
+  if (!CW.link) return;
+  if (m === 'solo' && CW.link.kind !== 'local') goSolo('choice');
+  else if (m === 'live' && CW.link.kind === 'local') goLive();
+}
 function connect() {
+  const url = PLAY.mode === 'live' ? cwServerUrl() : '';
+  if (url) goLive(true);
+  else {
+    // solo: this device runs the rules; a shorter side-switch lock suits playing alone
+    CFG.sideLock = 60;
+    CW.serverStatus = 'solo';
+    CW.link = new LocalLink(BASES);
+    CW.link.onResult = onResult;
+    CW.link.send({ t: 'join', name: S.name || 'You', side: S.side as Side, gd: S.skin && S.skin.gd === 1 ? 1 : 0 });
+  }
+}
+let accountHooked = false;
+/** Join the online city (from the start, or from a solo city on this device). */
+function goLive(first = false) {
   const url = cwServerUrl();
-  if (url) {
+  if (!url) return;
+  {
     const l = new NetLink(url, { name: S.name || 'Player', side: S.side as Side, gd: S.skin && S.skin.gd === 1 ? 1 : 0 });
     l.onStatus = (s) => {
       CW.serverStatus = s;
@@ -212,20 +261,22 @@ function connect() {
     l.onUnavailable = (why) => goSolo(why);
     CHAT.send = (ch, text) => l.chat(ch, text);
     CW.link = l;
+    CW.v = null;
+    CW.evN = 0;
+    if (!first) CW.serverStatus = 'connecting';
     // signing in or out in the menu reconnects as that identity
-    addEventListener('abaddon-account', () => {
-      if (CW.link === l) l.reconnect();
-    });
-  } else {
-    // solo: this device runs the rules; a shorter side-switch lock suits playing alone
-    CFG.sideLock = 60;
-    CW.link = new LocalLink(BASES);
+    if (!accountHooked) {
+      accountHooked = true;
+      addEventListener('abaddon-account', () => {
+        if (CW.link && CW.link.kind !== 'local') (CW.link as NetLink).reconnect();
+      });
+    }
   }
   CW.link.onResult = onResult;
   CW.link.send({ t: 'join', name: S.name || 'You', side: S.side as Side, gd: S.skin && S.skin.gd === 1 ? 1 : 0 });
 }
 /** Hand over from the online city to a solo one on this device (the bots come back to play the other side). */
-export function goSolo(why: 'full' | 'offline') {
+export function goSolo(why: 'full' | 'offline' | 'choice') {
   if (CW.link && CW.link.kind === 'local') return;
   if (CW.link) (CW.link as NetLink).close();
   CW.serverStatus = 'solo';
@@ -238,7 +289,8 @@ export function goSolo(why: 'full' | 'offline') {
   CW.link.onResult = onResult;
   CW.link.send({ t: 'join', name: S.name || 'You', side: S.side as Side, gd: S.skin && S.skin.gd === 1 ? 1 : 0 });
   if (!FIGHTERS.some((f) => f.type === 'bot')) resetBots(S.side, 7, 8);
-  cwToast(
+  if (why !== 'choice')
+    cwToast(
     why === 'full'
       ? 'The online city is full right now. You are playing a solo city with bots.'
       : 'The online city cannot be reached. You are playing a solo city with bots.',
@@ -251,11 +303,18 @@ function onResult(c, r) {
     if (c.t === 'shoot' || (c.t === 'reload' && r.why === 'Magazine full.')) return;
   }
   if (c.t === 'eat' || c.t === 'medkit') return healResult(c, r);
+  if (c.t === 'life') return lifeResult(c, r);
+  if (c.t === 'shield') return shieldResult(c, r);
+  if (c.t === 'throw') return fragResult(c, r);
+  if (c.t === 'relic') return relicResult(c, r);
+  if (c.t === 'donate') return donateResult(c, r);
   if (c.t === 'strip') return void (!r.ok && r.why && cwToast(r.why));
   if (c.t === 'shop') {
     const why = shopResult(c, r);
     return void (why && cwToast(why));
   }
+  if (c.t === 'play') return void (!r.ok && r.why && cwToast(r.why));
+  if (c.t === 'bank') return bankResult(c, r);
   if (c.t === 'havoc') {
     const why = havocResult(c, r);
     return void (why && cwToast(why));
@@ -339,6 +398,14 @@ export function updCityWar(dt: number) {
   setStrip(v, L.me);
   setSolo(v, L.me);
   setHavoc(v, L.me);
+  setRuin(v);
+  setRelic(v);
+  setPlay(v, L.me);
+  updLifeline(v, me, dt);
+  updShieldUi(v, me);
+  updFragUi(me);
+  updRelicUi(me);
+  updDonateUi(me);
   setPulse(v, L.me);
   tradeClock(v.now);
   // the authority took the car away (pulled over and impounded, or arrested): out of it
@@ -705,8 +772,24 @@ function events(v: View) {
     if (e.k === 'blast') {
       const x = (e as any).x,
         z = (e as any).z;
-      blastEvent(x, z);
+      blastEvent(x, z, (e as any).a && (e as any).a.k);
       if (player && Math.hypot(player.x - x, player.z - z) < 120 && (e as any).by !== me) feedLine('An explosion nearby.', 'v');
+      continue;
+    }
+    // W6: the city burns, falls, stands again (the devastation meter is under the score)
+    if (e.k === 'donate') {
+      donateEvent(e);
+      continue;
+    }
+    if (e.k === 'relic') {
+      relicEvent(e);
+      if ((e as any).a && (e as any).a.st === 'done') feedLine(e.m, 'h');
+      continue;
+    }
+    if (e.k === 'wreck') {
+      const a = (e as any).a || {};
+      cwBanner(a.fall ? 'The city has fallen' : a.stand ? 'The city stands' : 'The city is burning', e.m, a.stand ? 'h' : 'v');
+      feedLine(e.m, a.stand ? 'h' : 'v');
       continue;
     }
     if (e.k === 'site') {
@@ -717,7 +800,13 @@ function events(v: View) {
     }
     // City Pulse: the surprises the authority puts in the city (pulse-ui.ts)
     if (e.k === 'pulse') pulseEvent(e, mine ? mine.side : 'h');
+    if (e.k === 'life') lifeEvent(e, (e as any).by === me);
+    if (e.k === 'ouch') ouchEvent(e, me);
     if (e.k === 'daily' && e.to === me) cwToast(e.m);
+    // N16: plays (start, result) and unlocks
+    if (e.k === 'play' && e.to === me && !playEvent(e)) cwToast(e.m);
+    if (e.k === 'bank' && e.to === me) cwToast(e.m);
+    if (e.k === 'unlock' && e.to === me) cwBanner('Unlocked', e.m.replace(/^Unlocked with /, 'With '), mine ? mine.side : 'h');
     if (e.k === 'strip' && e.to === me) cwToast(e.m);
     // solo activities (solo-ui.ts): camera readings, landmarks, ranks, takings
     if (e.to === me && (e.k === 'cam' || e.k === 'solo' || e.k === 'mark')) cwToast(e.m);
@@ -741,7 +830,7 @@ function events(v: View) {
       if (e.k === 'alarm') alarmAt((e as any).x, (e as any).z, 20);
       else DANGER.push({ x: (e as any).x, z: (e as any).z, r: 22, until: S.time + 10 });
     }
-    if (e.to && e.to !== me && ['bribe', 'tool', 'caught', 'repair', 'offence', 'roadblock', 'busted', 'job', 'event', 'trade', 'strip', 'cam', 'mark', 'rank', 'solo'].includes(e.k)) continue;
+    if (e.to && e.to !== me && ['bribe', 'tool', 'caught', 'repair', 'offence', 'roadblock', 'busted', 'job', 'event', 'trade', 'strip', 'cam', 'mark', 'rank', 'solo', 'bank', 'play', 'unlock', 'daily', 'heal'].includes(e.k)) continue;
     const side = (e.side || '') as string;
     let feedMessage = e.m;
     const big = ['incident', 'alert', 'outcome', 'overwhelmed'].includes(e.k) || (e.to === me && ['arrest', 'jailed', 'escaped', 'released', 'bribe', 'caught', 'tunnel', 'busted', 'roadblock'].includes(e.k));
@@ -905,7 +994,8 @@ export function botGoal(f): null | { x: number; z: number; engage: number; stand
       }
       return { x: site.x + ((f.id % 5) - 2) * 2, z: site.z + ((f.id % 3) - 1) * 2, engage: 10 };
     }
-    return null;
+    // W6: nothing on: half the Destroyer bots go out and set the city on fire
+    return ruinGoal(f, v, 'burn');
   }
   // heroes: arrest the incapacitated, recover the loot, defend the site once alerted
   let down = null,
@@ -941,7 +1031,37 @@ export function botGoal(f): null | { x: number; z: number; engage: number; stand
     if (L.state === 'dropped') return { x: L.x, z: L.z, engage: 6 };
     return { x: site.x, z: site.z, engage: 22 };
   }
-  return null;
+  // W6: nothing on: half the Hero bots go and rebuild what was wrecked
+  return ruinGoal(f, v, 'build');
+}
+/** W6: a bot's errand in the wrecked city: a Destroyer walks to a place still standing and sets it on fire; a Hero walks
+ *  to a damaged one (not burning) and rebuilds it. Each asks the authority like a player would. */
+function ruinGoal(f, v: View, k: 'burn' | 'build'): null | { x: number; z: number; engage: number; stand?: boolean } {
+  if (f.id % 2 !== (k === 'burn' ? 0 : 1)) return null;
+  const sites = ((v as any).havoc && (v as any).havoc.sites) || {};
+  const ok = (q: Place) => {
+    const sv = sites[q.id];
+    return k === 'burn' ? !sv || sv.st === 'hit' : !!sv && sv.st !== 'fire';
+  };
+  // keep the errand (and give up on it after two minutes)
+  let job = f.ruin && placeOf(f.ruin.id);
+  if (!job || !ok(job) || v.now - f.ruin.t > 120) {
+    f.ruin = null;
+    if ((f.ruinNext || 0) > v.now) return null;
+    f.ruinNext = v.now + 20 + Math.random() * 25;
+    const near = PLACES.filter((q) => ok(q) && Math.hypot(q.x - f.x, q.z - f.z) < 320).sort((a, b) => Math.hypot(a.x - f.x, a.z - f.z) - Math.hypot(b.x - f.x, b.z - f.z));
+    if (!near.length) return null;
+    job = near[0];
+    f.ruin = { id: job.id, t: v.now, sent: 0 };
+  }
+  const reach = job.tower ? 12 : 7;
+  const d = Math.hypot(job.x - f.x, job.z - f.z);
+  if (d < reach && v.now - f.ruin.sent > 6) {
+    f.ruin.sent = v.now;
+    CW.link.send({ t: 'havoc', k, id: job.id }, f.cw);
+  }
+  // offset a little so two bots on the same job do not stand inside each other
+  return { x: job.x + ((f.id % 3) - 1) * 1.5, z: job.z + ((f.id % 2) - 0.5) * 2, engage: 12, stand: d < reach };
 }
 /** Destroyer bots plan their own operations now and then (solo play): the city is never quiet for long. */
 function planDestroyers(v: View) {

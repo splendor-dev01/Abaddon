@@ -136,7 +136,7 @@ async function startServer() {
   return new Promise((res, rej) => {
     srv = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', 'server/citywar-server.ts'], {
       cwd: ROOT,
-      env: { ...process.env, PORT: String(PORT), CITYWAR_DATA: DATA, CITYWAR_TIME_SCALE: '10', SUPABASE_URL: MOCK },
+      env: { ...process.env, PORT: String(PORT), CITYWAR_DATA: DATA, CITYWAR_TIME_SCALE: '10', SUPABASE_URL: MOCK, SUPABASE_SERVICE_KEY: 'sb_secret_test' },
       stdio: ['ignore', 'pipe', 'inherit'],
     });
     srv.stdout.on('data', (d) => {
@@ -355,6 +355,35 @@ const PRISON = { guardPost: { x: -13, z: 0 }, exit: { x: -26, z: 0 } };
 /* ---------------------------------------------------------------- scenario */
 async function main() {
   await startServer();
+  // the admin dashboard's statistics endpoint: same handler on the Node server and on the Worker (docs/ADMIN_DASHBOARD.md)
+  section('admin statistics endpoint');
+  const ADMIN_SUB = 'aaaaaaaa-1111-4a11-9a11-aaaaaaaaaaaa';
+  for (const [table, row] of [
+    ['auth_users', { id: ADMIN_SUB, email: 'admin@test.dev' }],
+    ['admin_users', { user_id: ADMIN_SUB }],
+  ]) {
+    const s = await fetch(MOCK + '/rest/v1/' + table, {
+      method: 'POST',
+      headers: { apikey: 'sb_secret_test', 'content-type': 'application/json', prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify(row),
+    });
+    if (!s.ok) throw new Error('seeding ' + table + ' failed: ' + s.status);
+  }
+  const getStats = async (tok) => {
+    const r = await fetch(`http://localhost:${PORT}/admin/api/statistics`, { headers: tok ? { authorization: 'Bearer ' + tok } : {} });
+    return { status: r.status, body: await r.json().catch(() => ({})) };
+  };
+  ok((await getStats(null)).status === 401, 'the statistics answer 401 without a token');
+  ok((await getStats(await accessToken('0b6a1c2e-1111-4a5b-9c8d-0123456789ab'))).status === 403, 'a signed-in non-administrator gets 403');
+  const st = await getStats(await accessToken(ADMIN_SUB));
+  ok(
+    st.status === 200 &&
+      ['active_players', 'all_time_players', 'all_time_villains', 'active_villains', 'all_time_heroes', 'active_heroes', 'active_accounts', 'all_time_traffic'].every(
+        (k) => Number.isInteger(st.body[k]),
+      ) &&
+      typeof st.body.updated_at === 'string',
+    'the administrator gets the eight metrics as aggregate counts',
+  );
   section('joining, sides and validation');
   const V1 = new Client('Vex', 'v'),
     V2 = new Client('Rook', 'v'),
@@ -386,6 +415,36 @@ async function main() {
   H2.ws.send(JSON.stringify({ t: 'chat', ch: 'crew', text: 'crew only' }));
   await sleep(300);
   ok(V1.chats.some((c) => c.text === 'Heroes on patrol script') && !V1.chats.some((c) => c.text === 'crew only'), 'world chat reaches everyone, crew chat only the side, markup stripped');
+
+  // W3: the server accepts the health commands and decides them (full health: no sale, no money taken)
+  {
+    const before = H2.p.cash;
+    const rr = await H2.send({ t: 'life', k: 'refill' });
+    ok(!rr.ok && /full/.test(rr.why || '') && H2.p.cash === before, 'a refill at full health is refused by the server and costs nothing');
+    const rl = await H2.send({ t: 'life', k: 'buy' });
+    ok(rl.ok ? rl.a.lives === 1 && rl.a.cash === before - 650 : /spare life is \$650/.test(rl.why || ''), 'a spare life is sold by the server at its price, or refused for want of money');
+  }
+
+  // W4: the server takes the shield commands (none owned: nothing raised, nothing taken)
+  {
+    const before = H2.p.cash;
+    const ru = await H2.send({ t: 'shield', k: 'up', w: 'g' });
+    ok(!ru.ok && /do not have/.test(ru.why || '') && H2.p.cash === before, 'a shield not bought cannot be raised on the server');
+    const rb = await H2.send({ t: 'shield', k: 'buy', w: 'x' });
+    ok(!rb.ok, 'only the two shields exist');
+  }
+
+  // W5: the server takes grenade throws, and counts them (none carried: refused, nothing in the air)
+  {
+    const rt = await H2.send({ t: 'throw', x: H2.p.x + 10, z: H2.p.z, ry: 0 });
+    ok(!rt.ok && /No grenades/.test(rt.why || ''), 'a grenade not bought cannot be thrown on the server');
+  }
+
+  // W6: arson goes through the server's rules (a Hero is refused; the devastation is in every update)
+  {
+    const rb = await H2.send({ t: 'havoc', k: 'burn', id: 'tw6_47' });
+    ok(!rb.ok && /Heroes do not burn/.test(rb.why || ''), 'a Hero cannot set the city on fire on the server');
+  }
 
   section('incident 1: bodega robbery, Heroes respond and capture both Destroyers');
   const walked = await Promise.all([V1.walk(SITE.bodega44.x, SITE.bodega44.z), V2.walk(SITE.bodega44.x + 3, SITE.bodega44.z)]);
@@ -515,6 +574,27 @@ async function main() {
     hrow && hrow.points > 0 && /uncontested/.test(hrow.detail) === !contested2 && hrow.points === (contested2 ? 10 : 5),
     `the getaway is history at ${contested2 ? 'full points (Heroes were there)' : 'half points (nobody contested it)'}: ${hrow && hrow.points}`,
   );
+
+  section('W8: the Dawnstone is sold and raised only as the server allows');
+  {
+    const cash0 = V1.p.cash;
+    let q = await V1.send({ t: 'shop', k: 'relic', id: 'rel8_40' });
+    ok(!q.ok, 'a Destroyer cannot buy the Dawnstone on the server' + (q.ok ? '' : ' (' + q.why + ')'));
+    q = await V1.send({ t: 'relic', k: 'raise' });
+    ok(!q.ok, 'a Destroyer cannot raise it (' + q.why + ')');
+    q = await H1.send({ t: 'relic', k: 'raise' });
+    ok(!q.ok && /no Dawnstone/.test(q.why), 'a Hero with no stone cannot raise one (' + q.why + ')');
+    await sleep(300);
+    ok(V1.p.cash === cash0 && !(H1.p.stats || {}).relic, 'nothing was charged and no stone appeared');
+  }
+
+  section('W9: help from the street is given only as the server allows');
+  {
+    let q = await V1.send({ t: 'donate', k: 'ask' });
+    ok(!q.ok, 'a Destroyer is not given money (' + q.why + ')');
+    q = await H1.send({ t: 'donate', k: 'ask' });
+    ok(!q.ok || H1.p.cash + 0 < 300, 'a Hero who is not broke is refused (' + (q.why || 'broke') + ')');
+  }
 
   section('accounts (Supabase sign-in) and saved progress');
   const U1 = '0b6a1c2e-1111-4a5b-9c8d-0123456789ab';

@@ -3,6 +3,7 @@
 // Clients only send intents (commands); the authority checks each against its own state and positions and answers
 // with the new state. The same code runs in the page for solo play (with bots) and in server/citywar-server.ts for
 // shared multiplayer, so the rules cannot drift apart. It has no DOM and no three.js; its only import is a type.
+import { blocks, shieldCmd, shieldMelee, shieldView, stunned } from './shields.ts';
 import type { Walls } from './walls.ts';
 import { badName } from './filter.ts';
 import { AVE_T, ST_S, fromGrid, heading, nextWaypoint, roadName, snapRoad, toGrid } from '../vehicles/grid.ts';
@@ -12,13 +13,22 @@ import {
   type Loadout, type Zone,
 } from './arms.ts';
 import { atStoreArmory, ownsGun, shopCmd } from './stores.ts';
-import { havocCmd, havocView, launch, tickHavoc, type HavocState } from './havoc.ts';
+import { relicCmd, tickRelic } from './relic.ts';
+import { DONATE, dnDay, dnWhy, donateCmd, tickDonate } from './donate.ts';
+import { playCmd, playEvent, tickPlay } from './comeback.ts';
+import { bankAct, bankView } from './econ.ts';
+import { havocCmd, havocView, launch, throwFrag, tickHavoc, type HavocState } from './havoc.ts';
+import { scarAt, scarView, tickScars } from './scars.ts';
 import { soloCmd, soloMove, tickSolo, tagsView, type TagState } from './solo.ts';
 import { tickYard, yardHit, YARD } from './yard.ts';
 import { COPS, chaseClock, chaseSpot, hurtUnit, ramUnit, tickCops } from './cops.ts';
 import { stripGo, stripJoin, stripLeave, stripOpen, stripView, tickStrip, type StripRace } from './strip.ts';
 
 export type Side = 'h' | 'v';
+/** W3: the price of an instant refill to full health. */
+export function refillPrice(hp: number, max: number) {
+  return Math.round(CFG.refillBase + Math.max(0, max - hp) * CFG.refillPerHp);
+}
 export type PState = 'ACTIVE' | 'DOWNED' | 'ARRESTED' | 'IMPRISONED';
 export type IncStatus = 'CREATED' | 'ACTIVE' | 'ESCALATING' | 'RESOLVING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
 /** Story stage of an incident, shown to players. */
@@ -43,11 +53,20 @@ export const CFG = {
   kitHp: 65,
   kitCost: 90,
   kitMax: 2,
+  // W3: health bought on the spot (any time, even under fire) and spare lives that get you back up at 0 health
+  refillBase: 20,
+  refillPerHp: 2.5,
+  refillCool: 18,
+  lifeCost: 650,
+  lifeMax: 2,
+  lifeHp: 0.6,
+  lifeGrace: 1.6,
   kitCool: 10,
   restDelay: 10, // seconds without being hurt before resting heals
   restRate: 1.5, // hp per second
   restCap: 0.6, // resting heals up to this share of full health; food and kits go to full
-  streakPay: 25, // credits per day of the streak (from the second day), capped at a week
+  dayPay: 50, // N16: the first session of a new day pays this (from the second day played). Missing days costs nothing.
+  welcomeBack: 300, // N16: coming back after two or more days away
   arrestRange: 2.6,
   arrestHold: 1.6,
   transport: 4, // arrested -> in prison
@@ -334,8 +353,10 @@ export type Stats = { captures: number; arrested: number; escapes: number; won: 
   /** Solo (solo.ts): boxes tagged or scrubbed, landmarks found, camera bests set, shops bought, the rank paid for, and
    * the record (landmarks, camera bests, shops) */
   tags?: number; marks?: number; camPb?: number; bizBought?: number; rk?: number; solo?: import('./solo.ts').SoloRec;
-  tix?: number; homes?: number; hvD?: number; hvN?: number; wrecked?: number; rebuilt?: number; shop?: import('./stores.ts').ShopRec;
-  meals?: number; kitsUsed?: number; streak?: number; lastDay?: number; dly?: { day: number; base: Record<string, number>; done: string[] } };
+  tix?: number; homes?: number; hvD?: number; hvN?: number; wrecked?: number; torched?: number; gutted?: number; relic?: number; relics?: number; dnd?: { day: number; n: number; sum: number }; gifted?: number; helped?: number; rebuilt?: number; shop?: import('./stores.ts').ShopRec;
+  meals?: number; kitsUsed?: number; refills?: number; lives?: number; shd?: string; frag?: number; streak?: number; lastDay?: number; days?: number; stars?: number; cb?: import('./comeback.ts').CbRec;
+  /** N18: only in the saved account row (server/hub.ts progress), never kept in stats while playing */
+  bank?: number; led?: import('./econ.ts').Tx[]; dly?: { day: number; base: Record<string, number>; done: string[] } };
 /** Launch: three contracts a day, the same for everyone, drawn from this pool by the day's number. Progress is counted
  * from the authority's own stats, so only things the authority decided count. */
 export const DAILY = [
@@ -394,6 +415,15 @@ export type Player = {
   lastHurt: number;
   /** P7: first-aid kits carried, when the last meal and the last kit were. */
   kits?: number;
+  /** W3: when the last instant refill was; until when a spare life's moment of grace lasts (no damage). */
+  refAt?: number;
+  /** W8: raising the Dawnstone (relic.ts), and when one was last raised */
+  relic?: { t0: number; x: number; z: number };
+  relicAt?: number;
+  /** W9: people coming over to give (donate.ts), and when this Hero last asked */
+  dn?: { t0: number; x: number; z: number; n: number; got: number; sum: number; next: number; k: number };
+  dnAt?: number;
+  graceTo?: number;
   ateAt?: number;
   kitAt?: number;
   inc: string;
@@ -443,6 +473,8 @@ export type Player = {
   job?: Job;
   jobAt?: number;
   run?: Run;
+  /** N16: a play in progress (comeback.ts) */
+  play?: import('./comeback.ts').PlayRun;
   paidAt?: Record<string, number>;
   best?: Record<string, number>;
   /** The Strip: when they last raced, and today's winnings from the house (capped). */
@@ -471,6 +503,7 @@ export type Kit = {
   sh: number; // shots fired (others play them)
   shT: string; // target of the last shot ('' none)
   shH: number; // pellets / bullets of the last shot that hit
+  shB?: number; // W4: rounds of the last shot a gun shield stopped
   shW: string; // weapon of the last shot
 };
 export type Item = { id: string; k: 'w' | 'ammo'; w?: string; m?: number; r?: number; x: number; z: number; t: number };
@@ -511,6 +544,8 @@ export type Incident = {
   severity: number;
   load?: number;
 };
+/** N18: events meant for one player only (money, rewards, progress): the view for anyone else leaves them out. */
+export const PRIVATE_EVENTS = new Set(['bank', 'play', 'unlock', 'daily', 'heal', 'rank', 'mark', 'cam', 'solo', 'strip', 'job', 'trade', 'event']);
 export type GameEvent = { n: number; t: number; k: string; m: string; side?: Side | ''; to?: string; inc?: string; a?: any };
 export type City = {
   id: string;
@@ -520,6 +555,11 @@ export type City = {
   lastEnd: number;
   history: { inc: string; type: IncType; site: string; winner: Side; at: number; reason: string }[];
   totals: { heroWins: number; destroyerWins: number; arrests: number; escapes: number };
+  /** W6: how wrecked the city is (0..100, havoc.ts), and since when it has fallen to the Destroyers */
+  wreck?: number;
+  wreckT?: number;
+  wreckLvl?: number;
+  fallen?: number;
 };
 export type WorldState = {
   v: 1;
@@ -558,6 +598,8 @@ export type WorldState = {
   tags?: TagState;
   /** N7: storefront damage, launcher shells in flight, fire engines on the road (havoc.ts). */
   havoc?: HavocState;
+  /** W6: battle scars at fight sites (scars.ts). */
+  scars?: Record<string, import('./scars.ts').Scar>;
 };
 export type PulseKind = 'bag' | 'crate' | 'hotlap' | 'rush';
 /** rare: 0 common, 1 rare, 2 jackpot */
@@ -620,6 +662,9 @@ export type Run = { id: string; i: number; t0: number; score: number; heat: stri
 export type Cmd =
   | { t: 'buy' | 'sell' | 'chop' | 'insure' | 'mod' | 'fetch' | 'release' | 'job' | 'race' | 'quit' | 'use' | 'paint'; cls?: string; color?: number; k?: string; id?: string; look?: Look; n?: number }
   | { t: 'eat' | 'medkit'; k?: 'buy' | 'use'; n?: number }
+  | { t: 'life'; k: 'refill' | 'buy'; n?: number }
+  | { t: 'shield'; k: 'buy' | 'up' | 'down'; w: 'g' | 'c'; n?: number }
+  | { t: 'throw'; x?: number; z?: number; ry?: number; n?: number }
   | { t: 'strip'; k: 'open' | 'join' | 'leave' | 'go'; stake?: number; bots?: number; n?: number }
   | { t: 'solo'; k: 'tag' | 'buy' | 'collect'; id: string; n?: number }
   | { t: 'shop'; k: string; id?: string; item?: string; n?: number }
@@ -645,6 +690,10 @@ export type Cmd =
   | { t: 'reload'; n?: number }
   | { t: 'shoot'; to?: string; ry: number; aim?: boolean; n?: number; x?: number; z?: number }
   | { t: 'havoc'; k: string; id?: string; n?: number }
+  | { t: 'relic'; k: string; n?: number }
+  | { t: 'donate'; k: string; n?: number }
+  | { t: 'play'; k: 'go' | 'quit'; id?: string; not?: string; n?: number }
+  | { t: 'bank'; k: 'deposit' | 'withdraw' | 'send'; amt?: number; to?: string; rid?: string; n?: number }
   | { t: 'drop'; n?: number }
   | { t: 'pickup'; id: string; n?: number };
 export type Result = { ok: boolean; why?: string; a?: any };
@@ -659,7 +708,7 @@ export type WarEvent =
   | { k: 'escape'; who: string; how: 'bribe' | 'tunnel' }
   | { k: 'district'; from: CityStatus; to: CityStatus; control: number };
 
-const newStats = (): Stats => ({ captures: 0, arrested: 0, escapes: 0, won: 0, lost: 0, bribes: 0, incidents: 0, rep: 0, jobs: 0, races: 0, tags: 0, marks: 0, camPb: 0, bizBought: 0, rk: 1 });
+const newStats = (): Stats => ({ captures: 0, arrested: 0, escapes: 0, won: 0, lost: 0, bribes: 0, incidents: 0, rep: 0, jobs: 0, races: 0, tags: 0, marks: 0, camPb: 0, bizBought: 0, rk: 1, days: 0, stars: 0, lastDay: 0 });
 const dist = (ax: number, az: number, bx: number, bz: number) => Math.hypot(ax - bx, az - bz);
 
 /** How many dance emotes there are (characters/dances.ts DANCES.length; a test checks they agree). */
@@ -706,6 +755,11 @@ export class Authority {
   id(p: string) {
     return p + this.s.nextId++;
   }
+  /** W9: what the Hero's own screen needs for the help button (the reason it is off, today's numbers). */
+  dnView(p: Player) {
+    const d = dnDay(this as any, p);
+    return { why: dnWhy(this as any, p), on: p.dn ? { got: p.dn.got, sum: p.dn.sum } : null, today: d.sum, left: Math.max(0, DONATE.perDay - d.n), at: p.dnAt ?? -1e9 };
+  }
   ev(k: string, m: string, o: Partial<GameEvent> = {}) {
     const e = { n: ++this.s.seq, t: this.s.now, k, m, ...o };
     this.s.events.push(e);
@@ -749,6 +803,12 @@ export class Authority {
         return this.eat(p);
       case 'medkit':
         return c.k === 'buy' ? this.buyKit(p) : this.useKit(p);
+      case 'throw':
+        return throwFrag(this as any, p, Number(c.x), Number(c.z), Number(c.ry));
+      case 'shield':
+        return shieldCmd(this as any, p, c.k, c.w);
+      case 'life':
+        return c.k === 'buy' ? this.buyLife(p) : this.refill(p);
       case 'buy':
         return this.buy(p, c.cls, c.color, c.look);
       case 'use':
@@ -777,6 +837,14 @@ export class Authority {
         return soloCmd(this as any, p, c);
       case 'havoc':
         return havocCmd(this as any, p, c);
+      case 'relic':
+        return relicCmd(this as any, p, c);
+      case 'donate':
+        return donateCmd(this as any, p, c);
+      case 'play':
+        return playCmd(this as any, p, c);
+      case 'bank':
+        return bankAct(this as any, p, { k: c.k, n: c.amt, to: c.to, rid: c.rid });
       case 'shop':
         return shopCmd(this as any, p, c, WEAPONS, ARMORS);
       case 'quit':
@@ -1686,6 +1754,7 @@ export class Authority {
     pay = Math.round(pay * this.pulseMult('hotlap', e.id));
     p.cash += pay;
     const extra = e.k === 'drift' ? ` · drift ${Math.round(r.score)}` : '';
+    playEvent(this, p, e.id, time, r.score);
     this.ev('event', `${e.name}: ${time.toFixed(2)} s${extra}${pb ? ' (personal best)' : ''}${pay ? ` · $${pay}` : time > e.par ? ` · par is ${e.par} s` : ''}.`, { to: p.id });
   }
   /* ---------------------------------------------------------------- V6: faction vehicle warfare */
@@ -2087,6 +2156,35 @@ export class Authority {
     this.ev('heal', `First-aid kit bought (${p.kits}/${CFG.kitMax}).`, { to: p.id });
     return { ok: true, a: { kits: p.kits, cash: p.cash } };
   }
+  /** W3: health bought on the spot: anywhere, on foot or driving, even mid-fight. The price is for the health
+   * missing (refillPrice); a cooldown keeps it from making anyone unkillable. */
+  refill(p: Player): Result {
+    const s = this.s;
+    if (p.st !== 'ACTIVE') return { ok: false, why: 'You are not able to act.' };
+    if (p.hp >= p.max) return { ok: false, why: 'Your health is full.' };
+    if (s.now - (p.refAt ?? -1e9) < CFG.refillCool) return { ok: false, why: `Refill again in ${Math.ceil(CFG.refillCool - (s.now - p.refAt!))} s.` };
+    const price = refillPrice(p.hp, p.max);
+    if (p.cash < price) return { ok: false, why: `A refill is $${price}. You have $${p.cash}.` };
+    p.cash -= price;
+    p.refAt = s.now;
+    const got = p.max - p.hp;
+    p.hp = p.max;
+    p.stats.refills = (p.stats.refills || 0) + 1;
+    this.ev('heal', `Health refilled: +${Math.round(got)} for $${price}.`, { to: p.id });
+    return { ok: true, a: { hp: p.hp, cash: p.cash, got: Math.round(got), price, refAt: p.refAt } };
+  }
+  /** W3: a spare life (at most lifeMax held, kept with the player's progress): at 0 health it is spent instead of going
+   * down, and you get back up with lifeHp of your health and a moment of grace. */
+  buyLife(p: Player): Result {
+    if (p.st !== 'ACTIVE') return { ok: false, why: 'You are not able to act.' };
+    const n = p.stats.lives || 0;
+    if (n >= CFG.lifeMax) return { ok: false, why: `You hold ${CFG.lifeMax} spare lives already.` };
+    if (p.cash < CFG.lifeCost) return { ok: false, why: `A spare life is $${CFG.lifeCost}. You have $${p.cash}.` };
+    p.cash -= CFG.lifeCost;
+    p.stats.lives = n + 1;
+    this.ev('heal', `Spare life bought (${n + 1}/${CFG.lifeMax}). At 0 health it gets you back up.`, { to: p.id });
+    return { ok: true, a: { lives: n + 1, cash: p.cash, price: CFG.lifeCost } };
+  }
   /** P7: use a carried kit anywhere (on foot, not hurt in the last 2 s): heals kitHp up to full. */
   useKit(p: Player): Result {
     const s = this.s;
@@ -2110,15 +2208,20 @@ export class Authority {
     const st = p.stats;
     const day = dayOf(this.s.now);
     if (!st.dly || st.dly.day !== day) {
-      st.streak = st.lastDay === day - 1 ? (st.streak || 0) + 1 : 1;
+      // N16: no streak to lose. Every new day played pays a little; coming back after a while pays more.
+      const gap = st.days && Number.isFinite(st.lastDay) ? day - (st.lastDay as number) : 0;
+      st.days = (st.days || 0) + 1;
+      st.streak = st.lastDay === day - 1 ? (st.streak || 0) + 1 : 1; // kept for old saves; nothing depends on it
       st.lastDay = day;
       const base: Record<string, number> = {};
       for (const c of dailyFor(day)) base[c.stat] = (st as any)[c.stat] || 0;
       st.dly = { day, base, done: [] };
-      if (st.streak >= 2) {
-        const bonus = CFG.streakPay * Math.min(7, st.streak);
-        p.cash += bonus;
-        this.ev('daily', `Day ${st.streak} in a row: +$${bonus}.`, { to: p.id });
+      if (gap >= 3) {
+        p.cash += CFG.welcomeBack;
+        this.ev('daily', `Welcome back! The city missed you: +$${CFG.welcomeBack}. Today's featured plays pay double stars.`, { to: p.id, a: { welcome: true } });
+      } else if (gap >= 1) {
+        p.cash += CFG.dayPay;
+        this.ev('daily', `Good to see you again: +$${CFG.dayPay}.`, { to: p.id });
       }
     }
     for (const c of dailyFor(day)) {
@@ -2240,6 +2343,8 @@ export class Authority {
     if (a.st !== 'ACTIVE') return { ok: false, why: 'not active' };
     if (a.veh) return { ok: false, why: 'driving' };
     if (!(dmg > 0)) return { ok: false, why: 'bad damage' };
+    // W4: still nursing a hand that hit a combat shield
+    if (stunned(this as any, a)) return { ok: false, why: 'hurt' };
     // a melee weapon in hand: its own damage, reach and pace (the authority's numbers, not the client's)
     const mw = WEAPONS[this.inHand(a)];
     const melee = mw && mw.cls === 'melee' && k !== 's' && k !== 'k';
@@ -2262,6 +2367,9 @@ export class Authority {
     if (dist(a.x, a.z, t.x, t.z) > reach) return { ok: false, why: 'out of range' };
     const why = this.sightOk(a, t.x, t.z, k, ry);
     if (why) return { ok: false, why };
+    // W4: a raised combat shield takes the blow, and the attacker feels it
+    const sb = shieldMelee(this as any, a, t, k);
+    if (sb) return sb;
     a.lastHit = s.now;
     const got = this.damage(t, dmg, a.id);
     return { ok: true, a: { hp: t.hp, dmg: Math.round(got) } };
@@ -2273,10 +2381,22 @@ export class Authority {
     const ab = absorb(k.worn, zone || pickZone(this.rng()), dmg);
     for (const id of ab.broke) this.ev('armor', `Your ${ARMORS[id].name.toLowerCase()} is worn through.`, { to: t.id });
     dmg = ab.through;
+    if (t.graceTo && s.now < t.graceTo) return 0;
+    // W6: a real hit marks the street (a fire's slow burn does not)
+    if (dmg >= 5) scarAt(s, t.x, t.z, 'hit');
     t.hp = Math.max(0, t.hp - dmg);
     t.lastHurt = s.now;
     if (t.hp > 0) return dmg;
+    // W3: a spare life is spent instead of going down
+    if ((t.stats.lives || 0) > 0) {
+      t.stats.lives! -= 1;
+      t.hp = Math.round(t.max * CFG.lifeHp);
+      t.graceTo = s.now + CFG.lifeGrace;
+      this.ev('life', `${t.name} gets back up: a spare life${t.stats.lives ? ` (${t.stats.lives} left)` : ''}.`, { x: t.x, z: t.z, by: t.id, a: { id: t.id, left: t.stats.lives, hp: t.hp } } as any);
+      return dmg;
+    }
     t.st = 'DOWNED';
+    scarAt(s, t.x, t.z, 'down');
     this.leaveCar(t);
     t.downAt = s.now;
     t.downBy = by;
@@ -2553,13 +2673,16 @@ export class Authority {
     k.sh++;
     k.shT = '';
     k.shH = 0;
+    k.shB = 0;
     k.shW = id;
     if (Number.isFinite(ry)) p.ry = ry;
+    // W6: the brass stays where the shooter stood
+    scarAt(s, p.x, p.z, 'shot');
     // shooting gives Destroyers away to the police
     if (p.side === 'v') p.wantedUntil = Math.max(p.wantedUntil, s.now + 30);
     // N7: a launcher round is a shell in flight, burst by the authority where it lands (havoc.ts)
     if (w.cls === 'launcher') {
-      const r = launch(this as any, p, Number(ax), Number(az), ry);
+      const r = launch(this as any, p, Number(ax), Number(az), ry, id === 'rpg' ? 'rpg' : 'gl');
       return { ok: true, a: { m: a.m, hits: 0, ...r.a } };
     }
     if (!to) return { ok: true, a: { m: a.m, hits: 0 } };
@@ -2604,12 +2727,22 @@ export class Authority {
     const aim = aimed && k.spd < 3.6;
     const ch = hitChance(w, d, aim, moving);
     const f = falloff(w, d);
+    // W4: a raised gun shield facing the shooter stops every round that would have struck
+    if (t && blocks(this as any, t, 'g', p.x, p.z)) {
+      let blk = 0;
+      for (let i = 0; i < w.pellets; i++) if (this.rng() < Math.max(ch, 0.6)) blk++;
+      k.shB = Math.max(1, blk);
+      return { ok: true, a: { m: a.m, hits: 0, blk: k.shB, hp: t.hp } };
+    }
     let hits = 0,
-      total = 0;
+      total = 0,
+      zn: Zone | '' = '';
     for (let i = 0; i < w.pellets; i++) {
       if (this.rng() >= ch) continue;
       hits++;
       const zone = pickZone(this.rng(), aim ? w.headAim : 0);
+      // W1: the zone that took the round is told back to the shooter alone (their bullet camera shows it)
+      if (!zn || zone === 'head') zn = zone;
       const dmg = w.dmg * f * ZONE_MUL[zone];
       if (o) total += dmg;
       else total += this.damage(t!, dmg, p.id, zone);
@@ -2620,7 +2753,7 @@ export class Authority {
       o.hp -= total;
       if (o.hp <= 0) this.officerDown(o, p);
     }
-    return { ok: true, a: { m: a.m, hits, dmg: Math.round(total), hp: o ? Math.max(0, o.hp) : t!.hp } };
+    return { ok: true, a: { m: a.m, hits, dmg: Math.round(total), hp: o ? Math.max(0, o.hp) : t!.hp, ...(zn ? { zn } : {}) } };
   }
   /** Put the weapon in hand down on the street (someone else can pick it up). */
   drop(p: Player): Result {
@@ -2728,6 +2861,10 @@ export class Authority {
     tickYard(this as any, dt, PRISON.cells);
     tickSolo(this as any);
     tickHavoc(this as any, dt);
+    tickScars(s, dt);
+    tickRelic(this as any);
+    tickDonate(this as any);
+    tickPlay(this as any);
     this.tickPulse();
     this.tickBurn();
     if (s.heats) for (const k of Object.keys(s.heats)) if (now - s.heats[k].t > 600) delete s.heats[k];
@@ -3133,6 +3270,10 @@ export class Authority {
         tele: p.tele,
         atk: p.atk || 0,
         em: p.em || 0,
+        // W8: raising the Dawnstone (since when), so everyone sees the stone held up
+        ...(p.relic ? { rk: p.relic.t0 } : {}),
+        // W9: asking the street for help (since when)
+        ...(p.dn ? { dk: p.dn.t0 } : {}),
         ry: p.ry,
         stats: p.stats,
         // what others see: the weapon in hand, its shots (count, target, hits), reloading, the armour worn
@@ -3141,11 +3282,19 @@ export class Authority {
         shT: k.shT,
         shH: k.shH,
         shW: k.shW,
+        ...(k.shB ? { shB: k.shB } : {}),
+        ...shieldView(this as any, p, own),
         rl: k.rel ? 1 : 0,
         ar: Object.keys(k.worn),
         ...(own
           ? {
               kits: p.kits || 0,
+              lives: p.stats.lives || 0,
+              frag: p.stats.frag || 0,
+              relic: p.stats.relic || 0,
+              relicAt: p.relicAt ?? -1e9,
+              ...(p.side === 'h' ? { dnv: this.dnView(p) } : {}),
+              refAt: p.refAt ?? -1e9,
               kit: {
                 w: k.w,
                 sel: k.sel,
@@ -3184,6 +3333,9 @@ export class Authority {
               jobCar: p.job?.car && s.cars?.[p.job.car] ? (({ id, cls, color, x, z }) => ({ id, cls, color, x, z }))(s.cars[p.job.car]) : undefined,
               run: p.run,
               best: p.best || {},
+              // N18: the banking app (balances, ledger, the money point here)
+              bank: p.bot ? undefined : bankView(this, p),
+              play: p.play ? { id: p.play.id, t0: p.play.t0, until: p.play.until, m: p.play.m, feat: p.play.feat } : undefined,
             }
           : {}),
       };
@@ -3191,8 +3343,8 @@ export class Authority {
     const taken: string[] = [];
     if (s.taken) for (const k in s.taken) if (s.taken[k] > s.now && taken.length < 200) taken.push(k);
     return {
-      now: s.now, seq: s.seq, city: s.city, incidents: s.incidents, officers: s.officers, prison: s.prison, siteCool: s.siteCool, players, events: s.events, items: s.items || {}, taken,
-      units: s.units || {}, blocks: s.blocks || {}, board: s.board || {}, convoy: s.convoy || null, strip: stripView(s.strip), tags: tagsView(s.tags), havoc: havocView(s), pulse: s.pulse && s.pulse.st !== 'done' ? s.pulse : null,
+      now: s.now, seq: s.seq, city: s.city, incidents: s.incidents, officers: s.officers, prison: s.prison, siteCool: s.siteCool, players, events: forId ? s.events.filter((e) => !e.to || e.to === forId || !PRIVATE_EVENTS.has(e.k)) : s.events, items: s.items || {}, taken,
+      units: s.units || {}, blocks: s.blocks || {}, board: s.board || {}, convoy: s.convoy || null, strip: stripView(s.strip), tags: tagsView(s.tags), havoc: havocView(s), scars: scarView(s), pulse: s.pulse && s.pulse.st !== 'done' ? s.pulse : null,
       // players' own cars parked in the street (everyone sees them; only the owner can open them)
       parked: Object.values(s.cars || {})
         .filter((c) => c.owner && !c.driver && !c.impound && s.players[c.owner])

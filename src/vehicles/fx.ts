@@ -4,6 +4,7 @@
 // stage V5 and go through the authority).
 import * as T from 'three';
 import { camera, renderer, scene } from '../core/renderer';
+import { WARM } from '../core/warmup';
 import { isTouch } from '../core/util';
 import { S } from '../core/state';
 import { ENV, envHooks } from '../environment/env';
@@ -124,6 +125,7 @@ const skidMat = new T.ShaderMaterial({
   fragmentShader: `varying float vA; void main(){ gl_FragColor = vec4(0.015, 0.015, 0.017, vA); }`,
 });
 const skids = new T.Mesh(sgeo, skidMat);
+WARM.push(() => [smoke, skids]);
 skids.frustumCulled = false;
 skids.renderOrder = 1;
 let sHead = 0,

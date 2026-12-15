@@ -8,10 +8,11 @@
 //  - the card at a damaged storefront (Heroes rebuild there), pins on the map, rows in the Activities sheet
 import * as T from 'three';
 import { scene } from '../core/renderer';
+import { WARM } from '../core/warmup';
 import { S, player } from '../core/state';
 import { isTouch } from '../core/util';
 import { DIST, groundAt } from '../world/district';
-import { FIREHOUSES, HAVOC, HSITES } from '../conflict/havoc';
+import { BLAST, FIREHOUSES, FUSE, HAVOC, HSITES, PLACES, RUIN, TOWERS, placeOf, type BlastKind } from '../conflict/havoc';
 import { WEAPONS } from '../conflict/arms';
 import { DRIVE } from '../vehicles/drive';
 import { emit } from '../vehicles/fx';
@@ -29,7 +30,7 @@ type EngV = { id: string; x: number; z: number; hd: number; st: 'go' | 'spray' |
 export const HV = {
   sites: {} as Record<string, SiteV>,
   engines: [] as EngV[],
-  shells: [] as { id: string; x0: number; z0: number; x: number; z: number; t0: number; t1: number; by: string }[],
+  shells: [] as { id: string; x0: number; z0: number; x: number; z: number; t0: number; t1: number; by: string; k?: BlastKind }[],
   me: '',
 };
 export function setHavoc(v: any, me: string) {
@@ -41,26 +42,59 @@ export function setHavoc(v: any, me: string) {
 }
 
 /* ---------------------------------------------------------------- shells in flight */
-type Fly = { id: string; x0: number; y0: number; z0: number; x: number; z: number; t: number; dur: number; mesh: T.Group };
+type Fly = { id: string; x0: number; y0: number; z0: number; x: number; z: number; t: number; dur: number; fly: number; k: BlastKind; mesh: T.Group };
 const FLY: Fly[] = [];
 const shellGeo = new T.CylinderGeometry(0.04, 0.04, 0.11, 10).rotateX(Math.PI / 2);
 const shellMat = new T.MeshStandardMaterial({ color: 0x4a4f32, roughness: 0.6, metalness: 0.3 });
 const glowMat = new T.SpriteMaterial({ color: 0xffb35a, blending: T.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.9, toneMapped: false });
-function flyMesh() {
+// W5: the RK-9's rocket (olive body, warhead, four tail fins, a white-hot motor) and the frag grenade (a ridged egg,
+// spoon and pin ring)
+const rkBody = new T.CylinderGeometry(0.04, 0.04, 0.5, 12).rotateX(Math.PI / 2);
+const rkHead = new T.ConeGeometry(0.07, 0.24, 14).rotateX(-Math.PI / 2).translate(0, 0, 0.36);
+const rkFin = new T.BoxGeometry(0.005, 0.12, 0.09);
+const rkMat = new T.MeshStandardMaterial({ color: 0x4a5330, roughness: 0.7, metalness: 0.15 });
+const motorMat = new T.SpriteMaterial({ color: 0xfff1c8, blending: T.AdditiveBlending, depthWrite: false, transparent: true, opacity: 1, toneMapped: false });
+const fragGeo = new T.SphereGeometry(0.045, 12, 10).scale(1, 1.25, 1);
+const fragMat = new T.MeshStandardMaterial({ color: 0x3d4a2c, roughness: 0.65, metalness: 0.2 });
+const spoonGeo = new T.BoxGeometry(0.012, 0.07, 0.006);
+const spoonMat = new T.MeshStandardMaterial({ color: 0x9a9a92, roughness: 0.4, metalness: 0.8 });
+function flyMesh(k: BlastKind = 'gl') {
   const g = new T.Group();
-  g.add(new T.Mesh(shellGeo, shellMat));
-  const s = new T.Sprite(glowMat);
-  s.scale.setScalar(0.5);
-  g.add(s);
+  if (k === 'rpg') {
+    g.add(new T.Mesh(rkBody, rkMat), new T.Mesh(rkHead, rkMat));
+    for (let i = 0; i < 4; i++) {
+      const f = new T.Mesh(rkFin, rkMat);
+      f.position.set(Math.cos((i * Math.PI) / 2) * 0.06, Math.sin((i * Math.PI) / 2) * 0.06, -0.22);
+      f.rotation.z = (i * Math.PI) / 2;
+      g.add(f);
+    }
+    const m = new T.Sprite(motorMat);
+    m.scale.setScalar(0.9);
+    m.position.z = -0.3;
+    g.add(m);
+  } else if (k === 'frag') {
+    const b = new T.Mesh(fragGeo, fragMat);
+    b.castShadow = true;
+    const sp = new T.Mesh(spoonGeo, spoonMat);
+    sp.position.set(0.045, 0.02, 0);
+    g.add(b, sp);
+  } else {
+    g.add(new T.Mesh(shellGeo, shellMat));
+    const s = new T.Sprite(glowMat);
+    s.scale.setScalar(0.5);
+    g.add(s);
+  }
   scene.add(g);
   return g;
 }
-/** The local player just fired (gunplay.ts): draw the round now, from the muzzle to the aim point. */
-export function launchFx(from: T.Vector3, to: T.Vector3) {
+/** The local player just fired or threw (gunplay.ts): draw the round now, from the hand or muzzle to the aim point. */
+export function launchFx(from: T.Vector3, to: T.Vector3, kind: BlastKind = 'gl') {
+  const B = BLAST[kind];
   const d = Math.hypot(to.x - from.x, to.z - from.z);
-  const dd = Math.min(d, HAVOC.range);
+  const dd = Math.min(d, B.range);
   const k = d > 0 ? dd / d : 0;
-  FLY.push({ id: 'local', x0: from.x, y0: from.y, z0: from.z, x: from.x + (to.x - from.x) * k, z: from.z + (to.z - from.z) * k, t: 0, dur: Math.max(0.1, dd / HAVOC.shellSpd), mesh: flyMesh() });
+  const fly = Math.max(0.1, dd / B.spd);
+  FLY.push({ id: 'local', x0: from.x, y0: from.y, z0: from.z, x: from.x + (to.x - from.x) * k, z: from.z + (to.z - from.z) * k, t: 0, dur: kind === 'frag' ? Math.max(FUSE, fly) : fly, fly, k: kind, mesh: flyMesh(kind) });
 }
 const seen = new Set<string>();
 function updShells(dt: number) {
@@ -71,33 +105,70 @@ function updShells(dt: number) {
     seen.add(q.id);
     if (player && Math.hypot(player.x - q.x, player.z - q.z) > 400) continue;
     const el = Math.max(0, t - q.t0);
-    FLY.push({ id: q.id, x0: q.x0, y0: groundAt(q.x0, q.z0) + 1.4, z0: q.z0, x: q.x, z: q.z, t: el, dur: Math.max(0.1, q.t1 - q.t0), mesh: flyMesh() });
+    const k = q.k || 'gl';
+    const fly = Math.max(0.1, Math.hypot(q.x - q.x0, q.z - q.z0) / BLAST[k].spd);
+    FLY.push({ id: q.id, x0: q.x0, y0: groundAt(q.x0, q.z0) + 1.4, z0: q.z0, x: q.x, z: q.z, t: el, dur: Math.max(0.1, q.t1 - q.t0), fly, k, mesh: flyMesh(k) });
   }
   if (seen.size > 200) seen.clear();
   for (let i = FLY.length - 1; i >= 0; i--) {
     const f = FLY[i];
     f.t += dt;
-    const u = Math.min(1, f.t / f.dur);
+    const u = Math.min(1, f.t / f.fly);
     const d = Math.hypot(f.x - f.x0, f.z - f.z0);
-    const y1 = groundAt(f.x, f.z) + 0.6;
-    const arc = Math.min(5, d * 0.05) * 4 * u * (1 - u);
-    const x = f.x0 + (f.x - f.x0) * u,
+    const frag = f.k === 'frag';
+    const y1 = groundAt(f.x, f.z) + (frag ? 0.05 : 0.6);
+    // a rocket flies nearly flat; a grenade goes up in a lob; the GL-40's round between
+    const arc = (f.k === 'rpg' ? Math.min(0.8, d * 0.006) : frag ? Math.min(7, 1 + d * 0.28) : Math.min(5, d * 0.05)) * 4 * u * (1 - u);
+    let x = f.x0 + (f.x - f.x0) * u,
       z = f.z0 + (f.z - f.z0) * u,
       y = f.y0 + (y1 - f.y0) * u + arc;
-    f.mesh.position.set(x, y, z);
-    f.mesh.lookAt(f.x, y1, f.z);
-    if (Math.random() < dt * (isTouch ? 30 : 60)) emit(x, y, z, 0, 0.2, 0, 0.12, 0.7, 1.2, 0.35, 0.82);
-    if (u >= 1) {
+    if (frag) {
+      // it lands, skips once and rolls a little before it goes off
+      const r = f.t - f.fly;
+      if (r > 0) {
+        const roll = Math.min(1, r / 0.6);
+        const ux = d > 0 ? (f.x - f.x0) / d : 0,
+          uz = d > 0 ? (f.z - f.z0) / d : 0;
+        const s = 0.9 * (1 - (1 - roll) * (1 - roll));
+        x = f.x + ux * s;
+        z = f.z + uz * s;
+        y = groundAt(x, z) + 0.05 + Math.max(0, Math.sin(Math.min(1, r / 0.3) * Math.PI)) * 0.25;
+        f.mesh.rotation.x += dt * 9 * (1 - roll);
+      } else ((f.mesh.rotation.x += dt * 14), (f.mesh.rotation.z += dt * 6));
+      f.mesh.position.set(x, y, z);
+    } else {
+      f.mesh.position.set(x, y, z);
+      f.mesh.lookAt(f.x, y1, f.z);
+    }
+    if (f.k === 'rpg') {
+      // the motor's thick white trail, hanging in the air
+      for (let n = 0; n < (isTouch ? 2 : 4); n++) emit(x, y, z, (Math.random() - 0.5) * 0.4, 0.15 + Math.random() * 0.2, (Math.random() - 0.5) * 0.4, 0.2, 1.1, 2.2, 0.45, 0.9);
+    } else if (!frag && Math.random() < dt * (isTouch ? 30 : 60)) emit(x, y, z, 0, 0.2, 0, 0.12, 0.7, 1.2, 0.35, 0.82);
+    if (f.t >= f.dur) {
       scene.remove(f.mesh);
       FLY.splice(i, 1);
     }
   }
 }
 /** The authority says a round burst here (citywar.ts 'blast' event). */
-export function blastEvent(x: number, z: number) {
+export function blastEvent(x: number, z: number, k: BlastKind = 'gl') {
   blastAt(x, z);
+  const d = player ? Math.hypot(player.x - x, player.z - z) : 1e9;
+  // W5: a rocket's warhead is a bigger ball, with a second burst off the side; dust and debris thrown wide
+  if (k === 'rpg') {
+    const a = Math.random() * Math.PI * 2;
+    setTimeout(() => blastAt(x + Math.cos(a) * 2.2, z + Math.sin(a) * 2.2), 90);
+    if (d < 300) for (let i = 0; i < (isTouch ? 30 : 60); i++) {
+      const b = Math.random() * Math.PI * 2,
+        sp = 5 + Math.random() * 12;
+      emit(x, groundAt(x, z) + 0.4, z, Math.cos(b) * sp, 3 + Math.random() * 7, Math.sin(b) * sp, 0.18, 1.4, 1.6 + Math.random() * 1.4, 0.55, 0.6);
+    }
+  }
+  // the ground shakes for whoever is near
+  const B = BLAST[k] || BLAST.gl;
+  if (d < B.r * 5) S.shake = Math.max(S.shake, (k === 'rpg' ? 0.5 : k === 'frag' ? 0.25 : 0.3) * (1 - d / (B.r * 5)));
   // scorch the road where it burst (a decal that fades over a minute)
-  if (player && Math.hypot(player.x - x, player.z - z) < 300) addScorch(x, z, 2.4, 60);
+  if (d < 300) addScorch(x, z, k === 'rpg' ? 3.8 : k === 'frag' ? 1.7 : 2.4, 60);
 }
 
 /* ---------------------------------------------------------------- decals: scorch marks */
@@ -409,6 +480,14 @@ const barMats = [
   new T.MeshStandardMaterial({ color: 0x400000, emissive: 0xff1a10, emissiveIntensity: 0.2, toneMapped: false }),
   new T.MeshStandardMaterial({ color: 0x404040, emissive: 0xffffff, emissiveIntensity: 0.2, toneMapped: false }),
 ];
+// every material here first shows mid-fight: compile them behind the loading screen (core/warmup.ts)
+WARM.push(() => {
+  const box = new T.BoxGeometry(0.1, 0.1, 0.1);
+  const out: T.Object3D[] = [shellMat, rkMat, fragMat, spoonMat, ...Object.values(M), ...barMats].map((m) => new T.Mesh(box, m));
+  out.push(new T.Sprite(glowMat), new T.Sprite(motorMat));
+  out.push(new T.Mesh(scorchGeo, new T.MeshBasicMaterial({ map: scorchTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, opacity: 1 })));
+  return out;
+});
 function rigEngine(car: any) {
   if (RIGGED.has(car)) return;
   RIGGED.add(car);
@@ -540,6 +619,20 @@ function drawMap(ctx: CanvasRenderingContext2D, sc: number, big: boolean) {
       ctx.stroke();
     }
   }
+  // W6: high-rises: a square outline, filled while burning
+  for (const q of TOWERS) {
+    const sv = HV.sites[q.id];
+    if (!sv) continue;
+    const r1 = r0 * 1.6;
+    if (sv.st === 'fire') {
+      ctx.fillStyle = blink ? '#ff5a12' : '#ffcf3f';
+      ctx.fillRect(q.x - r1, q.z - r1, r1 * 2, r1 * 2);
+    } else {
+      ctx.strokeStyle = sv.st === 'ruin' ? '#c9ccd2' : '#e0a040';
+      ctx.lineWidth = 2.4 / sc;
+      ctx.strokeRect(q.x - r1, q.z - r1, r1 * 2, r1 * 2);
+    }
+  }
   ctx.fillStyle = '#ff2a2a';
   for (const e of HV.engines) ctx.fillRect(e.x - r0 * 0.6, e.z - r0 * 0.6, r0 * 1.2, r0 * 1.2);
 }
@@ -550,6 +643,7 @@ let shown = '',
   dismissed = '',
   lastHtml = '';
 let building: { id: string; t0: number } | null = null;
+let torching: { id: string; t0: number } | null = null;
 function ui() {
   if (card) return;
   card = document.createElement('div');
@@ -565,12 +659,18 @@ function ui() {
       dismissed = shown;
       card!.hidden = true;
     } else if (b.dataset.a === 'build') send({ t: 'havoc', k: 'build', id: b.dataset.id });
+    else if (b.dataset.a === 'burn') send({ t: 'havoc', k: 'burn', id: b.dataset.id });
   });
   MINI_EXTRA.push(drawMap);
 }
 function which() {
   if (!player || !SOLOV.me || DRIVE.phase !== 'foot' || SOLOV.me.st !== 'ACTIVE') return '';
-  for (const q of HSITES) if (HV.sites[q.id] && !OFF.has(q.id) && Math.hypot(player.x - q.x, player.z - q.z) < HAVOC.buildR - 1.5) return q.id;
+  // W6: a Destroyer gets the card at an intact place too (to set it on fire); high-rises from further off
+  const vil = SOLOV.me.side === 'v';
+  for (const q of PLACES) {
+    if (OFF.has(q.id) || (!HV.sites[q.id] && !vil)) continue;
+    if (Math.hypot(player.x - q.x, player.z - q.z) < (q.tower ? 16 : HAVOC.buildR - 1.5)) return q.id;
+  }
   return '';
 }
 function render() {
@@ -582,14 +682,26 @@ function render() {
     return;
   }
   card!.hidden = false;
-  const q = HSITES.find((o) => o.id === id)!;
-  const sv = HV.sites[id];
+  const q = placeOf(id)!;
+  const sv = HV.sites[id] || { st: 'ok' as const, hp: 100, t: 0 };
   const side = SOLOV.me.side;
+  const what = q.tower ? 'high-rise' : 'storefront';
+  const buildFor = q.tower ? RUIN.towerBuild : HAVOC.buildFor;
+  // W6: a Destroyer can set it on fire (intact or damaged): a few seconds on site, then the authority lights it
+  const torch = () => {
+    if (torching && torching.id === id) {
+      const f = Math.min(1, (performance.now() / 1000 - torching.t0) / RUIN.torchFor);
+      return `<div class="bar burn"><i style="width:${Math.round(f * 100)}%"></i></div><p class="fine">Pouring the fuel... stay close.</p>`;
+    }
+    return `<button class="go burn" data-a="burn" data-id="${id}">Set it on fire · ${RUIN.torchFor} s</button><p class="fine">Arson is a crime: the police come. Every place in ruins pushes the city towards the Destroyers; at ${RUIN.fallAt}% it falls.</p>`;
+  };
   const head = (t: string) => `<div class="sh"><b>${t}</b><small>${esc(q.name)} · ${esc(q.where)}</small><button data-a="x" aria-label="Close">×</button></div>`;
   let html = '';
-  if (sv.st === 'fire') {
+  if (sv.st === 'ok') {
+    html = head('INTACT') + `<p class="sl">${q.tower ? 'Offices and homes, dozens of floors of them.' : 'Open for business.'}</p>` + torch();
+  } else if (sv.st === 'fire') {
     const e = HV.engines.find((o) => o.site === id);
-    const left = Math.max(0, Math.ceil(HAVOC.burnFor - (vnow() - (sv.fireT || sv.t))));
+    const left = Math.max(0, Math.ceil((q.tower ? RUIN.towerBurn : HAVOC.burnFor) - (vnow() - (sv.fireT || sv.t))));
     html =
       head('ON FIRE') +
       `<p class="sl">${e ? (e.st === 'spray' ? 'The fire department is putting it out.' : 'A fire engine is on its way.') : 'Burning.'} Stand clear: the fire hurts.</p>` +
@@ -599,15 +711,15 @@ function render() {
     if (side === 'h') {
       let act = '';
       if (building && building.id === id) {
-        const f = Math.min(1, (performance.now() / 1000 - building.t0) / HAVOC.buildFor);
-        act = `<div class="bar"><i style="width:${Math.round(f * 100)}%"></i></div><p class="fine">Rebuilding... stay at the storefront.</p>`;
-      } else act = `<button class="go" data-a="build" data-id="${id}">Rebuild · ${HAVOC.buildFor} s · +$${HAVOC.buildPay}</button>`;
+        const f = Math.min(1, (performance.now() / 1000 - building.t0) / buildFor);
+        act = `<div class="bar"><i style="width:${Math.round(f * 100)}%"></i></div><p class="fine">Rebuilding... stay at the ${what}.</p>`;
+      } else act = `<button class="go" data-a="build" data-id="${id}">Rebuild · ${buildFor} s · +$${q.tower ? RUIN.towerPay : HAVOC.buildPay}</button>`;
       html = head(st) + `<p class="sl">${sv.st === 'ruin' ? 'Burned out and boarded up.' : 'Windows out, scorched.'} Heroes put the city back together: the city pays for each rebuild.</p>` + act + `<p class="fine">Paid for ${HAVOC.payDay} rebuilds a day.</p>`;
     } else
       html =
         head(st) +
         `<p class="sl">${sv.st === 'ruin' ? 'Gutted.' : 'Damaged.'} Heroes will try to rebuild it.</p>` +
-        `<p class="fine">A storefront your round sets on fire pays $${HAVOC.wreckPay} when it is gutted (${HAVOC.payDay} a day).</p>`;
+        (sv.st === 'hit' ? torch() : `<p class="fine">A place you set on fire pays $${HAVOC.wreckPay} when it is gutted (${HAVOC.payDay} a day).</p>`);
   }
   if (html !== lastHtml) {
     card!.innerHTML = html;
@@ -620,6 +732,7 @@ function render() {
 export function havocResult(c: any, r: any) {
   if (!r.ok) return r.why || '';
   if (c.k === 'build') building = { id: c.id, t0: performance.now() / 1000 };
+  if (c.k === 'burn') torching = { id: c.id, t0: performance.now() / 1000 };
   return '';
 }
 
@@ -641,7 +754,8 @@ export function updHavoc(dt: number) {
   buildAnchors();
   updProps(dt);
   spray(dt);
-  if (building && (performance.now() / 1000 - building.t0 > HAVOC.buildFor + 2 || HV.sites[building.id] === undefined)) building = null;
+  if (building && (performance.now() / 1000 - building.t0 > RUIN.towerBuild + 2 || HV.sites[building.id] === undefined)) building = null;
+  if (torching && (performance.now() / 1000 - torching.t0 > RUIN.torchFor + 2 || (HV.sites[torching.id] && HV.sites[torching.id].st === 'fire'))) torching = null;
   if ((tm -= dt) > 0) return;
   tm = 0.2;
   render();
@@ -656,18 +770,26 @@ export function havocRows(
 ) {
   const me = SOLOV.me;
   if (!me) return;
-  const bad = HSITES.filter((q) => HV.sites[q.id] && !OFF.has(q.id));
+  const bad = PLACES.filter((q) => HV.sites[q.id] && !OFF.has(q.id));
   const fires = bad.filter((q) => HV.sites[q.id].st === 'fire');
   const near = <Q extends { x: number; z: number }>(l: Q[]) => l.reduce<Q | null>((a, q) => (!a || dist(q.x, q.z) < dist(a.x, a.z) ? q : a), null);
   if (me.side === 'h') {
     const todo = near(bad.filter((q) => HV.sites[q.id].st !== 'fire'));
     row(
-      `Rebuild the city: ${bad.length} storefront${bad.length === 1 ? '' : 's'} damaged`,
-      todo ? `Nearest: ${todo.name}, ${todo.where} · ${fmtD(dist(todo.x, todo.z))} · +$${HAVOC.buildPay}` : fires.length ? `${fires.length} on fire: the fire department is on it` : 'Every storefront is in one piece',
+      `Rebuild the city: ${bad.length} place${bad.length === 1 ? '' : 's'} damaged`,
+      todo ? `Nearest: ${todo.name}, ${todo.where} · ${fmtD(dist(todo.x, todo.z))} · +$${todo.tower ? RUIN.towerPay : HAVOC.buildPay}` : fires.length ? `${fires.length} on fire: the fire department is on it` : 'Every storefront and high-rise is in one piece',
       todo ? () => pin(todo.x, todo.z, todo.name, 'build') : null,
       todo ? 'act-go' : 'act-done',
     );
   } else {
+    // W6: the torch: any intact place, high-rises included
+    const tt = near(PLACES.filter((q) => (!HV.sites[q.id] || HV.sites[q.id].st === 'hit') && !OFF.has(q.id)));
+    row(
+      'Burn the city down',
+      tt ? `Nearest: ${tt.name}${tt.tower ? ' (high-rise)' : ''}, ${tt.where} · ${fmtD(dist(tt.x, tt.z))} · set it on fire on site` : 'Nothing left standing',
+      tt ? () => pin(tt.x, tt.z, tt.name, 'wreck') : null,
+      tt ? 'act-go' : 'act-done',
+    );
     const owns = !!(me.stats && me.stats.shop && Array.isArray(me.stats.shop.guns) && me.stats.shop.guns.includes('gl'));
     const t = near(HSITES.filter((q) => !HV.sites[q.id] && !OFF.has(q.id)));
     row(

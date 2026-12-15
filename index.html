@@ -23,6 +23,23 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <script>
+// Traffic beacon: one count per device for the admin dashboard's All-Time Traffic, sent the moment any page of
+// the game opens — the splash screen counts. The device id lives in localStorage and also travels with the hello
+// handshake, so "actually played" is confirmed by the game server, never claimed here. Never affects the game.
+(function () {
+  try {
+    var d = localStorage.getItem('abaddon.device');
+    if (!d) {
+      d = crypto.randomUUID ? crypto.randomUUID() : 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 14);
+      localStorage.setItem('abaddon.device', d);
+    }
+    var body = JSON.stringify({ device_id: d });
+    if (navigator.sendBeacon) navigator.sendBeacon('/api/track', new Blob([body], { type: 'application/json' }));
+    else fetch('/api/track', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: body }).catch(function () {});
+  } catch (e) {}
+})();
+</script>
+<script>
 // Boot guard: a phone that cannot run the game says why on the loading screen, with a Reload button, instead of
 // leaving a blank page.
 (function () {
@@ -352,13 +369,15 @@ html,body{margin:0;height:100%;background:#05070d;color:#e9eef8;overflow:hidden;
   requestAnimationFrame(frame);
 })();
 </script>
-<div id="intro" class="screen clear" hidden><p id="iLine" class="iline"></p><button class="skip" id="skip" type="button">Skip intro</button></div>
+<div id="cine" aria-hidden="true"><i class="lbx t"></i><i class="lbx b"></i><i class="cvig"></i><i class="cgrain"></i></div>
+<div id="intro" class="screen clear" hidden><p id="iLine" class="iline"></p><h1 id="iLogo" class="ilogo" data-t="ABADDON">ABADDON</h1><button class="skip gl" id="skip" type="button">Skip</button></div>
 <div id="choose" class="screen clear" hidden>
-  <div class="ch"><h1 class="chT">Protect the world<br>or destroy it.</h1>
+  <div class="ch"><p class="chK">Choose your side</p>
     <div class="chB">
-      <button class="join h" id="joinH" type="button"><svg viewBox="0 0 80 110" aria-hidden="true"><path d="M40 6c7 0 12 6 12 13s-5 13-12 13-12-6-12-13S33 6 40 6Zm-22 36c6-6 14-8 22-8s16 2 22 8l12 44-12 4-8-26v46H26V60l-8 26-12-4 12-44Z" fill="#35d46a"/><path d="M18 42 4 104h30" fill="#35d46a" opacity=".35"/></svg><b>Team Save the World</b><span>Defend cities. Rebuild what was broken.</span></button>
-      <button class="join v" id="joinV" type="button"><svg viewBox="0 0 80 110" aria-hidden="true"><path d="M28 4l6 12h12l6-12 2 18c0 9-6 15-14 15s-14-6-14-15l2-18Zm-10 38c6-6 14-8 22-8s16 2 22 8l12 44-12 4-8-26v46H26V60l-8 26-12-4 12-44Z" fill="#ff3348"/></svg><b>Team Destroy the World</b><span>Break the defenses. Take the cities.</span></button>
-    </div><p class="chN">You choose once. Everyone on the planet plays on one of the two sides.</p></div></div>
+      <button class="join h" id="joinH" type="button"><img src="assets/abaddon/splash/vanguard.webp" alt="" aria-hidden="true"><i class="jfx"></i><span class="jt"><b>Save</b><span>Defend. Rebuild.</span></span></button>
+      <span class="chVs" aria-hidden="true">VS</span>
+      <button class="join v" id="joinV" type="button"><img src="assets/abaddon/splash/shadow.webp" alt="" aria-hidden="true"><i class="jfx"></i><span class="jt"><b>Destroy</b><span>Break. Conquer.</span></span></button>
+    </div><p class="chN">You choose once.</p></div></div>
 <div id="abaddon-panel-host" hidden></div>
 <!-- ABADDON HUD — matched to reference "Dusk in Harlem" layout. Click-through by default: only real widgets take
      pointer events, and it is hidden outside gameplay (menu.ts/command.ts toggle it). Every part shows real game
@@ -478,20 +497,56 @@ if(grid) {
 window.applyABADDONSkin = function() { alert("ABADDON Skin equipped — full 3D mesh integration requires Blender pipeline (see ABADDON_PRODUCTION.md)"); };
 </script>
 <div id="command" class="screen clear" hidden>
-  <div class="cmd">
-    <div class="ctop"><span class="cfac h" id="cFaction">Save the World</span><span id="cName"></span><button class="sbtn" id="cSet" type="button">Settings</button></div>
-    <h2>Global war</h2>
-    <div class="battle war" id="cWar">
-      <b>Heroes against Destroyers · since the war began</b>
-      <div class="wscore"><span class="h"><em id="cWarH">–</em>Save the World</span><span class="v"><em id="cWarV">–</em>Destroy the World</span></div>
-      <div class="bbar"><i id="cBattleBar"></i></div>
-      <span id="cBattle"></span>
-      <p class="cnote" id="cWarHow">Points come only from what the server sees happen in play: operations carried out or stopped, arrests, escapes and districts taken. The war never resets.</p>
+  <div class="cmd hub lob">
+    <div class="lstage" aria-hidden="true">
+      <i class="lbg" id="hBg"></i><i class="lgrade"></i><canvas class="lemb" id="hEmb"></canvas>
+      <i class="lglow h"></i><i class="lglow v"></i><i class="lseam"></i>
+      <div class="fo h"><img class="ff back" alt="" src="assets/abaddon/faceoff/hero_f.webp"><img class="ff front" alt="" src="assets/abaddon/faceoff/hero_m.webp"></div>
+      <div class="fo v"><img class="ff back" alt="" src="assets/abaddon/faceoff/destroyer_f.webp"><img class="ff front" alt="" src="assets/abaddon/faceoff/destroyer_m.webp"></div>
+      <i class="lfog"></i>
+      <b class="lvs">VS</b>
     </div>
-    <div class="cbtns"><button class="go2" id="cPlay" type="button">Enter New York</button><button class="sbtn big" id="cChar" type="button">Character</button></div>
-    <h2>World history</h2><ol id="cHist" class="whist"></ol>
-    <h2>Cities</h2><div id="cCities" class="cities"></div>
-    <h2>Your account</h2><p class="cnote" id="cAcct"></p>
+    <div class="lplate h" id="plH"><b>Save the world</b><small id="plHm">Heroes</small></div>
+    <div class="lplate v" id="plV"><b>Destroy the world</b><small id="plVm">Destroyers</small></div>
+    <header class="ctop ltop">
+      <div class="llogo"><b>ABADDON</b><small>City war</small></div>
+      <nav class="lnav" aria-label="Home">
+        <button type="button" data-pane="missions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg><b>Missions</b><small id="tMis"></small></button>
+        <button type="button" data-go="garage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 17h14M6 17l1.5-5.5A2 2 0 0 1 9.4 10h5.2a2 2 0 0 1 1.9 1.5L18 17M5 17v2M19 17v2M7.5 14.5h.01M16.5 14.5h.01"/></svg><b>Garage</b><small id="tGar"></small></button>
+        <button type="button" data-go="armory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h13l2-2h3v4h-3l-1 1v2h-4l-1 4H8l1-4H3z"/></svg><b>Armory</b><small>Guns &amp; loadout</small></button>
+        <button type="button" id="cChar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0"/></svg><b>Character</b><small id="tChr">Look &amp; callsign</small></button>
+        <button type="button" data-pane="war"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20 20 4M14 4h6v6M4 4l6 6M14 14l6 6"/></svg><b>War</b><small id="tWar"></small></button>
+        <button type="button" data-pane="hist"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2M3 12a9 9 0 1 0 3-6.7M3 4v4h4"/></svg><b>History</b><small id="tHis"></small></button>
+      </nav>
+      <div class="lcur">
+        <span class="lchip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z"/></svg><b id="hStarN">0</b></span>
+        <span class="lchip" id="hCash" hidden><i>$</i><b id="hCashN">0</b></span>
+        <button class="gi" id="cSet" type="button" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3.1 14H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 3.1V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg></button>
+      </div>
+    </header>
+    <div class="cwar" id="cWar" role="button" tabindex="0" data-pane="war" aria-label="Global war score"><em class="h" id="cWarH">–</em><div class="bbar"><i id="cBattleBar"></i></div><em class="v" id="cWarV">–</em></div>
+    <div class="lside">
+      <button class="hprof lprof" type="button" data-pane="acct" aria-label="Profile"><i class="hav" id="hAv">?</i><span class="hpn"><b id="cName" class="cname"></b><span class="lsub"><small class="cfac h" id="cFaction">Save</small><span class="dstars" id="hRank"></span></span></span><span class="lnext"><span><small>Next reward</small><em id="hNextS">–</em></span><b id="hNextN">–</b><i class="lbar"><i id="hNextBar"></i></i></span></button>
+      <section class="ltoday" aria-label="Today">
+        <header><b>Daily plays</b><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><em id="hReset">–</em></span></header>
+        <div id="hFeat" class="lfeat"></div>
+      </section>
+    </div>
+    <section class="lplay">
+      <div class="lmodes" role="radiogroup" aria-label="How you play">
+        <button class="hmode" type="button" role="radio" data-m="solo" id="mSolo"><b>Solo</b><small id="mSoloM">Your city</small></button>
+        <button class="hmode" type="button" role="radio" data-m="live" id="mLive"><b><i class="hlive"></i>Live</b><small id="mLiveM">World war</small></button>
+      </div>
+      <div class="qplay" id="cQuick"></div>
+      <button class="lroam" id="cPlay" type="button">Free roam</button>
+    </section>
+    <aside class="cpane gl" id="cPane" hidden>
+      <button class="cpx" id="cPaneX" type="button" aria-label="Close">×</button>
+      <section data-pane="missions"><h3>Missions</h3><div id="hMis" class="hmis"></div></section>
+      <section data-pane="war"><h3>Global war</h3><p id="cBattle" class="cnote"></p><p class="cnote dim" id="cWarHow">Points come only from what the server sees happen in play. The war never resets.</p><h3 class="sub">Cities</h3><div id="cCities" class="cities"></div></section>
+      <section data-pane="hist"><h3>World history</h3><ol id="cHist" class="whist"></ol></section>
+      <section data-pane="acct"><h3>Profile</h3><div id="hProfile" class="hpro"></div><p class="cnote" id="cAcct"></p><button class="go2 sm" type="button" id="hEdit">Edit character &amp; account</button></section>
+    </aside>
   </div></div>
 <div id="flyHint" class="flyhint" hidden>Tap to skip</div>
 <div id="settings" class="settings" hidden role="dialog" aria-label="Settings">
@@ -507,6 +562,7 @@ window.applyABADDONSkin = function() { alert("ABADDON Skin equipped — full 3D 
   <label class="chk"><input type="checkbox" id="sAdapt"> Keep it smooth (lower resolution or graphics automatically when frames are slow)</label>
   <label class="chk"><input type="checkbox" id="sHudClassic"> Classic HUD (the older, larger panels)</label>
   <label class="chk"><input type="checkbox" id="sClips"> Record highlight clips (the last 30 s, kept on this device; N or the Clip button saves one)</label>
+  <label class="chk"><input type="checkbox" id="sBulletCam"> Bullet camera (slow motion, zoom and x-ray when your shot kills or hits a head)</label>
   <label class="chk"><input type="checkbox" id="sStats"> Show performance stats</label>
   <p class="slegal"><a href="/privacy.html" target="_blank" rel="noopener">Privacy</a> · <a href="/terms.html" target="_blank" rel="noopener">Terms</a></p>
   <button class="sbtn" id="sClose" type="button">Close</button></div>

@@ -6,6 +6,7 @@
 //   bodega        coffee, a hot dog, an energy drink (health, short cooldown) and a scratch ticket: the authority's own
 //                 random number, paying back less than it costs on average, a few a day. In-game money only.
 //   clothing      designer colourways: one-tap looks added to the wardrobe. The colour pickers stay free.
+//   antiquities   W8: the Dawnstone (relic.ts), for Heroes: raised, it restores that part of the city.
 //   realty        apartments. Owning one gives a home: walk in to rest (full health, ammunition and armour, once every
 //                 few minutes), change the loadout, and lie low there until the police lose interest.
 //
@@ -14,6 +15,7 @@
 // them with cleanShop on load).
 import { AVE_T, ST_S, fromGrid } from '../vehicles/grid.ts';
 import { charge, pay } from './econ.ts';
+import { RELIC, relicCanBuy } from './relic.ts';
 
 const AV: Record<number, number> = { 12: 0, 11: 1, 10: 2, 9: 3, 8: 4, 7: 5, 6: 6 };
 const X = (st: number, ave: number) => {
@@ -34,7 +36,7 @@ export const STORE = {
   lowSeen: 15,
 };
 
-export type StoreKind = 'gun' | 'bodega' | 'clothes' | 'realty';
+export type StoreKind = 'gun' | 'bodega' | 'clothes' | 'realty' | 'relic';
 const S = (id: string, kind: StoreKind, name: string, st: number, ave: number) => ({
   id,
   kind,
@@ -54,6 +56,7 @@ export const STORES = [
   S('clo6_49', 'clothes', 'Concrete & Thread', 49, 6),
   S('clo8_46', 'clothes', 'Kitchen Supply Co. Apparel', 46, 8),
   S('rea7_45', 'realty', 'Garment Row Realty', 45, 7),
+  S('rel8_40', 'relic', 'Wexley & Thorne Antiquities', 40, 8),
 ];
 
 export const SNACKS = [
@@ -76,7 +79,14 @@ export const LOOKS = [
   { id: 'olive', name: 'Olive Drill', price: 600, su: '#3b4128', ac: '#b9a57a', gl: '#d6ff6a' },
   { id: 'chalk', name: 'Chalk Line', price: 900, su: '#e6e2d9', ac: '#24262b', gl: '#9b7bff' },
   { id: 'violet', name: 'After Hours', price: 1500, su: '#1b1228', ac: '#8f63ff', gl: '#e2c2ff' },
+  // star rewards (N16, comeback.ts): not for sale, unlocked by the stars a player earns
+  { id: 'graphite', name: 'Graphite', price: 0, star: 6, su: '#2b2d31', ac: '#8a8f98', gl: '#cfd6e2' },
+  { id: 'goldleaf', name: 'Gold Leaf', price: 0, star: 21, su: '#1d1a14', ac: '#c9a24a', gl: '#ffe08a' },
+  { id: 'chrome', name: 'Midnight Chrome', price: 0, star: 75, su: '#0f1420', ac: '#b8c2d4', gl: '#8fd0ff' },
 ];
+/** N16: the home discount star reward. */
+export const homeDisc = (p: any) => (p?.stats?.cb && Array.isArray(p.stats.cb.u) && p.stats.cb.u.includes('home10') ? 0.9 : 1);
+export const homePrice = (p: any, h: { price: number }) => Math.round(h.price * homeDisc(p));
 /** Apartments: a home at a real address. One home at a time is used (the best owned). */
 export const HOMES = [
   { id: 'studio', name: 'Studio, W 43rd St', price: 12000, ...X(43, 10), where: '10th Ave & W 43rd St' },
@@ -118,7 +128,9 @@ export function homeOf(p: any) {
   return best;
 }
 /** Weapons sold at gun stores (a price in arms.ts); owned once bought. */
-export const W_PRICED = ['gl'];
+export const W_PRICED = ['gl', 'rpg', 'lmg'];
+/** W5: frag grenades, sold at gun stores; carried up to FRAG.max (kept with progress). */
+export const FRAG = { price: 250, max: 4 };
 export const ownsGun = (p: any, id: string) => !!(p.stats && p.stats.shop && Array.isArray(p.stats.shop.guns) && p.stats.shop.guns.includes(id));
 /** Standing in a gun store or at home counts as an armory (rules.ts atArmory). */
 export function atStoreArmory(p: any) {
@@ -217,6 +229,26 @@ export function shopCmd(A: StoreHost, p: any, c: { k?: string; id?: string; item
     A.ev('solo', `${w.name} bought. Choose it in your loadout (primary slot).`, { to: p.id });
     return { ok: true, a: { id } };
   }
+  if (st.kind === 'relic' && k === 'relic') {
+    const why = relicCanBuy(p);
+    if (why) return { ok: false, why };
+    const no = need(RELIC.price);
+    if (no) return no;
+    charge(A, p, RELIC.price, 'shop', `The Dawnstone at ${st.name}`);
+    p.stats.relic = Math.max(0, Math.floor(Number(p.stats.relic) || 0)) + 1;
+    A.ev('solo', 'The Dawnstone is yours. Raise it (key 5, or the stone button) where the city needs it, and hold still while it glows.', { to: p.id });
+    return { ok: true, a: { relic: p.stats.relic } };
+  }
+  if (st.kind === 'gun' && k === 'frag') {
+    const have = Math.max(0, Math.floor(Number(p.stats.frag) || 0));
+    if (have >= FRAG.max) return { ok: false, why: `You carry ${FRAG.max} grenades already.` };
+    const no = need(FRAG.price);
+    if (no) return no;
+    charge(A, p, FRAG.price, 'shop', `Frag grenade at ${st.name}`);
+    p.stats.frag = have + 1;
+    A.ev('solo', `Frag grenade bought (${have + 1}/${FRAG.max}). Throw it with M or the grenade button.`, { to: p.id });
+    return { ok: true, a: { frag: have + 1 } };
+  }
   if (st.kind === 'gun' && (k === 'ammo' || k === 'armor')) {
     if (k === 'ammo') {
       const k2 = A.kit(p);
@@ -281,6 +313,7 @@ export function shopCmd(A: StoreHost, p: any, c: { k?: string; id?: string; item
     const it = LOOKS.find((q) => q.id === c.item);
     if (!it) return { ok: false, why: 'They do not stock that.' };
     if (rec.looks.includes(it.id)) return { ok: false, why: 'You already own that look. It is in your wardrobe.' };
+    if (it.star) return { ok: false, why: `That look is not for sale: it unlocks at ${it.star} stars.` };
     const no = need(it.price);
     if (no) return no;
     charge(A, p, it.price, 'shop', `${it.name} at ${st.name}`);
@@ -292,9 +325,10 @@ export function shopCmd(A: StoreHost, p: any, c: { k?: string; id?: string; item
     const it = HOMES.find((q) => q.id === c.item);
     if (!it) return { ok: false, why: 'That listing is gone.' };
     if (rec.homes.includes(it.id)) return { ok: false, why: 'It is already yours.' };
-    const no = need(it.price);
+    const price = homePrice(p, it);
+    const no = need(price);
     if (no) return no;
-    charge(A, p, it.price, 'home', `Bought ${it.name}`);
+    charge(A, p, price, 'home', `Bought ${it.name}${price < it.price ? ' (star discount)' : ''}`);
     rec.homes.push(it.id);
     p.stats.homes = rec.homes.length;
     A.ev('solo', `${p.name} bought a ${it.name.split(',')[0].toLowerCase()} in Midtown.`, { x: it.x, z: it.z, by: p.id });

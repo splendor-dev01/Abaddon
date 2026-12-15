@@ -13,10 +13,24 @@ export let pHead = 0;
 export const pGeo = new T.BufferGeometry();
 pGeo.setAttribute('position', new T.BufferAttribute(pPos, 3));
 pGeo.setAttribute('color', new T.BufferAttribute(pCol, 3));
+/** A soft round dot: particles are drawn as droplets and motes, not squares. */
+export const DOT_TEX = (() => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 32;
+  const g = c.getContext('2d')!;
+  const gr = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+  gr.addColorStop(0, 'rgba(255,255,255,1)');
+  gr.addColorStop(0.45, 'rgba(255,255,255,0.85)');
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 32, 32);
+  return new T.CanvasTexture(c);
+})();
 export const pPts = new T.Points(
   pGeo,
   new T.PointsMaterial({
-    size: 0.26,
+    size: 0.11, // W4: small hot points (0.26 read as snowballs at fight distance)
+    map: DOT_TEX,
     vertexColors: true,
     transparent: true,
     depthWrite: false,
@@ -138,7 +152,7 @@ const bGeo = new T.BufferGeometry();
 bGeo.setAttribute('position', new T.BufferAttribute(bPos, 3));
 const bPts = new T.Points(
   bGeo,
-  new T.PointsMaterial({ size: 0.07, color: 0x6e0000, transparent: true, opacity: 0.95, depthWrite: false }),
+  new T.PointsMaterial({ size: 0.09, map: DOT_TEX, color: 0x7a0000, transparent: true, opacity: 0.95, depthWrite: false, alphaTest: 0.05 }),
 );
 bPts.frustumCulled = false;
 scene.add(bPts);

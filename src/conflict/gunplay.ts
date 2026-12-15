@@ -2,6 +2,7 @@
 // (fire, aim, reload, switch, drop, pick up), aim assist, the weapon and armour HUD, the loadout screen, items on the
 // street, supply depots, bots that shoot, armour drawn on every character. The authority (rules.ts) decides every shot,
 // hit, round and piece of armour: this file asks and draws.
+import { shieldFace, shieldPoint } from '../combat/shields-fx';
 import { copTargets } from '../vehicles/puppets';
 import { buildGunHud, drawGunHud, drawReticle } from '../ui/gunhud';
 import * as T from 'three';
@@ -14,12 +15,14 @@ import { BOT_HOOK, turn } from '../combat/ai';
 import { DRIVE } from '../vehicles/drive';
 import { GUN_IN, MOVE_MUL } from '../combat/gunInput';
 import { launchFx } from '../ui/havoc-ui';
+import { THROW_DUR } from '../combat/throw-fx';
 import { SOLOV } from '../ui/solo-ui';
 import { gunDry, gunFired, gunFiredSoon, gunReload, gunState, holdWeapon, loadWeapons, makeHeld, sfx, updGunFx, weaponsReady } from '../combat/guns';
 import { fighterLook } from '../characters/skins';
 import { groundAt } from '../world/district';
 import { buildingAt } from '../world/collision';
-import { alarm, shootPeds } from '../crowds/peds';
+import { alarm, shootPeds, PED_SHOT, pedHuman, PEDS } from '../crowds/peds';
+import { killCam } from '../combat/killcam';
 import { SHOULDER } from '../camera/follow';
 import {
   ARMORS,
@@ -76,6 +79,7 @@ export function initGunplay() {
   built = true;
   loadWeapons();
   BOT_HOOK.gun = botGun;
+  BOT_HOOK.idle = botCivilians;
   // an armed bot takes on enemies further off than its objective's fists would, and answers anyone shooting at it
   const goal = BOT_HOOK.goal;
   if (goal)
@@ -108,6 +112,8 @@ export function updGunplay(v: View, L: Link, fighters: Map<string, any>, dt: num
     if (!f || !f.rig) continue;
     const mine = f === player;
     if (mine) f.isLocal = true;
+    // W4: the shield up, if any (shields-fx draws it; attacks.ts and the shots below use it)
+    f.shu = p.st === 'ACTIVE' ? p.shu || '' : '';
     const id = p.st === 'ACTIVE' || p.st === 'IMPRISONED' ? (p.st === 'IMPRISONED' ? '' : p.w || '') : '';
     if (!mine || !selPending()) holdWeapon(f, id);
     const g = gunState(f);
@@ -119,7 +125,9 @@ export function updGunplay(v: View, L: Link, fighters: Map<string, any>, dt: num
       if (!mine && n > 0 && g.held) {
         const t = p.shT ? byCw.get(p.shT) || (p.shT === L.me ? player : null) : null;
         const to = t ? new T.Vector3(t.x, groundAt(t.x, t.z) + 1.25, t.z) : null;
-        for (let i = 0; i < n; i++) gunFired(f, to, (p.shH || 0) > 0);
+        // W4: a gun shield stopped them: the rounds glance off its face
+        if (t && (p.shB || 0) > 0) for (let i = 0; i < n; i++) gunFired(f, shieldPoint(t, f.x, f.z), false, true);
+        else for (let i = 0; i < n; i++) gunFired(f, to, (p.shH || 0) > 0);
         alarm(f.x, f.z, 45, 9);
         f.gunRaiseT = 2.5;
         if (t) f.yaw = f.tyaw = Math.atan2(t.x - f.x, t.z - f.z);
@@ -320,6 +328,12 @@ function shoot(f, w: any, id: string) {
   if (civ) {
     // the bullet stopped in a passer-by: it reaches no one behind them
     gunFiredSoon(f, civ, true);
+    // W1: a kill or a head shot plays the bullet camera, for the shooter alone
+    if (PED_SHOT.kill || PED_SHOT.zone === 'head') {
+      const p = PED_SHOT.ped;
+      const pv = new T.Vector3();
+      killCam(muzzleOf(f), p ? pedHuman(p) : null, () => pv.set(p.x, groundAt(p.x, p.z), p.z), PED_SHOT.zone, PED_SHOT.zone === 'head' ? 'HEADSHOT' : 'KILL SHOT');
+    }
     G.hitT = 0.18;
     cam.pitch = clamp(cam.pitch - w.recoil * (GUN_IN.ads ? 0.6 : 1), 0.05, 1.1);
     cam.yaw += (Math.random() - 0.5) * w.recoil * 0.5;
@@ -330,7 +344,9 @@ function shoot(f, w: any, id: string) {
   }
   const r: any = L.send({ t: 'shoot', ...(t ? { to: t.cw } : {}), ry: +ry.toFixed(3), ...(GUN_IN.ads ? { aim: true } : {}) });
   // the shot is drawn now (the authority answers within a round trip); in solo play its answer is immediate
-  gunFiredSoon(f, to, !!(r && r.a && r.a.hits));
+  // W4: at a raised gun shield facing us, the round glances off it (the authority's answer, or the same rule online)
+  if (t && ((r && r.a && r.a.blk) || (!r && shieldFace(t, f.x, f.z, 'g')))) gunFiredSoon(f, shieldPoint(t, f.x, f.z), false, true);
+  else gunFiredSoon(f, to, !!(r && r.a && r.a.hits));
   // the camera kicks up and sideways with the weapon's recoil
   cam.pitch = clamp(cam.pitch - w.recoil * (GUN_IN.ads ? 0.6 : 1), 0.05, 1.1);
   cam.yaw += (Math.random() - 0.5) * w.recoil * 0.5;
@@ -349,10 +365,48 @@ function lob(f, w: any) {
   G.pred.sentAt = performance.now() / 1000;
   G.link!.send({ t: 'shoot', ry: +ry.toFixed(3), x: +_mt.x.toFixed(1), z: +_mt.z.toFixed(1) });
   gunFiredSoon(f, _mt, false);
-  launchFx(_mf.set(f.x + Math.sin(ry) * 0.6, groundAt(f.x, f.z) + 1.45, f.z + Math.cos(ry) * 0.6), _mt);
-  alarm(f.x, f.z, 70, 12);
+  const rk = w.id === 'rpg';
+  launchFx(_mf.set(f.x + Math.sin(ry) * (rk ? 0.9 : 0.6), groundAt(f.x, f.z) + (rk ? 1.6 : 1.45), f.z + Math.cos(ry) * (rk ? 0.9 : 0.6)), _mt, rk ? 'rpg' : 'gl');
+  alarm(f.x, f.z, rk ? 90 : 70, 12);
   cam.pitch = clamp(cam.pitch - w.recoil, 0.05, 1.1);
-  S.shake = Math.max(S.shake, 0.12);
+  S.shake = Math.max(S.shake, rk ? 0.22 : 0.12);
+}
+/** W5: throw a frag grenade at the point under the crosshair (at most 30 m). The authority counts the grenades, flies
+ *  it and bursts it on its fuse; this sends the throw and plays it. Returns why not, '' when thrown, null when the
+ *  authority refused (its answer is shown by frag-ui.ts's fragResult). */
+let thrAt = -9;
+export function throwGrenade(): string | null {
+  const f = player;
+  const L = G.link;
+  if (!L || !f || S.mode !== 'play' || DRIVE.phase !== 'foot' || f.dead > 0) return 'You cannot throw now.';
+  const t = performance.now() / 1000;
+  if (t - thrAt < 1.1) return '';
+  aimPoint(_mt, 30);
+  let dx = _mt.x - f.x,
+    dz = _mt.z - f.z;
+  const d = Math.hypot(dx, dz);
+  // too close (aiming at one's own feet): out to a safe 8 m ahead
+  if (d < 8) {
+    const yaw = cam.yaw + Math.PI;
+    ((dx = Math.sin(yaw) * 8), (dz = Math.cos(yaw) * 8));
+  } else if (d > 30) ((dx *= 30 / d), (dz *= 30 / d));
+  const x = f.x + dx,
+    z = f.z + dz;
+  const ry = Math.atan2(dx, dz);
+  const r: any = L.send({ t: 'throw', x: +x.toFixed(1), z: +z.toFixed(1), ry: +ry.toFixed(3) });
+  if (r && !r.ok) return null;
+  thrAt = t;
+  f.yaw = f.tyaw = ry;
+  G.faceT = 0.9;
+  f.throwT = THROW_DUR;
+  // it leaves the hand at the top of the swing
+  const to = new T.Vector3(x, groundAt(x, z), z);
+  setTimeout(() => {
+    if (!player) return;
+    launchFx(new T.Vector3(player.x + Math.sin(ry) * 0.4, groundAt(player.x, player.z) + 2.0, player.z + Math.cos(ry) * 0.4), to, 'frag');
+  }, 260);
+  alarm(f.x, f.z, 40, 8);
+  return '';
 }
 /** The authority's answer to one of the player's weapon commands. */
 export function gunResult(c: any, r: any) {
@@ -364,6 +418,15 @@ export function gunResult(c: any, r: any) {
     if (r.a && r.a.hits > 0) {
       G.hitT = 0.18;
       if (r.a.hp !== undefined && r.a.hp <= 0) G.killT = 0.5;
+      // W1: the authority says this shot killed or took the head: the bullet camera, for the shooter alone
+      const kill = r.a.hp !== undefined && r.a.hp <= 0;
+      if ((kill || r.a.zn === 'head') && c.to && player && !player.veh) {
+        const g = FIGHTERS.find((x: any) => x.cw === c.to);
+        if (g && g.rig) {
+          const gv = new T.Vector3();
+          killCam(muzzleOf(player), g.rig.human || null, () => gv.set(g.x, g.y || groundAt(g.x, g.z), g.z), r.a.zn || 'torso', r.a.zn === 'head' ? (kill ? 'HEADSHOT' : 'HEAD HIT') : 'KILL SHOT');
+        }
+      }
     }
     if (r.a && typeof r.a.m === 'number') G.pred.m = Math.min(G.pred.m, r.a.m);
   }
@@ -428,6 +491,47 @@ function adsCamera(on: boolean, id: string, dt: number) {
 }
 
 /* ---------------------------------------------------------------- bots (solo play) */
+/** W6: a Destroyer bot with nobody to fight shoots at people in the street now and then. Its rounds go to the authority
+ *  like anyone's (ammunition, heat); the passer-by it hits is hurt the same way a player's round hurts one. */
+function botCivilians(f, dt: number) {
+  if (!local() || !f.cw || f.side !== 'v' || f.inPrison) return;
+  f.civT = Math.max(0, (f.civT || 0) - dt);
+  f.civCk = (f.civCk ?? 2 + Math.random() * 6) - dt;
+  if (f.civCk > 0) return;
+  f.civCk = 4 + Math.random() * 6;
+  const A: any = (G.link as any).A;
+  const p = A && A.s.players[f.cw];
+  if (!p || p.st !== 'ACTIVE' || p.veh || !p.kit || Math.random() < 0.35) return;
+  let ped: any = null,
+    pd = 22;
+  for (const q of PEDS) {
+    if (q.deadT > 0 || q.hid) continue;
+    const d = Math.hypot(q.x - f.x, q.z - f.z);
+    if (d > 4 && d < pd) ((pd = d), (ped = q));
+  }
+  if (!ped) return;
+  const k = p.kit;
+  const id = k.sel >= 0 ? k.w[k.sel] : '';
+  const w = WEAPONS[id];
+  if (!w || !w.mag || w.cls === 'launcher' || !(k.ammo[id] && k.ammo[id].m > 0)) {
+    // draw the sidearm first (the next check fires)
+    const s = k.w[1] && hasAmmo(k, k.w[1]) ? 1 : k.w[2] && hasAmmo(k, k.w[2]) && WEAPONS[k.w[2]].cls !== 'launcher' ? 2 : -1;
+    if (s >= 0 && s !== k.sel) (A.cmd(f.cw, { t: 'equip', s }), (f.civCk = 1.4));
+    return;
+  }
+  const ry = Math.atan2(ped.x - f.x, ped.z - f.z);
+  f.yaw = f.tyaw = ry;
+  f.civT = 1.2;
+  f.gunRaise = true;
+  f.gunRaiseT = 2.5;
+  const r: any = A.cmd(f.cw, { t: 'shoot', ry: +ry.toFixed(3) });
+  if (!r || !r.ok) return;
+  const from = muzzleOf(f);
+  const to = new T.Vector3(ped.x, groundAt(ped.x, ped.z) + 1.1 + (Math.random() - 0.5) * 0.3, ped.z);
+  const hit = shootPeds(f, from, to, (w.dmg || 15) * 1.6);
+  gunFiredSoon(f, hit || to, !!hit);
+  alarm(f.x, f.z, 45, 9);
+}
 /** A bot with a gun stands off and shoots instead of closing to punch. Its shots go to the authority like anyone's. */
 function botGun(f, g, d: number, dt: number): boolean {
   if (!local() || !f.cw || !g.cw) return false;
@@ -435,6 +539,25 @@ function botGun(f, g, d: number, dt: number): boolean {
   const p = A && A.s.players[f.cw];
   if (!p || !p.kit) return false;
   const k = p.kit;
+  // W4: bots carry both shields: the combat shield against a fist coming in, the gun shield when hurt under fire
+  f.shCk = (f.shCk || 0) - dt;
+  if (f.shCk <= 0 && p.st === 'ACTIVE') {
+    f.shCk = 1.2 + Math.random() * 0.8;
+    const h = p.shd;
+    if (!h || A.s.now >= h.rd) {
+      if (d < 2.8 && g.atk && Math.random() < 0.45) A.cmd(f.cw, { t: 'shield', k: 'up', w: 'c' });
+      else if (d > 4 && (g.gunRaiseT || 0) > 0 && p.hp < p.max * 0.85 && Math.random() < 0.3) A.cmd(f.cw, { t: 'shield', k: 'up', w: 'g' });
+    }
+  }
+  // W5: a grenade at someone 9-24 m away now and then (two each; the authority counts them)
+  f.fragCk = (f.fragCk ?? 4 + Math.random() * 6) - dt;
+  if (f.fragCk <= 0 && p.st === 'ACTIVE') {
+    f.fragCk = 10 + Math.random() * 8;
+    if (d > 9 && d < 24 && Math.random() < 0.3) {
+      const r = A.cmd(f.cw, { t: 'throw', x: +(g.x + (Math.random() - 0.5) * 3).toFixed(1), z: +(g.z + (Math.random() - 0.5) * 3).toFixed(1), ry: Math.atan2(g.x - f.x, g.z - f.z) });
+      if (r && r.ok) ((f.throwT = THROW_DUR), (f.yaw = f.tyaw = Math.atan2(g.x - f.x, g.z - f.z)));
+    }
+  }
   // draw the primary (or the sidearm) when a fight starts at range; close in with the melee weapon or fists
   const want = d > 4 ? (k.w[2] && hasAmmo(k, k.w[2]) ? 2 : k.w[1] && hasAmmo(k, k.w[1]) ? 1 : k.w[0] ? 0 : -1) : k.w[0] ? 0 : -1;
   if (want !== k.sel && (f.gunSwapT || 0) <= 0) {
@@ -779,4 +902,15 @@ function renderLoadoutStatus(k: any, v: View) {
   const ok = k.win > v.now || k.armory;
   b.disabled = !ok;
   if (!ok && !st.textContent) st.textContent = 'Go to your base or a supply depot to change it.';
+}
+
+const _muz = new T.Vector3();
+/** Where the player's weapon's muzzle is (the bullet camera starts there). */
+function muzzleOf(f: any) {
+  const g = f.gs;
+  if (g && g.held && g.held.muzzle) {
+    g.held.root.updateMatrixWorld(true);
+    return g.held.muzzle.getWorldPosition(_muz);
+  }
+  return _muz.set(f.x + Math.sin(f.yaw) * 0.5, groundAt(f.x, f.z) + 1.4, f.z + Math.cos(f.yaw) * 0.5);
 }

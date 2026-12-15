@@ -73,6 +73,10 @@ export type Econ = {
   giverAt: number;
   /** errand givers this player kept the property of: they remember (crime, later phases) */
   grudges: string[];
+  /** N18: the last banking requests by their request id, with the answer given (a retry gets the same answer) */
+  rids?: { r: string; res: any }[];
+  /** N18: money sent to other players today (UTC day) */
+  sent?: { d: number; n: number };
 };
 
 export const ECON = {
@@ -88,6 +92,11 @@ export const ECON = {
   giverWait: 200, // s a stranger waits for an answer
   offersEvery: 150, // s between job-board refreshes
   talkRange: 4,
+  // N18 banking app: bank-to-bank transfers between players
+  sendMin: 1,
+  sendMax: 10000, // largest single transfer
+  sendDay: 25000, // most a player can send in a day (a cap on funnelling money between accounts)
+  rids: 30, // banking requests remembered for retries
 };
 
 /* ---------------------------------------------------------------- places */
@@ -383,6 +392,72 @@ export function bankCmd(A: any, p: any, kind: 'deposit' | 'withdraw', amount: an
   }
   return { ok: true, a: { cash: p.cash, bank: e.bank, at: at.id } };
 }
+/** N18: the banking app. Every request carries a request id (rid): the same rid again gets the first answer back and
+ * changes nothing, so a retried tap or a resent message can never move money twice. One authority, one thread: the
+ * checks and the moves happen together, and no balance can go below zero. */
+export function bankAct(A: any, p: any, c: { k?: string; n?: any; to?: string; rid?: string }) {
+  if (p.bot) return { ok: false, why: 'bots do not bank' };
+  const rid = typeof c.rid === 'string' ? c.rid.slice(0, 40) : '';
+  if (!/^[A-Za-z0-9_-]{6,40}$/.test(rid)) return { ok: false, why: 'Try that again.' };
+  const e = econ(A, p);
+  e.rids = e.rids || [];
+  const seen = e.rids.find((q) => q.r === rid);
+  if (seen) return { ...seen.res, again: true };
+  const res = bankRun(A, p, c);
+  e.rids.unshift({ r: rid, res });
+  if (e.rids.length > ECON.rids) e.rids.length = ECON.rids;
+  return res;
+}
+function bankRun(A: any, p: any, c: { k?: string; n?: any; to?: string }): any {
+  if (c.k === 'deposit' || c.k === 'withdraw') return bankCmd(A, p, c.k, c.n);
+  if (c.k !== 'send') return { ok: false, why: 'bad command' };
+  const s = A.s;
+  const q = typeof c.to === 'string' ? s.players[c.to] : null;
+  if (!q || q.bot) return { ok: false, why: 'Nobody by that name in the city.' };
+  if (q.id === p.id) return { ok: false, why: 'That is your own account.' };
+  const amt = Math.floor(Number(c.n));
+  if (!Number.isFinite(amt) || amt < ECON.sendMin) return { ok: false, why: 'Enter an amount.' };
+  if (amt > ECON.sendMax) return { ok: false, why: `At most $${ECON.sendMax.toLocaleString('en-US')} in one transfer.` };
+  const e = econ(A, p);
+  const day = Math.floor(s.now / 86400);
+  if (!e.sent || e.sent.d !== day) e.sent = { d: day, n: 0 };
+  if (e.sent.n + amt > ECON.sendDay) return { ok: false, why: `You can send $${(ECON.sendDay - e.sent.n).toLocaleString('en-US')} more today.` };
+  if (amt > e.bank) return { ok: false, why: `Your bank balance is $${e.bank.toLocaleString('en-US')}.` };
+  const f = econ(A, q);
+  e.bank -= amt;
+  f.bank += amt;
+  e.sent.n += amt;
+  tx(A, p, -amt, 'b', 'send', `Sent to ${q.name}`);
+  tx(A, q, amt, 'b', 'recv', `From ${p.name}`);
+  A.ev('bank', `${p.name} sent you $${amt.toLocaleString('en-US')}.`, { to: q.id });
+  return { ok: true, a: { bank: e.bank, to: q.id, n: amt, left: ECON.sendDay - e.sent.n } };
+}
+/** server/hub.ts: a saved bank balance and history, cleaned (only finite numbers and short strings). */
+export function cleanBank(bank: any, led: any): { bank: number; led: Tx[] } {
+  const b = Number(bank);
+  const out = { bank: Number.isFinite(b) && b > 0 ? Math.min(1e9, Math.floor(b)) : 0, led: [] as Tx[] };
+  if (Array.isArray(led))
+    for (const t of led.slice(0, ECON.ledger)) {
+      if (!t || typeof t !== 'object') continue;
+      const a = Number(t.a), id = Number(t.id), tt = Number(t.t);
+      if (!Number.isFinite(a) || !Number.isFinite(id) || !Number.isFinite(tt)) continue;
+      out.led.push({ id, t: tt, a: Math.round(a), w: t.w === 'b' ? 'b' : 'c', k: String(t.k || '').slice(0, 16), d: String(t.d || '').slice(0, 80) });
+    }
+  return out;
+}
+/** What the banking app shows its owner: balances, today's sending room, the nearest money point, the ledger. */
+export function bankView(A: any, p: any) {
+  const e = econ(A, p);
+  const day = Math.floor(A.s.now / 86400);
+  const at = nearMoney(p.x, p.z);
+  return {
+    bank: e.bank,
+    led: e.led.slice(0, 25),
+    left: ECON.sendDay - (e.sent && e.sent.d === day ? e.sent.n : 0),
+    at: at ? { id: at.id, kind: at.kind, name: at.name, where: at.where } : null,
+  };
+}
+
 /** On going down: a share of the cash carried falls in the street (anyone can pick it up). */
 export function dropCash(A: any, p: any) {
   if (p.bot || p.cash < ECON.downDropMin) return;

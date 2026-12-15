@@ -6,16 +6,22 @@
 // damage caps, state, duplicates) and sends every client its view of the world 10 times a second.
 //
 // Run:  node --experimental-strip-types server/citywar-server.ts
-// Env:  PORT (default 8787), SUPABASE_URL (optional: accept signed-in players of that project), CITYWAR_DATA (state file, default server/data/citywar-state.json),
+// Env:  PORT (default 8787), SUPABASE_URL (optional: accept signed-in players of that project), SUPABASE_SERVICE_KEY
+//       (optional with SUPABASE_URL: run the admin dashboard — the /admin page, GET /admin/api/statistics, and the
+//       presence heartbeats behind the active-player counts; see docs/ADMIN_DASHBOARD.md), CITYWAR_DATA (state file, default server/data/citywar-state.json),
 //       CITYWAR_WAR (the global war: totals and history, default server/data/war.json; kept apart from the city so a
-//       new or lost city never resets it), CITYWAR_SENTENCE (seconds, default 240),
+//       new or lost city never resets it), CITYWAR_SENTENCE (seconds, default 240), PRESENCE_TIMEOUT (seconds a
+//       presence heartbeat stays valid, default 120), PRESENCE_INTERVAL (seconds between heartbeats, default 15),
+//       ADMIN_CACHE_MS (how long one statistics answer may be reused, default 5000),
 //       CITYWAR_TIME_SCALE (testing only: game seconds per real second, default 1; the network test runs at 10)
 //       CITYWAR_STATIC (folder of the built game, default dist/ when it exists): the server then also serves the
 //       game, and pages it serves connect back to it on their own (same origin), so one URL is the online game.
 // The game connects with ?server=ws://host:port (or VITE_CITYWAR_SERVER at build time), or on its own when this
-// server serves it. The status JSON is at /status (and at / when no game folder is served).
+// server serves it. The status JSON is at /status (and at / when no game folder is served); the admin dashboard is
+// at /admin (built from admin.html).
 import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, statSync, createReadStream } from 'node:fs';
+import { hostname } from 'node:os';
 import { dirname, resolve, extname, sep } from 'node:path';
 import { createGzip } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +30,8 @@ import { CFG } from '../src/conflict/rules.ts';
 import { Hub, basesFromGrid, MAX_MESSAGE } from './hub.ts';
 import type { Saved } from './hub.ts';
 import { makeVerifier } from './auth.ts';
+import { makeSupabaseDb, makeStatisticsHandler, makeTrackHandler, makePlayReporter } from './admin.ts';
+import { makePresenceSync } from './presence.ts';
 import { makeWalls } from '../src/conflict/walls.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -54,12 +62,45 @@ try {
 // the rules, tokens, handshake, limits and state messages live in the hub (shared with cloudflare/worker.ts)
 // SUPABASE_URL (optional): accept players signed in with that Supabase project (their tokens are checked with its
 // public keys); without it everyone plays as a guest
+// SUPABASE_URL + SUPABASE_SERVICE_KEY: also run the admin dashboard's presence heartbeats and statistics endpoint
+// (docs/ADMIN_DASHBOARD.md)
+const SB_URL = process.env.SUPABASE_URL || '';
+const SB_KEY = process.env.SUPABASE_SERVICE_KEY || '';
+const num = (v: string | undefined, d: number, min = 0) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n >= min ? n : d;
+};
+/** How long a presence heartbeat stays valid (seconds); the same value is passed to admin_statistics(). */
+const PRESENCE_TIMEOUT = num(process.env.PRESENCE_TIMEOUT, 120, 10);
+const db = SB_URL && SB_KEY ? makeSupabaseDb(SB_URL, SB_KEY) : null;
+const presence = db
+  ? makePresenceSync({
+      db,
+      instance: ('node:' + hostname() + ':' + PORT).slice(0, 64),
+      intervalS: num(process.env.PRESENCE_INTERVAL, 15, 1),
+      log: (s) => console.log('[citywar] ' + s),
+    })
+  : null;
+// one verifier for the game handshake and the statistics endpoint (its signing keys are cached)
+const verify = SB_URL ? makeVerifier(SB_URL) : null;
+const stats = makeStatisticsHandler({
+  db,
+  verify,
+  presenceTimeout: PRESENCE_TIMEOUT,
+  cacheMs: num(process.env.ADMIN_CACHE_MS, 5000),
+  log: (s) => console.log('[citywar] ' + s),
+});
+// the traffic counters: the page-open beacon (POST /api/track) and the server-side "this device played" report
+const track = makeTrackHandler({ db, log: (s) => console.log('[citywar] ' + s) });
+const play = db ? makePlayReporter({ db, log: (s) => console.log('[citywar] ' + s) }) : null;
 const hub = new Hub(BASES, saved, {
   scale: Number(process.env.CITYWAR_TIME_SCALE) || 1,
   maxPlayers: Number(process.env.CITYWAR_MAX_PLAYERS) || undefined,
   walls: makeWalls(MD),
-  verify: process.env.SUPABASE_URL ? makeVerifier(process.env.SUPABASE_URL) : undefined,
+  verify: verify || undefined,
   war: warSaved,
+  onClientsChange: presence ? () => presence!.changed(hub) : undefined,
+  onPlayed: play || undefined,
 });
 function write(file: string, data: string) {
   mkdirSync(dirname(file), { recursive: true });
@@ -168,6 +209,65 @@ const http = createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'no-store' });
     return res.end(JSON.stringify({ war: hub.war.summary(), history: hub.war.history }));
   }
+  if (path === '/config') {
+    // public settings the game and the admin dashboard need for sign-in (Supabase URL and publishable key)
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'public, max-age=300' });
+    return res.end(JSON.stringify({ supabaseUrl: SB_URL, publishableKey: process.env.SUPABASE_PUBLISHABLE_KEY || '' }));
+  }
+  if (path === '/api/track') {
+    // the traffic beacon from the game page (one device id per browser, posted the moment the page opens)
+    if (req.method !== 'POST') {
+      res.writeHead(405, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      return res.end('{"error":"POST only"}');
+    }
+    const ip = req.socket.remoteAddress || 'x';
+    let body = '';
+    let over = false;
+    req.on('data', (c) => {
+      if (body.length > 1024) over = true;
+      else body += c;
+    });
+    req.on('end', () => {
+      const run = over
+        ? Promise.resolve({ status: 413, body: { error: 'too large' } })
+        : track.handle(body, ip);
+      run
+        .then((r) => {
+          if (r.status === 204) {
+            res.writeHead(204, { 'cache-control': 'no-store' });
+            return res.end();
+          }
+          res.writeHead(r.status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+          res.end(JSON.stringify(r.body || {}));
+        })
+        .catch(() => {
+          res.writeHead(500, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+          res.end('{"error":"server error"}');
+        });
+    });
+    return;
+  }
+  if (path === '/admin/api/statistics') {
+    // the admin dashboard's seven metrics: verified Supabase token + admin_users row required (server/admin.ts)
+    const ip = req.socket.remoteAddress || 'x';
+    stats
+      .handle(req.headers.authorization || null, ip)
+      .then((r) => {
+        res.writeHead(r.status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+        res.end(JSON.stringify(r.body));
+      })
+      .catch(() => {
+        res.writeHead(500, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+        res.end('{"error":"server error"}');
+      });
+    return;
+  }
+  if (path === '/admin' || path === '/admin/') {
+    // the dashboard page itself (built from admin.html by `npm run build`)
+    if (SERVE && serveFile(req, res, '/admin.html')) return;
+    res.writeHead(404, { 'content-type': 'text/plain' });
+    return res.end(SERVE ? 'not found' : 'the admin dashboard is not built: run `npm run build` first');
+  }
   if (path === '/favicon.ico') return (res.writeHead(204), res.end());
   if (SERVE && (req.method === 'GET' || req.method === 'HEAD')) {
     if (serveFile(req, res, path)) return;
@@ -199,10 +299,15 @@ setInterval(() => {
   // the world changes every tick (timers, officers): save every 2 s and on shutdown
   save();
 }, 2000);
+// the admin dashboard's presence heartbeat (joins/leaves already schedule a refresh through onClientsChange)
+presence && presence.start(hub);
 for (const sig of ['SIGINT', 'SIGTERM'] as const)
   process.on(sig, () => {
     save();
-    process.exit(0);
+    // leave no presence rows behind: the process is going away, so none of its players are active any more
+    (presence ? presence.stop(null) : Promise.resolve(true))
+      .catch(() => false)
+      .finally(() => process.exit(0));
   });
 
 http.listen(PORT, () =>
