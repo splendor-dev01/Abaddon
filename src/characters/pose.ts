@@ -385,8 +385,8 @@ export function pose(f, dt) {
   if (f.relicUp > 0 && f.dead <= 0 && !dancing) relicPose(h, f, _x);
   if (h.base === 'male_villain' && !h.standIn) {
     r._maleStudyGrounder ||= makeMaleStudyGrounder(h);
-    const grounded = !air && f.dead <= 0 && f.dodge <= 0 && !dancing && sp < runV * 1.15;
-    r._maleStudyGrounder.update(r.root.position.y, grounded);
+    const grounded = !air && f.dead <= 0 && f.dodge <= 0 && !dancing;
+    r._maleStudyGrounder.update(r.root.position.y, grounded, sp >= runV * 1.15);
   }
   if (r.cape) {
     const a = 0.12 + Math.min(f.speed / 9, 1) * 0.85 + Math.sin(T0 * 3 + f.id) * 0.04 + (air ? 0.4 : 0);

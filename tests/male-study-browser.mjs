@@ -1,7 +1,7 @@
 // Test the production male selection and compressed asset in the character viewer.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-const base = process.env.ABADDON_BASE_URL || 'http://127.0.0.1:5180';
+const base = process.env.ABADDON_BASE_URL || 'http://127.0.0.1:5173';
 const browser = await chromium.launch({ ...(process.env.ABADDON_CHROMIUM ? { executablePath: process.env.ABADDON_CHROMIUM } : {}), args: ['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
 try {
   for (const touch of [false, true]) {

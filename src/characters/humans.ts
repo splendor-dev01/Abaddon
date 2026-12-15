@@ -231,6 +231,7 @@ export function setHumanEnv(tex: T.Texture, intensity = 1) {
 let envScale = 1;
 export const humansReady = () => Object.keys(BASES).length > 0;
 const pending = new Set<string>();
+const retryDelay = new Map<string, number>();
 /** Called with a base's name once ensureBase has loaded it (fighters.ts re-dresses whoever was waiting for it). */
 export const onBaseLoaded: ((name: string) => void)[] = [];
 /** Load a base that is not loaded at start (FACTION_ALT). Returns true when it is already there. */
@@ -239,8 +240,22 @@ export function ensureBase(name: string): boolean {
   if (pending.has(name) || !humansReady()) return false;
   pending.add(name);
   loadHumans(undefined, [name])
-    .then(() => onBaseLoaded.forEach((fn) => fn(name)))
-    .catch((e) => console.warn('Could not load character ' + name, e))
+    .then(() => {
+      retryDelay.delete(name);
+      onBaseLoaded.forEach((fn) => fn(name));
+    })
+    .catch((e) => {
+      console.warn('Could not load character ' + name, e);
+      // Retry while a selected male is still drawn as a stand-in, without creating a busy download loop.
+      if (name === 'male_villain') {
+        const ms = retryDelay.get(name) || 5000;
+        retryDelay.set(name, Math.min(ms * 2, 60000));
+        setTimeout(() => {
+          if ([...LIVE].some((h) => h.base === name && h.standIn)) ensureBase(name);
+          else retryDelay.delete(name);
+        }, ms);
+      }
+    })
     .finally(() => pending.delete(name));
   return false;
 }
