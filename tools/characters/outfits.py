@@ -1050,7 +1050,7 @@ def street_jacket(ctx, name, female, base_off=0.021, decimate=0.5):
     return [jacket, rigid(ctx, name + '_hood', hood, hood_w)]
 
 
-def street_pants(ctx, name, female, high_waist=False, duo_pockets=False):
+def street_pants(ctx, name, female, high_waist=False, duo_pockets=False, relaxed_male=False):
     top = ctx.hip.z + (0.13 if female else 0.07)
     cuff0 = ctx.an.z + 0.035
     regions = (R['pelvis'], R['thigh'], R['shin']) + ((R['torso'],) if high_waist else ())  # high: up over the belly
@@ -1082,7 +1082,7 @@ def street_pants(ctx, name, female, high_waist=False, duo_pockets=False):
 
     cuts = _leg_cuts(ctx, (37, 53) if female else (3, 21)) + [(Vector((0, 0, cuff0 + 0.06)), Vector((0, 0, 1))),
                                                               (Vector((0, 0, top - 0.045)), Vector((0, 0, 1)))]
-    pants = shell(ctx, name + '_legs', pred, off, role, decimate=0.5, rim=0.004, rim_role=DARK, subdiv=1, cuts=cuts, lift=(1.25, 1.1))
+    pants = shell(ctx, name + '_legs', pred, off, role, decimate=0.5, rim=0.004, rim_role=DARK, subdiv=1, cuts=cuts, lift=(1.25, 1.1), smooth=5 if relaxed_male else 0)
 
     # cargo pockets on the outer thighs
     zp = ctx.kn.z + 0.2
@@ -1187,7 +1187,7 @@ def street_gloves(ctx, name, female):
     return shell(ctx, name, pred, 0.004, role, decimate=0.6, rim=0.003, rim_role=LEATHER)
 
 
-def street_backpack(ctx, name):
+def street_backpack(ctx, name, fitted_straps=False):
     zc = ctx.spine1.z - 0.03
     tv = _verts(ctx, ['torso'], lambda c: abs(c.x) < 0.06 and abs(c.z - zc) < 0.03)
     by = max(c.y for c in tv) + 0.03  # over the jacket
@@ -1215,8 +1215,10 @@ def street_backpack(ctx, name):
             xs = s * abs(ctx.sh.x) * 0.55
             p0 = C + Vector((s * 0.09, -d / 2 + 0.01, h / 2 - 0.04))
             p1 = Vector((xs, sh_y, sh_top + 0.012))
-            p2 = Vector((s * 0.105, front_y(s * 0.105, ctx.spine1.z + 0.08), ctx.spine1.z + 0.08))
-            p3 = Vector((s * 0.12, front_y(s * 0.12, ctx.waist + 0.16), ctx.waist + 0.16))
+            x2 = s * abs(ctx.sh.x) * (0.72 if fitted_straps else 0.55)
+            x3 = s * (0.15 if fitted_straps else 0.12)
+            p2 = Vector((x2, front_y(x2, ctx.spine1.z + 0.08), ctx.spine1.z + 0.08))
+            p3 = Vector((x3, front_y(x3, ctx.waist + 0.16), ctx.waist + 0.16))
             p4 = Vector((s * (abs(ctx.sh.x) - 0.02), _mid_y(ctx), ctx.waist + 0.12))
             p5 = C + Vector((s * 0.12, -d / 2 + 0.01, -h / 2 + 0.05))
             pts = [p0, p1, p2, p3, p4, p5]
@@ -1225,8 +1227,8 @@ def street_backpack(ctx, name):
                 out = Vector((m.x, m.y - _mid_y(ctx), 0)).normalized() if (m - Vector((0, _mid_y(ctx), m.z))).length > 1e-3 else Vector((0, 1, 0))
                 if b is p1 or a is p1:
                     out = (out + Vector((0, 0, 1))).normalized()
-                _strap(bm, rl, a, b, out, 0.05, 0.012, DARK)
-            add_prim(bm, rl, 'cube', trs((p2 + p3) / 2 + Vector((0, -0.008, 0)), (0.056, 0.01, 0.025)), ARMOR)  # slider
+                _strap(bm, rl, a, b, out, 0.035 if fitted_straps else 0.05, 0.006 if fitted_straps else 0.012, DARK)
+            add_prim(bm, rl, 'cube', trs((p2 + p3) / 2 + Vector((0, -0.008, 0)), (0.039 if fitted_straps else 0.056, 0.007, 0.025)), LEATHER if fitted_straps else ARMOR)  # slider
 
     return rigid(ctx, name, build, lambda co: [('Spine1', 0.8), ('Spine', 0.2)])
 

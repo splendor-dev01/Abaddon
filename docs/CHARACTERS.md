@@ -205,7 +205,7 @@ than the drawing.
 
 `character-preview/male_villain_working.glb` is an experimental reference-based male with an adjusted nose/jaw,
 smaller twist geometry, visible eyes, open collar and revised cargo pockets. It retains the generated skeleton and
-clips, but has not replaced the live male character; see `character-preview/male_villain_README.md` for limitations
+clips and is used for the Destroyer faction’s male selection; see `character-preview/male_villain_README.md` for limitations
 and rebuild instructions. The male illustration is used as the starting reference, not as proof of final villain art.
 
 ### Female reference update and rebuild

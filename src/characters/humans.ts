@@ -163,8 +163,8 @@ const charLoader = () =>
 const fetchBase = retryingAssetCache((n: string) => {
   const url = (ext: string) => import.meta.env.BASE_URL + 'assets/characters/' + n + ext;
   return charLoader().then((l) =>
-    // The reference woman has a newer idle in the WebP build; do not load the stale KTX2 variant.
-    KTX2_ON && ktx2 && n !== 'duo_female'
+    // These authored models have newer animations than their old KTX2 variants; use the WebP build on every device.
+    KTX2_ON && ktx2 && n !== 'duo_female' && n !== 'male_villain'
       ? l.loadAsync(url('.ktx2.glb')).catch((e) => {
           console.warn('KTX2 model failed, loading the WebP one: ' + n, e);
           return l.loadAsync(url(CHAR_EXT));
@@ -231,6 +231,7 @@ export function setHumanEnv(tex: T.Texture, intensity = 1) {
 let envScale = 1;
 export const humansReady = () => Object.keys(BASES).length > 0;
 const pending = new Set<string>();
+const retryDelay = new Map<string, number>();
 /** Called with a base's name once ensureBase has loaded it (fighters.ts re-dresses whoever was waiting for it). */
 export const onBaseLoaded: ((name: string) => void)[] = [];
 /** Load a base that is not loaded at start (FACTION_ALT). Returns true when it is already there. */
@@ -239,8 +240,22 @@ export function ensureBase(name: string): boolean {
   if (pending.has(name) || !humansReady()) return false;
   pending.add(name);
   loadHumans(undefined, [name])
-    .then(() => onBaseLoaded.forEach((fn) => fn(name)))
-    .catch((e) => console.warn('Could not load character ' + name, e))
+    .then(() => {
+      retryDelay.delete(name);
+      onBaseLoaded.forEach((fn) => fn(name));
+    })
+    .catch((e) => {
+      console.warn('Could not load character ' + name, e);
+      // Retry while a selected male is still drawn as a stand-in, without creating a busy download loop.
+      if (name === 'male_villain') {
+        const ms = retryDelay.get(name) || 5000;
+        retryDelay.set(name, Math.min(ms * 2, 60000));
+        setTimeout(() => {
+          if ([...LIVE].some((h) => h.base === name && h.standIn)) ensureBase(name);
+          else retryDelay.delete(name);
+        }, ms);
+      }
+    })
     .finally(() => pending.delete(name));
   return false;
 }
@@ -602,7 +617,7 @@ export class Human {
         } else if (geo.getAttribute('_region')) {
           if (Array.isArray(o.material) || !o.material.name.startsWith('Skin')) {
             // Eyes retain the authored map; a softer glint keeps them from looking like polished plastic.
-            if (!this.standIn && look.base === 'duo_female' && !Array.isArray(o.material) && o.material.name === 'Eye') {
+            if (!this.standIn && (look.base === 'duo_female' || look.base === 'male_villain') && !Array.isArray(o.material) && o.material.name === 'Eye') {
               (o.material as T.MeshStandardMaterial).roughness = 0.28;
             }
             return;

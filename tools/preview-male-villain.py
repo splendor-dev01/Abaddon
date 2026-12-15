@@ -26,9 +26,15 @@ if cover:
     bmesh.ops.delete(bm,geom=[f for f in bm.faces if all(v.index in hidden for v in f.verts)],context='FACES')
     bm.to_mesh(body.data); bm.free(); body.data.update()
 # Replace the static A-pose with an approximate relaxed, arms-down reference pose.
-for name,ang in [('LeftArm',0.43),('RightArm',-0.43)]:
-    bone=rig.pose.bones[name]; axis=bone.bone.matrix_local.to_3x3().inverted() @ Vector((0,1,0));
-    bone.rotation_mode='QUATERNION'; bone.rotation_quaternion=Quaternion(axis,ang)
+if os.environ.get('MALE_CLIP'):
+    # Render an actual exported animation frame, rather than the manually posed studio view.
+    clip = bpy.data.actions[os.environ['MALE_CLIP']]
+    rig.animation_data_create(); rig.animation_data.action = clip
+    bpy.context.scene.frame_set(int(os.environ.get('MALE_FRAME', '31')))
+else:
+    for name,ang in [('LeftArm',0.43),('RightArm',-0.43)]:
+        bone=rig.pose.bones[name]; axis=bone.bone.matrix_local.to_3x3().inverted() @ Vector((0,1,0));
+        bone.rotation_mode='QUATERNION'; bone.rotation_quaternion=Quaternion(axis,ang)
 bpy.context.view_layer.update()
 # Save a separate actual rigged model. The original game files are untouched.
 bpy.ops.object.select_all(action='DESELECT')
@@ -37,6 +43,10 @@ for o in bpy.context.scene.objects:
 bpy.context.view_layer.objects.active=rig
 if os.environ.get('MALE_EXPORT_STATIC') == '1':
     bpy.ops.export_scene.gltf(filepath=os.path.join(OUT,'male_villain_studio_static.glb'),export_format='GLB',use_selection=True,export_animations=False)
+# Inspect optional elements of the working rig in the studio.
+for name in os.environ.get('MALE_HIDE', '').split(','):
+    obj = bpy.data.objects.get(name.strip())
+    if obj: obj.hide_render = True
 # Studio view of the real mesh, no AI-generated paintover.
 world=bpy.context.scene.world or bpy.data.worlds.new('Studio'); bpy.context.scene.world=world
 world.use_nodes=True; world.node_tree.nodes['Background'].inputs['Color'].default_value=(0.12,0.13,0.16,1); world.node_tree.nodes['Background'].inputs['Strength'].default_value=.45
@@ -48,7 +58,7 @@ area('Key',(-2,-3,3.5),450,3); area('Fill',(2,-2,2),160,2.5); area('Rim',(1,2,2.
 data=bpy.data.cameras.new('Camera'); camera=bpy.data.objects.new('Camera',data); bpy.context.collection.objects.link(camera); camera.location=(0,-5.4,1.45); camera.rotation_euler=(Vector((0,0,0.92))-camera.location).to_track_quat('-Z','Y').to_euler(); data.type='ORTHO'; data.ortho_scale=2.15; bpy.context.scene.camera=camera
 scene=bpy.context.scene; scene.render.engine='CYCLES'; scene.cycles.samples=24; scene.cycles.use_denoising=True
 scene.render.resolution_x=700;scene.render.resolution_y=1000;scene.render.resolution_percentage=100
-scene.render.image_settings.file_format='PNG';scene.render.filepath=os.path.join(OUT,'male_villain_study.png');
+scene.render.image_settings.file_format='PNG';scene.render.filepath=os.environ.get('MALE_RENDER_PATH', os.path.join(OUT,'male_villain_study.png'));
 if os.environ.get('MALE_CLOSE') == '1':
     camera.location=(0,-5.4,1.62); camera.rotation_euler=(Vector((0,0,1.62))-camera.location).to_track_quat('-Z','Y').to_euler()
     data.ortho_scale=.46

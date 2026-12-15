@@ -29,7 +29,9 @@
     "test:character-cache": "node --experimental-strip-types --no-warnings tests/character-cache.test.ts",
     "test:character-browser": "node tests/character-browser-smoke.mjs",
     "test:male-villain-study": "node tests/male-villain-study.test.mjs",
-    "test:admin": "npm run build && node --no-warnings tests/admin-dashboard.test.mjs"
+    "test:admin": "npm run build && node --no-warnings tests/admin-dashboard.test.mjs",
+    "test:male-villain-browser": "node tests/male-study-browser.mjs",
+    "test:male-villain-gameplay": "node tests/male-study-gameplay.mjs"
   },
   "dependencies": {
     "meshoptimizer": "^1.3.0",
