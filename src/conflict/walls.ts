@@ -11,12 +11,16 @@ export interface Walls {
   depth(x: number, z: number): number;
   /** True when the straight segment does not pass deeper than `margin` metres into any building. */
   clear(x0: number, z0: number, x1: number, z1: number, margin: number): boolean;
+  /** Highest footprint roof at a point, or null outside buildings. */
+  roofAt?(x: number, z: number): number | null;
+  /** Height-aware visibility for elevated viewpoints. */
+  clear3D?(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): boolean;
   /** Inside the playable district (with a margin in metres)? */
   inDistrict(x: number, z: number, m: number): boolean;
   count: number;
 }
 
-type B = { rings: Float64Array[]; minx: number; maxx: number; minz: number; maxz: number };
+type B = { h: number; rings: Float64Array[]; minx: number; maxx: number; minz: number; maxz: number };
 const CG = 30;
 
 function i16(s: string) {
@@ -31,7 +35,7 @@ function decode(s: string): B[] {
     out: B[] = [];
   let i = 0;
   while (i < a.length) {
-    const rc = a[i + 1];
+    const h = Math.max(3, a[i] / 10), rc = a[i + 1];
     i += 2;
     const rings: Float64Array[] = [];
     for (let r = 0; r < rc; r++) {
@@ -55,7 +59,7 @@ function decode(s: string): B[] {
       minz = Math.min(minz, o[k + 1]);
       maxz = Math.max(maxz, o[k + 1]);
     }
-    out.push({ rings, minx, maxx, minz, maxz });
+    out.push({ h, rings, minx, maxx, minz, maxz });
   }
   return out;
 }
@@ -121,11 +125,67 @@ export function makeWalls(md: { grid: { a: number[]; b: number[] }; district: nu
   return {
     count: bld.length,
     depth,
+    roofAt(x, z) {
+      const l = grid.get(Math.floor(x / CG) * 65536 + Math.floor(z / CG)) || [];
+      let height: number | null = null;
+      for (const bi of l) {
+        const b = bld[bi];
+        if (x < b.minx || x > b.maxx || z < b.minz || z > b.maxz || !pip(b.rings[0], x, z)) continue;
+        if (b.rings.slice(1).some(r => pip(r, x, z))) continue;
+        height = height === null ? b.h : Math.max(height, b.h);
+      }
+      return height;
+    },
     clear(x0, z0, x1, z1, margin) {
       const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 0.5));
       for (let i = 0; i <= n; i++) {
         const t = i / n;
         if (depth(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t) > margin) return false;
+      }
+      return true;
+    },
+    clear3D(x0, y0, z0, x1, y1, z1) {
+      if (![x0, y0, z0, x1, y1, z1].every(Number.isFinite)) return false;
+      const dx = x1 - x0, dz = z1 - z0, dy = y1 - y0;
+      const cross = (ax: number, az: number, bx: number, bz: number) => ax * bz - az * bx;
+      for (const b of bld) {
+        if (Math.max(x0, x1) < b.minx || Math.min(x0, x1) > b.maxx ||
+            Math.max(z0, z1) < b.minz || Math.min(z0, z1) > b.maxz || Math.min(y0, y1) > b.h) continue;
+        const cuts = [0, 1];
+        for (const ring of b.rings) {
+          const n = ring.length / 2;
+          for (let i = 0, j = n - 1; i < n; j = i++) {
+            const ax = ring[j * 2], az = ring[j * 2 + 1];
+            const ex = ring[i * 2] - ax, ez = ring[i * 2 + 1] - az;
+            const denom = cross(dx, dz, ex, ez);
+            if (Math.abs(denom) < 1e-10) {
+              // A collinear boundary touch is conservatively considered an obstruction.
+              if (Math.abs(cross(ax - x0, az - z0, dx, dz)) < 1e-10) {
+                const len2 = dx * dx + dz * dz;
+                if (len2 > 0) {
+                  const t0 = ((ax - x0) * dx + (az - z0) * dz) / len2;
+                  const t1 = ((ax + ex - x0) * dx + (az + ez - z0) * dz) / len2;
+                  const lo = Math.max(0, Math.min(t0, t1)), hi = Math.min(1, Math.max(t0, t1));
+                  if (lo <= hi && Math.min(y0 + dy * lo, y0 + dy * hi) <= b.h) return false;
+                }
+              }
+              continue;
+            }
+            const t = cross(ax - x0, az - z0, ex, ez) / denom;
+            const u = cross(ax - x0, az - z0, dx, dz) / denom;
+            if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
+              if (y0 + dy * t <= b.h) return false;
+              cuts.push(t);
+            }
+          }
+        }
+        cuts.sort((a, b) => a - b);
+        for (let i = 0; i < cuts.length - 1; i++) {
+          const lo = cuts[i], hi = cuts[i + 1], t = (lo + hi) / 2;
+          if (Math.min(y0 + dy * lo, y0 + dy * hi) > b.h) continue;
+          const x = x0 + dx * t, z = z0 + dz * t;
+          if (pip(b.rings[0], x, z) && !b.rings.slice(1).some(r => pip(r, x, z))) return false;
+        }
       }
       return true;
     },
