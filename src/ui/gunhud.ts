@@ -56,7 +56,7 @@ export type GunHudState = {
 
 let root: HTMLElement, slotsEl: HTMLElement, card: HTMLElement, iconEl: HTMLElement, magEl: HTMLElement, resEl: HTMLElement;
 let nameEl: HTMLElement, pipsEl: HTMLElement, relEl: HTMLElement, relBar: HTMLElement, hintEl: HTMLElement, armEl: HTMLElement;
-let loadBtn: HTMLButtonElement, loadT: HTMLElement;
+let loadBtn: HTMLButtonElement, loadT: HTMLElement, controlsEl: HTMLElement;
 let xh: HTMLElement, xhMark: HTMLElement;
 
 function el(tag: string, cls: string, parent: HTMLElement, id = ''): HTMLElement {
@@ -88,6 +88,8 @@ export function buildGunHud(onSlot: (s: number) => void, onLoadout: () => void) 
     e.preventDefault();
     onLoadout();
   });
+  controlsEl = el('div', 'wh-controls', root, 'ghControls');
+  controlsEl.setAttribute('aria-label', 'Weapon controls');
   card = el('div', 'wh-card', root);
   iconEl = el('div', 'wh-icon', card);
   const ammo = el('div', 'wh-ammo', card);
@@ -149,6 +151,10 @@ export function drawGunHud(show: boolean, s: GunHudState | null) {
   }
   nameEl.textContent = s.name;
   const gun = s.mag > 0;
+  controlsEl.hidden = s.touch;
+  controlsEl.textContent = gun
+    ? '1–4 switch  ·  Left click / J fire  ·  Right click aim  ·  R reload  ·  B loadout'
+    : '1–4 switch  ·  Left click / J strike  ·  Right click / K kick  ·  B loadout';
   card.classList.toggle('melee', !gun);
   if (gun) {
     magEl.textContent = String(s.m);

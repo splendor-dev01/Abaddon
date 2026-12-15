@@ -177,6 +177,12 @@ export class NetLink implements Link {
         }, 5000) as any;
         this.onStatus('connected');
       } else if (d.t === 'state') {
+        // Network events continue in many background tabs even when timers are throttled.
+        // A lightweight heartbeat keeps an open, idle tab present without movement input.
+        if (this.connected && performance.now() - this.lastSend > 10000) {
+          this.ws.send('{"t":"ping"}');
+          this.lastSend = performance.now();
+        }
         // Once a second a full state with everyone. In between, only players near us, and for players we already
         // know only what moves: merge onto what we have; players not in it keep their last state
         // (server/hub.ts tick).
@@ -185,12 +191,15 @@ export class NetLink implements Link {
           const prev = this.v.players || {};
           const all = Object.assign({}, prev);
           for (const id in v.players) all[id] = Object.assign({}, prev[id], v.players[id]);
+          for (const id of v.removedPlayers || []) delete all[id];
+          delete v.removedPlayers;
           v.players = all;
           // parts that did not change since the last state are left out (server/hub.ts tick): keep ours
           for (const k in this.v) if (!(k in v)) v[k] = this.v[k];
           delete v.lite;
         }
         delete v.full;
+        delete v.removedPlayers;
         if (v.war) setTotals(v.war);
         delete v.war;
         this.v = v;

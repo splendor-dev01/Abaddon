@@ -114,3 +114,7 @@ body.vil .wh{--wh-acc:#ff6b78}
 .rt-x.hit,.rt-x.kill{opacity:1;transform:rotate(45deg) scale(1);transition:transform .09s ease-out}
 .rt-x.kill i{background:#ff3348;box-shadow:0 0 6px #ff3348}
 @media (prefers-reduced-motion:reduce){.wh-card.swap,.wh-card.empty .wh-ammo b{animation:none}.wh-slot,.rt-x.hit,.rt-x.kill{transition:none}}
+
+/* Always-visible, concise keyboard and mouse guidance on desktop. */
+.wh-controls{max-width:min(460px,70vw);padding:7px 10px;border:1px solid rgba(255,255,255,.2);border-radius:8px;background:rgba(5,7,13,.9);color:#fff;font:600 12px/1.4 system-ui,sans-serif;text-align:right;text-shadow:0 1px 2px #000}
+.wh-controls[hidden]{display:none}
