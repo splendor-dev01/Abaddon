@@ -24,6 +24,7 @@ import { tickYard, yardHit, YARD } from './yard.ts';
 import { COPS, chaseClock, chaseSpot, hurtUnit, ramUnit, tickCops } from './cops.ts';
 import { recordThreat, threatView, districtKey, type ThreatState } from './threat.ts';
 import { stripGo, stripJoin, stripLeave, stripOpen, stripView, tickStrip, type StripRace } from './strip.ts';
+import { acceptSniper, arriveSniper, expireSniper, fireSniper, leaveSniper, makeSniperContract, sniperView, type SniperContract } from './sniper-contracts.ts';
 
 export type Side = 'h' | 'v';
 /** W3: the price of an instant refill to full health. */
@@ -606,6 +607,8 @@ export type WorldState = {
   tags?: TagState;
   /** N7: storefront damage, launcher shells in flight, fire engines on the road (havoc.ts). */
   havoc?: HavocState;
+  /** Reserved state for Live Sniper Contracts; gated until settlement is durable. */
+  sniper?: SniperContract;
   /** W6: battle scars at fight sites (scars.ts). */
   scars?: Record<string, import('./scars.ts').Scar>;
 };
@@ -674,6 +677,7 @@ export type Cmd =
   | { t: 'shield'; k: 'buy' | 'up' | 'down'; w: 'g' | 'c'; n?: number }
   | { t: 'throw'; x?: number; z?: number; ry?: number; n?: number }
   | { t: 'strip'; k: 'open' | 'join' | 'leave' | 'go'; stake?: number; bots?: number; n?: number }
+  | { t: 'sniper'; k: 'accept' | 'arrive' | 'fire' | 'leave'; id: string; yaw?: number; pitch?: number; n?: number }
   | { t: 'solo'; k: 'tag' | 'buy' | 'collect'; id: string; n?: number }
   | { t: 'shop'; k: string; id?: string; item?: string; n?: number }
   | { t: 'join'; name: string; side: Side; bot?: boolean; gd?: number; n?: number }
@@ -730,6 +734,8 @@ export class Authority {
   bases: Record<Side, { x: number; z: number }>;
   /** Set by the server (server/hub.ts): decided outcomes for the global war. Solo play leaves it unset. */
   onWar: ((e: WarEvent) => void) | null = null;
+  /** Deliberately off: there is not yet a crash-safe reward settlement host. */
+  sniperEnabled = false;
   private lastHeld: CityStatus | '' = '';
   constructor(bases: Record<Side, { x: number; z: number }>, saved?: WorldState | null, now = Date.now() / 1000, rng = Math.random) {
     this.bases = bases;
@@ -779,6 +785,12 @@ export class Authority {
     return Object.values(this.s.players).filter((p) => p.side === side && !p.bot && p.online).length;
   }
 
+  /** Host-only; clients cannot create contracts. Remains disabled without durable settlement. */
+  openSniper(id: string, configId: string) {
+    if (!this.sniperEnabled || (this.s.sniper && ['available', 'settling'].includes(this.s.sniper.status))) return false;
+    this.s.sniper = makeSniperContract(id, configId, this.s.now);
+    return true;
+  }
   /* ---------------------------------------------------------------- commands */
   cmd(pid: string, c: Cmd): Result {
     const s = this.s;
@@ -841,6 +853,15 @@ export class Authority {
         return this.startRun(p, c.id);
       case 'strip':
         return c.k === 'open' ? stripOpen(this as any, p, c.stake, c.bots) : c.k === 'join' ? stripJoin(this as any, p) : c.k === 'leave' ? stripLeave(this as any, p) : c.k === 'go' ? stripGo(this as any, p) : { ok: false, why: 'unknown' };
+      case 'sniper': {
+        const contract = s.sniper;
+        if (!this.sniperEnabled || !contract || c.id !== contract.id) return { ok: false, why: 'Contract unavailable.' };
+        if (c.k === 'accept') return acceptSniper(contract, p, s.now);
+        if (c.k === 'arrive') return arriveSniper(contract, p, s.now);
+        if (c.k === 'fire') return fireSniper(contract, p, s.now, c.yaw, c.pitch, this.walls?.clear3D?.bind(this.walls));
+        if (c.k === 'leave') { leaveSniper(contract, p.id); return { ok: true }; }
+        return { ok: false, why: 'Unknown contract action.' };
+      }
       case 'solo':
         return soloCmd(this as any, p, c);
       case 'havoc':
@@ -872,6 +893,7 @@ export class Authority {
       case 'distract':
         return this.distract(p);
       case 'leave':
+        if (s.sniper) leaveSniper(s.sniper, p.id);
         p.online = false;
         for (const [id, u] of Object.entries(s.units || {})) if (u.st === 'pursuit' && u.tgt === p.id) delete s.units![id];
         return { ok: true };
@@ -2888,6 +2910,7 @@ export class Authority {
     const s = this.s;
     const dt = Math.min(1, Math.max(0, now - s.now));
     s.now = now;
+    if (this.sniperEnabled && s.sniper) expireSniper(s.sniper, now);
     for (const p of Object.values(s.players)) {
       this.tickPlayer(p);
       this.rest(p, dt);
@@ -3428,6 +3451,7 @@ export class Authority {
     if (s.taken) for (const k in s.taken) if (s.taken[k] > s.now && taken.length < 200) taken.push(k);
     return {
       now: s.now, seq: s.seq, city: (({ publicThreat, investigationCooldown, ...city }) => city)(s.city), incidents: s.incidents, officers: s.officers, prison: s.prison, siteCool: s.siteCool, players, events: forId ? s.events.filter((e) => !e.to || e.to === forId || !PRIVATE_EVENTS.has(e.k)) : s.events, items: s.items || {}, taken,
+      sniper: this.sniperEnabled && s.sniper ? sniperView(s.sniper, forId || '', s.now) : null,
       units: s.units || {}, blocks: s.blocks || {}, board: s.board || {}, convoy: s.convoy || null, strip: stripView(s.strip), tags: tagsView(s.tags), havoc: havocView(s), scars: scarView(s), pulse: s.pulse && s.pulse.st !== 'done' ? s.pulse : null,
       // players' own cars parked in the street (everyone sees them; only the owner can open them)
       parked: Object.values(s.cars || {})
