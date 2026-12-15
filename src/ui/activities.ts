@@ -137,7 +137,10 @@ function render() {
   if (CW.on && CW.v) {
     const live = Object.values(CW.v.incidents || {}).filter((i: any) => !isOver(i)) as any[];
     if (side === 'v') {
-      const n = nearest(SITES as any[]);
+      const available = live.length < CFG.maxIncidents
+        ? SITES.filter((site) => !live.some((incident) => incident.site === site.id) && (CW.v!.siteCool?.[site.id] || 0) <= CW.v!.now)
+        : [];
+      const n = m?.st === 'ACTIVE' ? nearest(available) : null;
       if (n) row('Rob a store or bank', `Nearest: ${n.q.name}, ${n.q.where} · ${fmt(n.d)} · ${isTouch ? 'walk up and tap the action button' : 'walk up and press F'}`, () => pin(n.q.x, n.q.z, n.q.name, 'op'));
     } else {
       const sites = live.map((i) => SITES.find((s) => s.id === i.site)).filter(Boolean) as any[];
