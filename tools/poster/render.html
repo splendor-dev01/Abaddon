@@ -1,0 +1,47 @@
+<!doctype html>
+<!-- Renders the four faction fighters for the home-screen face-off with the game's own character code (the same
+     bodies, outfits and colours as in play), in the fighting stance, lit like a fight poster. Driven by
+     tools/poster/render.mjs; not part of the game build. -->
+<html><body style="margin:0;background:#000">
+<canvas id="c"></canvas><canvas id="view" width="2" height="2" style="display:none"></canvas>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { loadHumans, Human, setHumanEnv } from '/src/characters/humans.ts';
+import { heroLook, destroyerLook } from '/src/characters/skins.ts';
+const q = new URLSearchParams(location.search);
+const W = 900, H = 1500;
+const r = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), alpha: true, antialias: true, preserveDrawingBuffer: true });
+r.setSize(W, H, false); r.setPixelRatio(1); r.setClearColor(0, 0);
+r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = Number(q.get('exp') || 1);
+const scene = new THREE.Scene();
+const env = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture;
+setHumanEnv(env, Number(q.get('env') || 0.45));
+const side = q.get('side'); // 'h' faces screen right, 'v' faces screen left
+const rim = new THREE.Color(side === 'h' ? 0x35d46a : 0xff3348);
+const key = new THREE.DirectionalLight(0xffffff, Number(q.get('key') || 2.4)); scene.add(key);
+const rim1 = new THREE.DirectionalLight(rim, 9); scene.add(rim1);
+const rim2 = new THREE.DirectionalLight(0xffffff, 3); scene.add(rim2);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x0a0a0a, 0.45));
+const cam = new THREE.PerspectiveCamera(Number(q.get('fov') || 24), W / H, 0.1, 50);
+const m = q.get('m');
+await loadHumans(undefined, [m]);
+const look = m.startsWith('hero') ? heroLook(m === 'hero_f') : destroyerLook(m === 'destroyer_m');
+const h = new Human(look);
+if (h.blob) h.blob.visible = false;
+scene.add(h.root);
+const act = h.actions[q.get('clip') || 'guard'] || h.mixer.clipAction(Object.values(h.actions)[0].getClip());
+act.play(); h.mixer.setTime(Number(q.get('t') || 0.4));
+h.root.rotation.y = (side === 'h' ? 1 : -1) * Number(q.get('yaw') || 0.8);
+h.root.updateMatrixWorld(true);
+h.root.traverse((x) => { if (x.isMesh) x.frustumCulled = false; });
+const box = new THREE.Box3().setFromObject(h.model); const sz = box.getSize(new THREE.Vector3()); const c = box.getCenter(new THREE.Vector3());
+const d = (sz.y * 0.56) / Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+cam.position.set(c.x, c.y + sz.y * 0.05, c.z + d); cam.lookAt(c.x, c.y + sz.y * 0.02, c.z);
+const s = side === 'h' ? 1 : -1;
+key.position.set(c.x + s * 2, c.y + 2.5, c.z + 3);
+rim1.position.set(c.x - s * 3, c.y + 1.5, c.z - 2.5);
+rim2.position.set(c.x + s * 3, c.y + 2, c.z - 2);
+r.render(scene, cam);
+window.__shot = r.domElement.toDataURL('image/png');
+</script></body></html>
