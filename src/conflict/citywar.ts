@@ -25,6 +25,7 @@ import { PLACES, placeOf, type Place } from './havoc';
 import { playEvent, setPlay } from '../ui/play-ui';
 import { bankResult } from '../ui/phone-ui';
 import { MINI_HOOK } from '../ui/minimap';
+import { mapPlayers } from '../ui/map-players';
 import { feedLine } from '../ui/hud';
 import { astar, nearestNode } from '../navigation/nav';
 import { NODES } from '../world/streets';
@@ -131,6 +132,7 @@ export function initCityWar() {
   BOT_HOOK.prison = prisonBot;
   MINI_HOOK.world = miniWorld;
   MINI_HOOK.screen = miniScreen;
+  MINI_HOOK.players = () => CW.on && CW.v && CW.link ? mapPlayers(CW.v.players, CW.link.me) : null;
 }
 /* ---- minimap: incidents, loot, getaway van, wanted escapees */
 function miniWorld(ctx: CanvasRenderingContext2D) {

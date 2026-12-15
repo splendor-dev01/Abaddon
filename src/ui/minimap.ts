@@ -14,6 +14,7 @@ export const MINI_EXTRA: ((ctx: CanvasRenderingContext2D, sc: number, big: boole
 export const MINI_HOOK = {
   world: null as null | ((ctx: CanvasRenderingContext2D) => void),
   screen: null as null | ((ctx: CanvasRenderingContext2D, px: number, pz: number, rot: number, sc: number, cx: number) => void),
+  players: null as null | (() => { x: number; z: number; side: string; name?: string }[] | null),
 };
 const miniEl = () => document.getElementById('mini');
 /** UI4: where the player's mission is (a driving job or race checkpoint: vehicles/trade.ts; a City War operation:
@@ -181,7 +182,7 @@ export function drawMini() {
   mctx.arc(TS.x, TS.z, 9, 0, TAU);
   mctx.fill();
   for (const f of FIGHTERS) {
-    if (!f.active || f.dead > 0 || f === player || f.type === 'remote') continue;
+    if (!f.active || f.dead > 0 || f === player || f.type === 'remote' || (MINI_HOOK.players && f.cw)) continue;
     if (f.side === 'g' || f.inPrison) continue;
     mctx.fillStyle = sideColor(f.side);
     mctx.beginPath();
@@ -211,7 +212,7 @@ export function drawMini() {
   mctx.save();
   mctx.translate(cx, cx);
   mctx.rotate(rot + Math.atan2(Math.cos(player.yaw), Math.sin(player.yaw)) + Math.PI / 2);
-  mctx.fillStyle = '#fff';
+  mctx.fillStyle = sideColor(player.side);
   mctx.beginPath();
   mctx.moveTo(0, -9);
   mctx.lineTo(7, 7);
@@ -241,8 +242,9 @@ function drawPlayers(px: number, pz: number, rot: number, sc: number, cx: number
     edge = cx - 10;
   mctx.font = '700 15px "Instrument Sans",system-ui,sans-serif';
   mctx.textBaseline = 'middle';
-  for (const f of FIGHTERS) {
-    if (f.type !== 'remote' || !f.active || f.inPrison) continue;
+  const shared = MINI_HOOK.players?.();
+  const people = shared ?? FIGHTERS.filter(f => f.type === 'remote' && f.active && !f.inPrison);
+  for (const f of people) {
     const dx = (f.x - px) * sc,
       dz = (f.z - pz) * sc;
     let x = dx * c - dz * s,
@@ -255,7 +257,7 @@ function drawPlayers(px: number, pz: number, rot: number, sc: number, cx: number
     }
     x += cx;
     y += cx;
-    mctx.globalAlpha = f.dead > 0 ? 0.45 : 1;
+    mctx.globalAlpha = (f as any).dead > 0 ? 0.45 : 1;
     mctx.beginPath();
     mctx.arc(x, y, off ? 5 : big ? 7 : 6.5, 0, TAU);
     mctx.fillStyle = sideColor(f.side);

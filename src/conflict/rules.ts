@@ -414,6 +414,8 @@ export type Player = {
   wantedUntil: number;
   sideLock: number;
   lastHit: number;
+  /** Recent authoritative vehicle impacts, keyed by target. */
+  ramHits?: Record<string, number>;
   lastHurt: number;
   /** P7: first-aid kits carried, when the last meal and the last kit were. */
   kits?: number;
@@ -1073,6 +1075,25 @@ export class Authority {
     } else p.spdT = 0;
     // speed cameras: the speed is the authority's own (from accepted positions), never above what the car can do
     if (p.veh) soloMove(this as any, p, p.x, p.z, x, z, Math.min(k.spd, (VEH_VMAX[p.veh] || CFG.vehMaxSpeed) * (1 + 0.05 * (this.carOf(p)?.mods?.eng || 0))));
+    // Swept collision from authority-accepted motion, never a client-reported damage value.
+    // Ignore long/stale samples and the position check's rounding allowance: neither is
+    // reliable enough to establish the speed or trajectory of an impact.
+    if (p.veh && p.online && dt >= 0.1 && dt <= 1) {
+      const dx = x - p.x, dz = z - p.z, length2 = dx * dx + dz * dz;
+      const speed = Math.sqrt(length2) / dt;
+      const max = (VEH_VMAX[p.veh] || CFG.vehMaxSpeed) * (1 + 0.05 * (this.carOf(p)?.mods?.eng || 0));
+      if (speed >= 6 && speed <= max * 1.05) {
+        const hits = p.ramHits || (p.ramHits = {});
+        for (const [id, at] of Object.entries(hits)) if (s.now - at > 3) delete hits[id];
+        for (const t of Object.values(s.players)) {
+          if (t.id === p.id || !t.online || t.side === p.side || t.st !== 'ACTIVE' || t.veh || s.now - (hits[t.id] ?? -Infinity) < 2) continue;
+          const f = Math.max(0, Math.min(1, ((t.x - p.x) * dx + (t.z - p.z) * dz) / length2));
+          if (dist(p.x + f * dx, p.z + f * dz, t.x, t.z) > 1.6) continue;
+          hits[t.id] = s.now;
+          this.damage(t, Math.min(60, Math.max(12, (speed - 4) * 3)), p.id, 'legs');
+        }
+      }
+    }
     p.x = x;
     p.z = z;
     if (p.veh) {
@@ -2429,7 +2450,7 @@ export class Authority {
       return { ok: true, a: { hp: Math.max(0, o.hp) } };
     }
     const t = s.players[to];
-    if (!t || t.side === a.side || t.st !== 'ACTIVE') return { ok: false, why: 'invalid target' };
+    if (!t || !t.online || t.side === a.side || t.st !== 'ACTIVE') return { ok: false, why: 'invalid target' };
     if (dist(a.x, a.z, t.x, t.z) > reach) return { ok: false, why: 'out of range' };
     const why = this.sightOk(a, t.x, t.z, k, ry);
     if (why) return { ok: false, why };
@@ -2782,7 +2803,7 @@ export class Authority {
       tz = o ? o.z : t ? t.z : NaN;
     if (o) {
       if (p.side !== 'v' || o.st === 'down' || o.st === 'gone' || s.now < ((o as any).eta || 0)) return { ok: true, a: { m: a.m, hits: 0, why: 'invalid target' } };
-    } else if (!t || t.side === p.side || t.st !== 'ACTIVE') return { ok: true, a: { m: a.m, hits: 0, why: 'invalid target' } };
+    } else if (!t || !t.online || t.side === p.side || t.st !== 'ACTIVE') return { ok: true, a: { m: a.m, hits: 0, why: 'invalid target' } };
     const d = dist(p.x, p.z, tx, tz);
     k.shT = to;
     if (d > w.range) return { ok: true, a: { m: a.m, hits: 0, why: 'out of range' } };

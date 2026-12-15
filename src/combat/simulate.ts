@@ -8,6 +8,9 @@ import { playerInput } from './player';
 /* per-fighter update */
 export function updFighter(f, dt) {
   if (f.type === 'remote' || f.type === 'npc') {
+    // Remote fighters return early below, so their post-respawn invulnerability
+    // must also expire here; otherwise melee ignores them forever after revival.
+    if (f.inv > 0) f.inv = Math.max(0, f.inv - dt);
     f.x += (f.tx - f.x) * Math.min(1, dt * 10);
     f.z += (f.tz - f.z) * Math.min(1, dt * 10);
     f.y += (f.ty - f.y) * Math.min(1, dt * 10);

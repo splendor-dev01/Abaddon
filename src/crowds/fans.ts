@@ -107,6 +107,7 @@ function leave(p: any, from?: { x: number; z: number }) {
   }
 }
 function disband(from?: { x: number; z: number }) {
+  stopCrowdAudio();
   for (const p of FANS.list) leave(p, from);
   FANS.list.length = 0;
   FANS.villain = null;
@@ -155,7 +156,7 @@ export function updFans(dt: number) {
         // the first time a crowd forms round the player, say so
         if (s === player && FANS.list.length >= 4 && !FANS.told) {
           FANS.told = true;
-          feedLine('A crowd has gathered round you. They are chanting your name.', 'h');
+          feedLine('A crowd has gathered to cheer you on.', 'h');
         }
       }
       // a Destroyer walks up: the crowd turns on them
@@ -169,7 +170,7 @@ export function updFans(dt: number) {
         if (FANS.list.length >= 2 && Math.hypot(f.x - s.x, f.z - s.z) < 40) {
           FANS.awayUntil = 0;
           setMood('cheer', 4);
-          FANS.cheerWord = 'YEAHHH!';
+          FANS.cheerWord = 'YAY!';
           FANS.cheers++;
           roar(s, 1.4);
         }
@@ -188,7 +189,7 @@ export function updFans(dt: number) {
   // what the crowd is doing
   FANS.moodT -= dt;
   if (FANS.villain) {
-    if (FANS.mood !== 'boo') ((FANS.mood = 'boo'), (FANS.moodT = 0));
+    if (FANS.mood !== 'boo') setMood('boo', 0);
     if (FANS.moodT <= 0) {
       FANS.moodT = 2.6;
       FANS.boos++;
@@ -262,9 +263,9 @@ export function updFans(dt: number) {
     FANS.mood === 'boo' ? 'BOOOO!' : FANS.mood === 'chant' ? FANS.lastWord : FANS.mood === 'cheer' ? (FANS.cheerWord || 'WOOOO!') : '';
   bubble(words ? { x: cxm, z: czm } : null, words, FANS.mood);
 }
-const CHEERS = ['WOOOO!', 'YEAH!', 'LET\'S GO!', 'WE LOVE YOU!', 'HERO! HERO!', 'SAVE THE CITY!'];
 function setMood(m: Mood, secs: number) {
-  if (m === 'cheer' && m !== FANS.mood) FANS.cheerWord = CHEERS[(Math.random() * CHEERS.length) | 0];
+  if (m !== FANS.mood) stopCrowdAudio();
+  if (m === 'cheer') FANS.cheerWord = 'YAY!';
   FANS.mood = m;
   FANS.moodT = secs;
 }
@@ -460,55 +461,48 @@ function master(c: AudioContext, v: number) {
   m.connect(c.destination);
   return m;
 }
-/** "HAL-CYON! HAL-CYON!" twice, with claps on the beat. */
-function chant(s: any) {
-  const word = chantWord(s.name || (s === player ? 'Hero' : 'Hero'));
-  FANS.lastWord = `${word}! ${word}!`;
-  const v = vol(s);
-  const c = v > 0.02 ? sfxCtx() : null;
-  if (!c) return;
-  const out = master(c, 0.5 * v);
-  const syl = word.split('-');
-  let at = c.currentTime + 0.05;
-  for (let r = 0; r < 2; r++) {
-    syl.forEach((sy, i) => {
-      const vw = (sy.match(/[AEIOUY]/) || ['A'])[0];
-      shout(c, out, at, i === syl.length - 1 ? 0.42 : 0.26, vw, 0.5, i === syl.length - 1 ? 1.18 : 1.06);
-      clap(c, out, at, 0.35);
-      at += i === syl.length - 1 ? 0.62 : 0.3;
-    });
+// Short public-domain recordings of actual voices, not synthesized vowel/noise.
+// Load on first use and discard late results after the crowd changes mood.
+const crowdBuffers: Record<string, Promise<AudioBuffer>> = {};
+let crowdSource: AudioBufferSourceNode | null = null;
+let crowdGeneration = 0;
+function stopCrowdAudio() {
+  crowdGeneration++;
+  if (crowdSource) {
+    try { crowdSource.stop(); } catch (_) {}
+    crowdSource = null;
   }
 }
-function boo(s: any) {
-  const v = vol(s);
-  const c = v > 0.02 ? sfxCtx() : null;
+function playCrowd(s: any, kind: 'yay' | 'boo') {
+  stopCrowdAudio();
+  const generation = crowdGeneration;
+  const volume = vol(s);
+  const c = volume > 0.02 ? sfxCtx() : null;
   if (!c) return;
-  shout(c, master(c, 0.55 * v), c.currentTime + 0.05, 1.5, 'U', 0.6, 0.82);
+  const expectedMood = FANS.mood;
+  if (!crowdBuffers[kind]) {
+    crowdBuffers[kind] = fetch(`${import.meta.env.BASE_URL}assets/audio/crowd/${kind}.mp3`)
+      .then(r => { if (!r.ok) throw new Error('crowd audio unavailable'); return r.arrayBuffer(); })
+      .then(b => c.decodeAudioData(b))
+      .catch(e => { delete crowdBuffers[kind]; throw e; });
+  }
+  crowdBuffers[kind].then(buffer => {
+    if (generation !== crowdGeneration || FANS.star !== s || FANS.mood !== expectedMood || !FANS.list.length) return;
+    const source = c.createBufferSource(), gain = c.createGain();
+    source.buffer = buffer;
+    gain.gain.value = 0.55 * vol(s);
+    source.connect(gain).connect(c.destination);
+    crowdSource = source;
+    source.onended = () => { if (crowdSource === source) crowdSource = null; };
+    source.start();
+  }).catch(() => {});
 }
-/** A cheer: the roar of a crowd (shaped noise) with whoops on top. */
-function roar(s: any, len: number) {
-  const v = vol(s);
-  const c = v > 0.02 ? sfxCtx() : null;
-  if (!c) return;
-  const out = master(c, 0.5 * v);
-  const at = c.currentTime + 0.05;
-  const n = c.createBufferSource();
-  n.buffer = noise(c);
-  n.loop = true;
-  const f = c.createBiquadFilter();
-  f.type = 'bandpass';
-  f.frequency.value = 1100;
-  f.Q.value = 0.7;
-  const e = c.createGain();
-  e.gain.setValueAtTime(0, at);
-  e.gain.linearRampToValueAtTime(0.6, at + 0.25);
-  e.gain.setValueAtTime(0.6, at + len * 0.6);
-  e.gain.exponentialRampToValueAtTime(0.001, at + len + 0.6);
-  n.connect(f).connect(e).connect(out);
-  n.start(at);
-  n.stop(at + len + 0.7);
-  for (let i = 0; i < 4; i++) shout(c, out, at + 0.1 + i * 0.22, 0.5, i % 2 ? 'O' : 'E', 0.35, 1.35);
+function chant(s: any) {
+  FANS.lastWord = 'YAY!';
+  playCrowd(s, 'yay');
 }
+function boo(s: any) { playCrowd(s, 'boo'); }
+function roar(s: any, _len: number) { playCrowd(s, 'yay'); }
 /** The crowd breaks and runs: a burst of screams. */
 function scream(s: any) {
   const v = vol(s);

@@ -74,8 +74,8 @@ const STATIC_KEYS = ['name', 'side', 'bot', 'max', 'stats', 'ar'];
 export const MAX_MESSAGE = 4096;
 /** Other players within this distance (m) come ten times a second; everyone else once a second. */
 export const NEAR = 150;
-/** A connection that sends nothing for this long (s) is closed (the game sends at least every 10-15 s). */
-export const IDLE = 30;
+/** Allow background-tab timer throttling; an actual socket close is removed immediately. */
+export const IDLE = 120;
 /** Default player cap for one city (see HubOpts.maxPlayers). */
 export const MAX_PLAYERS = 80;
 /** Offline players leave the city after this long (s), unless they are in custody or in an operation. */
@@ -436,6 +436,11 @@ export class Hub {
         continue;
       }
       const v: any = A.view(c.id);
+      // Lite states merge into a previous full view on the client. Explicitly
+      // invalidate departed players rather than leaving ghosts until the next full view.
+      const removed = [...c.known].filter((id) => !v.players[id]);
+      for (const id of removed) c.known.delete(id);
+      if (removed.length) v.removedPlayers = removed;
       if (!full) {
         const me = A.s.players[c.id];
         const inPrison = me && me.st === 'IMPRISONED';
@@ -446,7 +451,7 @@ export class Hub {
             (inPrison
               ? p.st === 'IMPRISONED' && Math.hypot(p.px - me.px, p.pz - me.pz) <= NEAR
               : p.st !== 'IMPRISONED' && Math.hypot(p.x - me.x, p.z - me.z) <= NEAR);
-          if (!near && c.known.has(id)) {
+          if (!near && p.online && c.known.has(id)) {
             delete v.players[id];
             continue;
           }
@@ -466,7 +471,7 @@ export class Hub {
       for (const k in v) {
         const j = JSON.stringify(v[k]);
         if (j === undefined) continue;
-        if (!full && k !== 'players' && k !== 'now' && k !== 'seq' && k !== 'lite' && sent.get(k) === j) continue;
+        if (!full && k !== 'players' && k !== 'now' && k !== 'seq' && k !== 'lite' && k !== 'removedPlayers' && sent.get(k) === j) continue;
         sent.set(k, j);
         parts.push(JSON.stringify(k) + ':' + j);
       }

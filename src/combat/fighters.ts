@@ -185,7 +185,7 @@ export function nameSprite(name, side) {
   t.colorSpace = T.SRGBColorSpace;
   t.anisotropy = 4;
   const s = new T.Sprite(new T.SpriteMaterial({ map: t, transparent: true, depthTest: false, toneMapped: false, sizeAttenuation: false }));
-  s.scale.set(0.5, 0.156, 1);
+  s.scale.set(0.26, 0.081, 1);
   s.renderOrder = 22;
   return s;
 }
