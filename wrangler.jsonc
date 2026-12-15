@@ -7,6 +7,8 @@
   // build the game first: `npm run build:cloudflare` (the game then connects to /ws on its own host)
   "assets": { "directory": "./dist", "binding": "ASSETS" },
   "durable_objects": { "bindings": [{ "name": "CITY", "class_name": "CityWar" }] },
+  // Preview deployments get their own isolated city; production settings and secrets are not inherited.
+  "previews": { "durable_objects": { "bindings": [{ "name": "CITY", "class_name": "CityWar" }] } },
   // the free plan needs SQLite-backed Durable Objects; the world itself is saved to Supabase, not here
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CityWar"] }],
   "observability": { "enabled": true },
