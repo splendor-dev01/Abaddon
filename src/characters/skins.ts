@@ -99,6 +99,8 @@ export function fighterLook(sk, side): Look {
   if (set.id === 'street') return streetFighterLook(sk, side);
   if (set.id === 'duo') return duoLook(sk.gd === 1);
   if (set.id === 'faction') {
+    // The approved reference woman replaces the default female faction body; other wardrobe sets remain unchanged.
+    if (sk.gd === 1) { ensureBase('duo_female'); return duoLook(true); }
     // Body picks the gender (0 man, 1 woman). The other-gender models load on first use; until then the character shows
     // in the faction's default body (fighters.ts re-dresses them when the model arrives)
     if (side === 'v') return sk.gd === 0 && ensureBase('destroyer_m') ? destroyerLook(true) : destroyerLook();
@@ -398,6 +400,8 @@ export function duoLook(female: boolean): Look {
     base: female ? 'duo_female' : 'duo_male',
     pieces: p,
     colors: { SKIN: female ? '#6b4330' : '#5b3a29' },
+    // Slightly softer skin highlights on the reference woman, while retaining the authored complexion.
+    ...(female ? { rm: { SKIN: [0.64, 0] as [number, number] } } : {}),
     rawSkin: true,
     // the body under the clothes is hidden by the garments' cover bits; borders keep the skin texture
     regions: {},

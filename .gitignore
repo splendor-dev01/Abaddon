@@ -12,3 +12,7 @@ server/data/
 .wrangler/
 .dev.vars
 *.blend1
+
+# Local character-authoring tools and temporary exports
+.venv/
+.cache/

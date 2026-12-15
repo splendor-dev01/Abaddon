@@ -305,3 +305,7 @@ body.hud2 .abaddon-hud .hud-bl>.hx-x{pointer-events:auto}
 #hvCard .bar{height:12px;border-radius:6px;background:rgba(255,255,255,.1);overflow:hidden;margin:6px 0 2px}
 #hvCard .bar i{display:block;height:100%;background:linear-gradient(90deg,#4d8cff,#ffcf3f);transition:width .25s linear}
 @media (max-height:500px){#hvCard.mini{top:max(58px,env(safe-area-inset-top));bottom:auto;left:50%;right:auto;transform:translateX(-50%);width:min(460px,56vw);max-height:30vh;padding:8px 12px}#hvCard.mini .sl{margin:2px 0 0;font-size:12px}#hvCard.mini .fine{display:none}#hvCard.mini .sh b{font-size:16px}}
+
+/* The recommended next step is a voluntary map pin, not an automatically accepted mission. */
+.act-i.act-recommend{border-color:rgba(104,172,255,.65);background:rgba(47,143,255,.16)}
+.act-i.act-recommend:hover,.act-i.act-recommend:focus-visible{background:rgba(47,143,255,.27)}

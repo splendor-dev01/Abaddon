@@ -173,8 +173,7 @@ How each part is made:
 * **Shoes.** High-top sneakers lofted on a last (outsole, midsole, upper, padded collar, laces, tongue pull) and
   painted per texel: white toe box and quarter, black mudguard, eyestay and heel; purple collar, chevron and outsole
   for her. The side mark is the ABADDON chevron, not a commercial logo.
-* **Hair.** His: 320 coiled twists on the crown over a skin fade painted into the scalp. Hers: 40 cornrows snapped to
-  the scalp, a purple tie, a high ponytail and 16 long braids falling behind her shoulder. Hoops (her), a stud (him).
+* **Hair.** His: 320 coiled twists on the crown over a skin fade painted into the scalp. Hers: 20 scalp rows, a purple tie, a high ponytail and 16 long braids falling behind her shoulder. Hoops (her), a stud (him).
 * **Branding.** The chest mark, pocket tags, glove backs and backpack carry the ABADDON winged-V / chevron, drawn by
   the build script.
 
@@ -201,6 +200,42 @@ in the sheet, so the painted face carries that resolution, and the 3D face shape
 points, not a sculpt: the likeness is close in colour and features, not exact. The jacket is a body-offset shell, so
 it hugs the body more than the drawn jacket and its hood is simpler. Hands, laces and the backpack are lower in detail
 than the drawing.
+
+### Male villain study (not in game)
+
+`character-preview/male_villain_working.glb` is an experimental reference-based male with an adjusted nose/jaw,
+smaller twist geometry, visible eyes, open collar and revised cargo pockets. It retains the generated skeleton and
+clips, but has not replaced the live male character; see `character-preview/male_villain_README.md` for limitations
+and rebuild instructions. The male illustration is used as the starting reference, not as proof of final villain art.
+
+### Female reference update and rebuild
+
+The default **female faction body** uses `duo_female`; the male faction body and other wardrobe sets are unchanged.
+The female version has a reshaped lower face and nose, revised scalp rows, an opened jacket collar, a visible chest mark
+and hoops, forward-facing cargo pockets, slimmer high-top shoes, lighter laces, smaller dark irises, and a relaxed standing idle. This is an approximation of a single front-facing illustration, not an exact sculpt or a
+reconstruction of unseen sides. The previously authored `.blend` and loose `tex/` files predate this update; the
+current uncompressed `duo_female_raw.glb` is the authoritative editable/importable source.
+
+To rebuild the shipped file from the current raw GLB (Blender Python `bpy` and glTF-Transform are required):
+
+```sh
+python tools/build-female-idle.py
+python tools/characters/merge-female-idle.py
+bash tools/characters/compress.sh .cache/female-build public/assets/characters
+npm run test:female-character
+```
+
+To regenerate the raw mesh from the procedural sources, run `build_humans.py --only duo_female` with
+`ABADDON_CHARACTER_OUT`, `ABADDON_DUO_TEX` and `ABADDON_SKIP_BLEND=1` pointing to temporary output, then run
+`patch-female-eye.py` once on that freshly generated GLB using `ABADDON_FEMALE_RAW`. Copy that result to the raw
+source path before running the idle and compression steps above. Do not apply the eye patch twice. Mobile uses the
+updated WebP GLB for this character because the older KTX2 asset does not contain these changes.
+
+Character asset downloads retry once after a transient failure and failed requests are not kept in the cache; per-rig
+emblem materials are disposed when a fighter is re-dressed. `npm run test:character-cache` checks retry behaviour.
+With Vite running, `npm run test:character-browser` checks desktop and simulated touch loading, female clips, and
+male-study skeleton sampling. It is an automated smoke test, not a substitute for real-device performance, multiplayer,
+and hands-on gameplay testing.
 
 ## Limitations
 

@@ -743,6 +743,7 @@ function events(v: View) {
     }
     if (e.to && e.to !== me && ['bribe', 'tool', 'caught', 'repair', 'offence', 'roadblock', 'busted', 'job', 'event', 'trade', 'strip', 'cam', 'mark', 'rank', 'solo'].includes(e.k)) continue;
     const side = (e.side || '') as string;
+    let feedMessage = e.m;
     const big = ['incident', 'alert', 'outcome', 'overwhelmed'].includes(e.k) || (e.to === me && ['arrest', 'jailed', 'escaped', 'released', 'bribe', 'caught', 'tunnel', 'busted', 'roadblock'].includes(e.k));
     if (e.k === 'alert' && mine && mine.side === 'v') {
       cwBanner('Heroes alerted', 'The Heroes know where you are. Finish it or get out.', 'v');
@@ -775,11 +776,16 @@ function events(v: View) {
                               : e.k === 'roadblock'
                                 ? 'Roadblock ahead'
                                 : 'Midtown Detention Center';
-      cwBanner(title, e.m, side || (mine ? mine.side : 'h'));
+      // Explain the outcome to participants without guessing their individual payout or the clamped control change.
+      const operation = e.k === 'outcome' && e.inc ? v.incidents[e.inc] : null;
+      const participated = operation && (operation.by.includes(me) || operation.heroes.includes(me));
+      const result = participated && mine ? (e.side === mine.side ? 'Your side won. ' : 'Your side lost. ') + e.m + ' City control has been updated.' : e.m;
+      cwBanner(title, result, side || (mine ? mine.side : 'h'));
+      feedMessage = result;
     }
     if (e.m) {
-      feedLine(e.m, side === 'v' ? 'v' : 'h');
-      chatPush('system', '', e.m, side);
+      feedLine(feedMessage, side === 'v' ? 'v' : 'h');
+      chatPush('system', '', feedMessage, side);
     }
   }
   if (v.events.length) CW.evN = Math.max(CW.evN, v.events[v.events.length - 1].n);

@@ -35,7 +35,8 @@ from outfits import (SKIN, SUIT, ARMOR, ACCENT, TRIM, GLOW, CLOTH, CLOTH2, LEATH
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 SRC = os.path.join(ROOT, 'assets-src', 'duo')
-TEX = os.path.join(SRC, 'tex')
+TEX = os.environ.get('ABADDON_DUO_TEX', os.path.join(SRC, 'tex'))
+os.makedirs(TEX, exist_ok=True)
 REF = os.path.join(SRC, 'ref.png')
 
 # ---------------------------------------------------------------- reference landmarks (pixels in ref.png, 1312 x 1199)
@@ -525,7 +526,7 @@ def unwrap(ob):
     bpy.ops.object.mode_set(mode='OBJECT')
     # keep only the new layer, so the exporter writes one TEXCOORD set
     for l in list(me.uv_layers):
-        if l.name != 'Tex':
+        if l.name != 'Tex' and not l.name.startswith('.'):
             me.uv_layers.remove(l)
     me.uv_layers['Tex'].name = 'UVMap'
 
@@ -679,6 +680,38 @@ def fit_face(ctx, who):
         d = disp(cen.x, cen.z)
         for i in idx:
             me.vertices[i].co.x += d[0]; me.vertices[i].co.z += d[1]
+            if who == 'male' and os.environ.get('ABADDON_MALE_STUDY') == '1':
+                # Keep the working model's irises visible through the sculpted eyelids.
+                me.vertices[i].co.y -= 0.003
+    if who == 'female':
+        # Sculpt the facial silhouette and profile on the actual skinned head mesh.  Localised,
+        # smooth fields avoid seams at the ears/neck and leave the eyeballs and their weights intact.
+        # The drawing has a more tapered lower face and a less projecting, narrower nose.
+        nose_z = L3['nose'].z
+        mouth_z = L3['mouth'].z
+        for i, v in enumerate(me.vertices):
+            if ctx.region[i] != R['head'] or i in ctx.eye:
+                continue
+            c = v.co
+            face = max(0.0, min(1.0, (hc.y + 0.005 - c.y) / 0.045))
+            jaw = math.exp(-((c.z - (mouth_z - 0.006)) / 0.038) ** 2) * face
+            nose = math.exp(-((c.z - nose_z) / 0.020) ** 2 - (c.x / 0.027) ** 2) * face
+            c.x *= 1.0 - 0.075 * jaw - 0.075 * nose
+            c.y += 0.0025 * nose
+        log('  female face sculpt: softened nose and tapered jaw')
+    elif who == 'male' and os.environ.get('ABADDON_MALE_STUDY') == '1':
+        # Experimental male-only pass: keep the working study isolated from the live male model.
+        nose_z, mouth_z = L3['nose'].z, L3['mouth'].z
+        for i, v in enumerate(me.vertices):
+            if ctx.region[i] != R['head'] or i in ctx.eye:
+                continue
+            c = v.co
+            front = max(0.0, min(1.0, (hc.y + 0.005 - c.y) / 0.045))
+            nose = math.exp(-((c.z - nose_z) / 0.023) ** 2 - (c.x / 0.030) ** 2) * front
+            jaw = math.exp(-((c.z - (mouth_z - 0.008)) / 0.036) ** 2) * front
+            c.x *= 1 - 0.035 * nose - 0.025 * jaw
+            c.y += 0.002 * nose
+        log('  male study: modest nose and lower-face sculpt')
     me.update()
     log(f'  face fitted: scale {s:.1f} px/m, residuals (mm) ' + ', '.join(f'{k}=({r[0]*1000:.1f},{r[1]*1000:.1f})' for k, r in zip(keys, res)), f'{moved} verts')
     # refit the mapping on the moved landmarks for the paint step
@@ -786,8 +819,10 @@ def paint_skin(ctx, who, sol, base_tex, out_path, size=2048):
     else:
         # under the cornrows: the scalp, a little darker than the face, with the partings
         zh = ctx.eye_z + 0.068
-        top = (p[:, 2] > zh - 0.04 * np.clip((p[:, 1] - (hc.y - 0.06)) / 0.08, 0, 1)) & is_head & (w < 0.6)
-        cur[top] = cur[top] * 0.62
+        edge = zh - 0.04 * np.clip((p[:, 1] - (hc.y - 0.06)) / 0.08, 0, 1)
+        # Feather the exposed scalp rather than painting an abrupt, helmet-like dark band.
+        fade = np.clip((p[:, 2] - edge + 0.004) / 0.016, 0, 1) * is_head * (w < 0.6)
+        cur *= (1.0 - 0.16 * fade[:, None])
     ska[ys, xs] = cur
     save_rgb(out_path, ska)
     jpg = out_path[:-4] + '.jpg'
@@ -846,6 +881,7 @@ def _tube(bm, rl, pts, radii, role, sides=6, twist=0.0, lobes=0, lobe_amp=0.0, c
 def hair_male(ctx):
     """Sponge twists on top (about 300 small coiled tufts), a low cap under them."""
     rnd = random.Random(7)
+    study = os.environ.get('ABADDON_MALE_STUDY') == '1'
     hc, hr = ctx.hc, ctx.hr
     zt = ctx.eye_z + 0.055  # where the twists start on the sides (the fade is painted below)
     head = [i for i in range(len(ctx.co)) if ctx.region[i] == R['head'] and i not in ctx.eye]
@@ -862,13 +898,13 @@ def hair_male(ctx):
     tree = scalp_bvh(ctx)
 
     def build(bm, rl):
-        picks = rnd.sample(roots, min(len(roots), 320))
+        picks = rnd.sample(roots, min(len(roots), 380 if study else 320))
         for i in picks:
             c, nn = ctx.co[i], ctx.no[i]
             topness = max(0.0, min(1.0, (c.z - zt) / 0.07))
-            L = 0.018 + 0.03 * topness + rnd.uniform(-0.005, 0.006)
+            L = (0.014 + 0.026 * topness if study else 0.018 + 0.03 * topness) + rnd.uniform(-0.005, 0.006)
             d = (nn * 0.7 + Vector((0, 0, 1)) * 0.5 + Vector((rnd.uniform(-.3, .3), rnd.uniform(-.3, .3), 0))).normalized()
-            r0 = 0.0085 + rnd.uniform(-0.0015, 0.002)
+            r0 = (0.0058 if study else 0.0085) + rnd.uniform(-0.0015, 0.002)
             pts, radii = [], []
             n = 6
             ph = rnd.uniform(0, 6.28)
@@ -882,7 +918,7 @@ def hair_male(ctx):
                 coil = (side * math.cos(ph + t * 5) + up2 * math.sin(ph + t * 5)) * 0.003 * t
                 pts.append(c - nn * 0.004 + d * (L * t) + coil)
                 radii.append(r0 * (1 - 0.55 * t) + 0.0015)
-            _tube(bm, rl, pts, radii, HAIR, sides=6, twist=1.1, lobes=3, lobe_amp=0.18)
+            _tube(bm, rl, pts, radii, HAIR, sides=8 if study else 6, twist=1.1, lobes=3, lobe_amp=0.18)
         # the cap: the scalp under the twists, pushed out a little (dense hair between them)
         rs = set(roots)
         me = ctx.body.data
@@ -909,7 +945,11 @@ def hair_female(ctx):
     rnd = random.Random(11)
     hc, hr = ctx.hc, ctx.hr
     tree = scalp_bvh(ctx)
-    crown = Vector((hc.x, hc.y + hr.y * 0.15, ctx.top - 0.01))  # ponytail base: top of the head, a little back
+    # Use the scalp bounds, not the vertex-weighted face centre (which is biased forward).
+    scalp = [ctx.co[i] for i in range(len(ctx.co)) if ctx.region[i] == R['head'] and i not in ctx.eye and ctx.co[i].z > ctx.eye_z + 0.02]
+    front_y, back_y = min(c.y for c in scalp), max(c.y for c in scalp)
+    scalp_y = (front_y + back_y) / 2
+    crown = Vector((hc.x, scalp_y + 0.015, ctx.top - 0.004))
 
     def on_scalp(p, lift):
         loc, nrm, _, _ = tree.find_nearest(p)
@@ -918,14 +958,15 @@ def hair_female(ctx):
     # hairline: an outline round the face, over the ears, round the nape
     def hairline(a):
         # a: 0 front centre, +-pi/2 sides, pi back
-        y = hc.y - hr.y * 0.92 * math.cos(a)
-        x = hc.x + hr.x * 0.98 * math.sin(a)
+        x = hc.x + min(0.068, hr.x * 0.9) * math.sin(a)
+        y = scalp_y - (back_y - front_y) * 0.54 * math.cos(a)
         front = max(0.0, math.cos(a))
-        z = ctx.eye_z + 0.082 + 0.006 * front - 0.07 * (1 - front) * min(1.0, abs(math.sin(a)) * 1.2) - 0.05 * max(0.0, -math.cos(a))
+        z = ctx.eye_z + 0.028 + 0.040 * front
         return Vector((x, y, z))
 
     def build(bm, rl):
-        rows = 40
+        # Broader, individually readable cornrows rather than a curtain of narrow fringe.
+        rows = 20
         for k in range(rows):
             a = (k + 0.5) / rows * 2 * math.pi - math.pi
             a = -math.pi + (k + 0.5) / rows * 2 * math.pi
@@ -935,16 +976,16 @@ def hair_female(ctx):
             for j in range(n):
                 t = j / (n - 1)
                 q = start.lerp(crown, t)
-                # bulge out over the skull (a straight line would cut through it), then snap onto the scalp
-                q = hc + (q - hc).normalized() * ((q - hc).length + 0.02 * math.sin(t * math.pi))
-                s, nn = on_scalp(q, 0.0032)
+                # The path arches over the head before it is projected onto the skull.
+                q.z += 0.022 * math.sin(t * math.pi)
+                s, nn = on_scalp(q, 0.0012)
                 pts.append(s)
-                radii.append(0.0033 * (0.55 + 0.45 * min(1.0, t * 6)) * (1 - 0.2 * t))  # tapered at the hairline
+                radii.append(0.0040 * (0.18 + 0.82 * min(1.0, t * 8)) * (1 - 0.2 * t))  # tapered at the hairline
             _tube(bm, rl, pts, radii, HAIR, sides=6, twist=1.6, lobes=2, lobe_amp=0.22, cap=True)
         # the tie: a purple band at the base of the ponytail
         add_prim(bm, rl, 'cyl', trs(crown + Vector((0, 0, 0.016)), (0.021, 0.021, 0.012)), ACCENT, u=16)
         # gathered ponytail: a short rising bundle above the tie
-        add_prim(bm, rl, 'sphere', trs(crown + Vector((0, 0.006, 0.04)), (0.026, 0.028, 0.024)), HAIR, u=14, v=10)
+        add_prim(bm, rl, 'sphere', trs(crown + Vector((0, 0.006, 0.027)), (0.018, 0.019, 0.014)), HAIR, u=14, v=10)
         # long braids: rise from the tie, arc back over the crown and fall behind the shoulders to the waist, the
         # bundle swept towards her right side (the image's left)
         nb = 16
@@ -952,10 +993,10 @@ def hair_female(ctx):
             f = (k + 0.5) / nb
             ang = f * 2 * math.pi
             off = Vector((math.cos(ang) * 0.016, math.sin(ang) * 0.016, 0))
-            p0 = crown + Vector((0, 0.004, 0.065)) + off * 0.6
-            p1 = crown + Vector((0, 0.06, 0.07)) + off * 1.4
+            p0 = crown + Vector((0, 0.004, 0.045)) + off * 0.6
+            p1 = crown + Vector((0, 0.06, 0.05)) + off * 1.4
             p2 = Vector((hc.x - 0.02 + off.x * 2.5, hc.y + hr.y + 0.07, ctx.neck.z + 0.02))
-            xe = -0.04 - 0.16 * f + rnd.uniform(-0.03, 0.03)  # her right side
+            xe = -0.10 - 0.16 * f + rnd.uniform(-0.02, 0.02)  # her right side
             ze = ctx.waist + 0.06 + rnd.uniform(-0.05, 0.05)
             p3 = Vector((xe, ctx.back_y + 0.09 + rnd.uniform(0, 0.03), ze + 0.25))
             p4 = Vector((xe * 1.05, ctx.back_y + 0.07 + rnd.uniform(0, 0.03), ze))
@@ -989,26 +1030,29 @@ def catmull(ctrl, n):
     return out
 
 
-def ear_points(ctx):
+def ear_points(ctx, female=False):
     """Earlobes: the lowest point of each ear (head vertices well out to the side, near the head's middle depth)."""
     out = {}
     for sgn in (1, -1):
         vv = [ctx.co[i] for i in range(len(ctx.co)) if ctx.region[i] == R['head'] and i not in ctx.eye
-              and ctx.co[i].x * sgn > ctx.hr.x * 0.82 and abs(ctx.co[i].y - ctx.hc.y) < 0.03 and ctx.co[i].z < ctx.eye_z]
+              and ctx.co[i].x * sgn > ctx.hr.x * 0.82
+              and ((ctx.hc.y + 0.025 < ctx.co[i].y < ctx.hc.y + 0.085) if female else abs(ctx.co[i].y - ctx.hc.y) < 0.03)
+              and ctx.co[i].z < ctx.eye_z and (not female or ctx.co[i].z > ctx.eye_z - 0.065)]
         if vv:
             out[sgn] = min(vv, key=lambda c: c.z)
     return out
 
 
 def accessories(ctx, female):
-    ears = ear_points(ctx)
+    ears = ear_points(ctx, female or os.environ.get('ABADDON_MALE_STUDY') == '1')
 
     def build(bm, rl):
         for sgn, c in ears.items():
             if female:  # silver hoops, hanging in the plane of the ear
-                cc = c + Vector((sgn * 0.004, 0, -0.016))
-                ring = [cc + Vector((0, math.sin(a) * 0.016, math.cos(a) * 0.016)) for a in np.linspace(0, 2 * math.pi, 25)]
-                _tube(bm, rl, ring, [0.0012] * len(ring), ARMOR, sides=6, cap=False)
+                cc = c + Vector((sgn * 0.006, -0.003, -0.018))
+                # In the front-facing plane, so the reference's hoops are visible from the camera.
+                ring = [cc + Vector((math.sin(a) * 0.013, 0, math.cos(a) * 0.020)) for a in np.linspace(0, 2 * math.pi, 33)]
+                _tube(bm, rl, ring, [0.0010] * len(ring), ARMOR, sides=6, cap=False)
             elif sgn < 0:  # a stud in his right ear
                 add_prim(bm, rl, 'sphere', trs(c + Vector((sgn * 0.003, -0.002, 0.004)), (0.0028, 0.0028, 0.0028)), ARMOR, u=8, v=6)
         # wrist straps over the gloves
@@ -1028,6 +1072,23 @@ def accessories(ctx, female):
 
 
 # ================================================================ assembly
+def open_reference_collar(ctx, obs):
+    """Open the front of the hood collar instead of laying a purple tube over the crop top."""
+    for ob in obs:
+        if not ob.name.endswith('_hood'):
+            continue
+        neck = [ctx.co[i] for i in range(len(ctx.co)) if ctx.region[i] == R['neck']]
+        mid_y = (min(c.y for c in neck) + max(c.y for c in neck)) / 2 + 0.005
+        bm = bmesh.new(); bm.from_mesh(ob.data)
+        # Only the front half of the small collar cylinder; the hood behind the neck remains intact.
+        remove = [f for f in bm.faces if f.calc_center_median().y < mid_y
+                  and abs(f.calc_center_median().x) < 0.075
+                  and ctx.neck.z - 0.075 < f.calc_center_median().z < ctx.neck.z + 0.01]
+        bmesh.ops.delete(bm, geom=remove, context='FACES')
+        bm.to_mesh(ob.data); bm.free(); ob.data.update()
+    return obs
+
+
 def build_duo(ctx, female, base_tex):
     who = 'female' if female else 'male'
     sol = fit_face(ctx, who)
@@ -1052,8 +1113,8 @@ def build_duo(ctx, female, base_tex):
     # garments (the street cuts), without their modelled prints: the marks are painted decals now
     tee = piece('duo_tee', lambda: [o for o in street_tee(ctx, 'duo_tee_t', female, None if female else ctx.hip.z - 0.11) if not o.name.endswith('_print')
                                     or bpy.data.objects.remove(o, do_unlink=True)])
-    jacket = piece('duo_jacket', lambda: prune_flaps(ctx, street_jacket(ctx, 'duo_jacket_j', female, base_off=0.014, decimate=0.85)))
-    pants = piece('duo_pants', lambda: street_pants(ctx, 'duo_pants_p', female, high_waist=True))
+    jacket = piece('duo_jacket', lambda: prune_flaps(ctx, open_reference_collar(ctx, street_jacket(ctx, 'duo_jacket_j', female, base_off=0.014, decimate=0.85)) if female or os.environ.get('ABADDON_MALE_STUDY') == '1' else street_jacket(ctx, 'duo_jacket_j', female, base_off=0.014, decimate=0.85)))
+    pants = piece('duo_pants', lambda: street_pants(ctx, 'duo_pants_p', female, high_waist=True, duo_pockets=female or os.environ.get('ABADDON_MALE_STUDY') == '1'))
     shoes = piece('duo_shoes', lambda: sneakers(ctx, female))
     gloves = piece('duo_gloves', lambda: street_gloves(ctx, 'duo_gloves_g', female))
     pack = piece('duo_backpack', lambda: street_backpack(ctx, 'duo_backpack_b'))
@@ -1177,7 +1238,9 @@ class Last:
         self.L = self.heel - self.toe
         self.ax, self.tx = abs(ctx.an.x), abs(ctx.toe.x)
         self.W = max(abs(c.x - side * self.ax) for c in fv if abs(c.y - (self.heel - 0.7 * self.L)) < 0.02) + 0.014
-        self.top = ctx.an.z + 0.07 - self.z0  # high-top collar
+        if female:
+            self.W *= 0.94  # a slimmer sneaker silhouette
+        self.top = ctx.an.z + (0.085 if female else 0.07) - self.z0  # high-top collar
         self.female = female
 
     def cx(self, t):
@@ -1253,7 +1316,7 @@ def sneakers(ctx, female):
             for k in range(6):
                 t = 0.4 + k * 0.065
                 cx, w, h = float(Lt.cx(t)), float(Lt.w(t)), float(Lt.h(t))
-                M = trs(Vector((cx, Lt.heel - t * Lt.L, Lt.z0 + h - 0.0005)), (w * 0.55, 0.006, 0.0025), (0, 0, 0))
+                M = trs(Vector((cx, Lt.heel - t * Lt.L, Lt.z0 + h + (0.002 if female else -0.0005))), (w * (0.72 if female else 0.55), 0.0045 if female else 0.006, 0.0025), (0, 0, (0.20 if k % 2 else -0.20) if female else 0))
                 add_prim(bm, rl, 'cube', M, CLOTH)
             # tongue pull above the laces
             t = 0.36
@@ -1308,6 +1371,9 @@ def sneaker_extra(ctx, who):
             col[m] = c
             rough[m] = r
             hgt[m] += np.where(mid, 0.0003 * np.sin(v / 0.0025), 0.00025 * _noise3(p[m], 0.003, 4.0))
+        # Her bright laces sit over the dark tongue; keep the male's existing colour unchanged.
+        if who == 'female':
+            col[role == CLOTH] = W_
         # the tongue pull: purple (hers) or white (his)
         tp = role == TRIM
         col[tp] = P_ if who == 'female' else W_
@@ -1383,6 +1449,10 @@ def pants_extra(ctx, who):
         col[base] = lin(CLOTH2) * g[base]
         m = legs & stripe & (p[:, 2] > cuff0 + 0.06) & ~(pocket & ~np.isin(role, (TRIM, ACCENT, CLOTH2)))
         col[m] = sc * g[m]
+        if who == 'female':
+            # Preserve the piping and small tab on the separate, front-facing cargo pockets.
+            pocket_trim = (role == ACCENT) & (np.abs(p[:, 2] - zp) < 0.09) & (p[:, 1] < -0.13)
+            col[pocket_trim] = lin(ACCENT) * g[pocket_trim]
     return f
 
 

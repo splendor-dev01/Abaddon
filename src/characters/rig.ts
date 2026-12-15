@@ -121,7 +121,8 @@ export function makeRig(sk, side = 'h') {
     }),
   );
   const eb = human.bones.Emblem;
-  if (eb && side !== 'p' && side !== 'g' && !(sk && sk.inm)) {
+  // The reference woman already has her emblem in the crop-top texture; avoid a second floating badge.
+  if (eb && look.base !== 'duo_female' && side !== 'p' && side !== 'g' && !(sk && sk.inm)) {
     // the Emblem bone points out of the chest (its +Y); turn the plane to face along it, upright
     em.rotation.set(-Math.PI / 2, 0, Math.PI);
     if (fac === 'hero') em.position.set(EMB_X.hero, EMB_Y.hero, EMB_Z.hero);

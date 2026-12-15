@@ -11,12 +11,14 @@ import { MISSION } from './minimap';
 import { TRADE, closeMenu, openMenu } from '../vehicles/trade';
 import { toggleShowroom } from '../showroom/showroom';
 import { DRIVE, driving } from '../vehicles/drive';
-import { addClose } from './hud2';
+import { addClose, hxFeed } from './hud2';
 import { STRIP_PIN, SV } from '../vehicles/strip-ui';
 import { STRIP } from '../conflict/strip';
 import { soloRows } from './solo-ui';
 import { storeRows } from './stores-ui';
 import { havocRows } from './havoc-ui';
+import { recommendNext } from './next-action';
+import { RANKS, rankOf, xpFor, xpOf } from '../conflict/solo';
 
 let sheet: HTMLElement | null = null;
 let btn: HTMLButtonElement | null = null;
@@ -71,10 +73,30 @@ function render() {
   const m = me();
   const side = m ? m.side : (S as any).side === 'h' ? 'h' : 'v';
   const st = m && m.stats;
+  if (m && player && CW.v) {
+    head('Your next move');
+    const next = recommendNext({ side: m.side, state: m.st, id: m.id, x: player.x, z: player.z,
+      now: CW.v.now, sites: SITES, incidents: Object.values(CW.v.incidents || {}),
+      siteCool: CW.v.siteCool || {}, maxIncidents: CFG.maxIncidents });
+    if (next.site) {
+      const site = next.site;
+      const label = next.kind === 'target' ? 'Start an operation' : 'Respond to the operation';
+      row(label, `${site.name} · ${site.where} · ${fmt(d(site.x, site.z))}. ${next.detail} Select to mark on your map.`,
+        () => pin(site.x, site.z, site.name, 'op'), 'act-recommend');
+    } else if (next.kind === 'jobs') {
+      row('Find a job', next.detail, () => { close(); openMenu('jobs'); }, 'act-recommend');
+    } else row('Get back in action', next.detail, null, 'info');
+  }
+  if (st) {
+    head('Your progress');
+    const xp = xpOf(st), rank = rankOf(xp);
+    const nextRank = rank < RANKS.length ? ` · ${xpFor(rank + 1) - xp} XP to ${RANKS[rank]}` : ' · maximum rank';
+    row(`Rank ${rank} · ${RANKS[rank - 1]}`, `${xp} XP${nextRank}. Earn XP through operations, jobs, races and exploration.`, null, 'info');
+  }
   if (st && st.dly) {
     head(`Today${st.streak > 1 ? ` · day ${st.streak} in a row` : ''}`);
     for (const c of dailyFor(st.dly.day)) {
-      const got = Math.min(c.need, ((st as any)[c.stat] || 0) - (st.dly.base[c.stat] || 0));
+      const got = Math.max(0, Math.min(c.need, ((st as any)[c.stat] || 0) - (st.dly.base[c.stat] || 0)));
       const done = st.dly.done.includes(c.k);
       row((done ? '✓ ' : '') + c.label, done ? `Done · +$${c.pay} paid` : `${got}/${c.need} · pays $${c.pay}`, null, done ? 'act-done' : 'info');
     }
@@ -171,6 +193,8 @@ function build() {
   document.body.append(sheet);
 }
 let refreshT = 0;
+let introWait = 5;
+let introShown = false;
 /** Per frame (main.ts): the button, the sheet's live numbers, the pin cleared on arrival. */
 export function updActivities(dt: number) {
   if (!btn) {
@@ -200,13 +224,23 @@ export function updActivities(dt: number) {
     });
   }
   btn.hidden = S.mode !== 'play';
+  // One gentle first-session nudge; it never opens a menu or changes the player's map.
+  if (!introShown && S.mode === 'play' && me()?.st === 'ACTIVE' && (introWait -= dt) <= 0) {
+    introShown = true;
+    try {
+      if (!localStorage.getItem('abaddon.activities.hint.v1')) {
+        hxFeed(isTouch ? 'Tap Activities for your next move and daily contracts.' : 'Open Activities (Tab) for your next move and daily contracts.');
+        localStorage.setItem('abaddon.activities.hint.v1', '1');
+      }
+    } catch { /* Storage can be unavailable in private browsing. */ }
+  }
   if (ACT.pin && d(ACT.pin.x, ACT.pin.z) < 18) {
     cwToast(`You are at the ${ACT.pin.label.toLowerCase()}. Open Activities to see what you can do here.`);
     clearPin();
   }
   if (sheet && !sheet.hidden && (refreshT -= dt) <= 0) {
     refreshT = 1;
-    render();
+    if (!sheet.contains(document.activeElement)) render();
   }
   // a glow on the button when something can be done right here (food, a pharmacy, a kit while hurt)
   const m = me();

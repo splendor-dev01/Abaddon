@@ -113,6 +113,11 @@ onBaseLoaded.push((name) => {
 export function attachRig(f) {
   if (f.rig) {
     scene.remove(f.rig.root);
+    // The emblem geometry/material are per-rig; textures are shared and must not be disposed here.
+    if (f.rig.emblem) {
+      f.rig.emblem.geometry.dispose();
+      f.rig.emblem.material.dispose();
+    }
     disposeHuman(f.rig.human);
   }
   f.rig = makeRig(f.skin, f.side);

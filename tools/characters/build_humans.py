@@ -21,7 +21,7 @@ from mathutils import Vector, Quaternion, Matrix
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 SRC = os.path.join(ROOT, 'assets-src')
 MH = os.path.join(SRC, 'makehuman')
-OUT = os.path.join(ROOT, 'public', 'assets', 'characters')
+OUT = os.environ.get('ABADDON_CHARACTER_OUT', os.path.join(ROOT, 'public', 'assets', 'characters'))
 SCALE = 0.1  # MakeHuman decimetres -> metres
 
 # ---------------------------------------------------------------- characters to build
@@ -657,7 +657,7 @@ def main():
                                   export_skins=True, export_morph=False, export_apply=False, export_yup=True,
                                   export_image_format='AUTO', export_texcoords=True, export_normals=True, export_attributes=True, export_extras=True)
         log('wrote', path, os.path.getsize(path) // 1024, 'KB')
-        if name.startswith('duo'):  # the editable source scene (textures referenced from assets-src/duo/tex)
+        if name.startswith('duo') and not os.environ.get('ABADDON_SKIP_BLEND'):  # the editable source scene (textures referenced from assets-src/duo/tex)
             bpy.ops.wm.save_as_mainfile(filepath=os.path.join(SRC, 'duo', name + '.blend'), copy=True, relative_remap=True)
             log('wrote', name + '.blend')
 
