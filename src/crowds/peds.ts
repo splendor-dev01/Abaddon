@@ -631,10 +631,12 @@ function updPeople(dt) {
     const p = PEDS[s.ped],
       h = s.h;
     // the slot's pedestrian stays hidden as a block figure even when off screen
-    pedTorso.setMatrixAt(s.ped, HIDDEN);
-    pedHead.setMatrixAt(s.ped, HIDDEN);
-    pedLegL.setMatrixAt(s.ped, HIDDEN);
-    pedLegR.setMatrixAt(s.ped, HIDDEN);
+    if (BOX_PEDS) {
+      pedTorso.setMatrixAt(s.ped, HIDDEN);
+      pedHead.setMatrixAt(s.ped, HIDDEN);
+      pedLegL.setMatrixAt(s.ped, HIDDEN);
+      pedLegR.setMatrixAt(s.ped, HIDDEN);
+    }
     _sp.center.set(p.x, 1, p.z);
     const d = Math.hypot(p.x - camera.position.x, p.z - camera.position.z);
     const vis = _fr.intersectsSphere(_sp);
@@ -857,31 +859,36 @@ export function updPeds(dt, now) {
     p.z = _ep.z + _ep.tx * o;
     if (!watching) p.yaw = Math.atan2(tx, tz);
     p.ph += dt * v * 3.2;
-    const bob = Math.abs(Math.sin(p.ph)) * 0.05 + groundAt(p.x, p.z),
-      sw = Math.sin(p.ph) * 0.55 * (v / 1.4);
-    _o.position.set(p.x, bob, p.z);
-    _o.rotation.set(0, p.yaw, 0);
-    _o.scale.setScalar(1);
-    _o.updateMatrix();
-    pedTorso.setMatrixAt(i, _o.matrix);
-    pedHead.setMatrixAt(i, _o.matrix);
-    _o.position.set(p.x + Math.cos(p.yaw) * -0.1, 0.9 + bob, p.z - Math.sin(p.yaw) * -0.1);
-    _o.rotation.set(sw, p.yaw, 0, 'YXZ');
-    _o.updateMatrix();
-    pedLegL.setMatrixAt(i, _o.matrix);
-    _o.position.set(p.x + Math.cos(p.yaw) * 0.1, 0.9 + bob, p.z - Math.sin(p.yaw) * 0.1);
-    _o.rotation.set(-sw, p.yaw, 0, 'YXZ');
-    _o.updateMatrix();
-    pedLegR.setMatrixAt(i, _o.matrix);
-    _o.rotation.order = 'XYZ';
+    // The optional block-figure debug view is hidden in normal play. Simulation and full-body
+    // animation remain unchanged, but do not build four invisible instance transforms per pedestrian.
+    if (BOX_PEDS) {
+      const bob = Math.abs(Math.sin(p.ph)) * 0.05 + groundAt(p.x, p.z),
+        sw = Math.sin(p.ph) * 0.55 * (v / 1.4);
+      _o.position.set(p.x, bob, p.z);
+      _o.rotation.set(0, p.yaw, 0);
+      _o.scale.setScalar(1);
+      _o.updateMatrix();
+      pedTorso.setMatrixAt(i, _o.matrix);
+      pedHead.setMatrixAt(i, _o.matrix);
+      _o.position.set(p.x + Math.cos(p.yaw) * -0.1, 0.9 + bob, p.z - Math.sin(p.yaw) * -0.1);
+      _o.rotation.set(sw, p.yaw, 0, 'YXZ');
+      _o.updateMatrix();
+      pedLegL.setMatrixAt(i, _o.matrix);
+      _o.position.set(p.x + Math.cos(p.yaw) * 0.1, 0.9 + bob, p.z - Math.sin(p.yaw) * 0.1);
+      _o.rotation.set(-sw, p.yaw, 0, 'YXZ');
+      _o.updateMatrix();
+      pedLegR.setMatrixAt(i, _o.matrix);
+      _o.rotation.order = 'XYZ';
+    }
   }
   updPeople(dt);
   pedBars();
-  pedTorso.instanceMatrix.needsUpdate =
-    pedHead.instanceMatrix.needsUpdate =
-    pedLegL.instanceMatrix.needsUpdate =
-    pedLegR.instanceMatrix.needsUpdate =
-      true;
+  if (BOX_PEDS) {
+    pedTorso.instanceMatrix.needsUpdate =
+      pedHead.instanceMatrix.needsUpdate =
+      pedLegL.instanceMatrix.needsUpdate =
+      pedLegR.instanceMatrix.needsUpdate = true;
+  }
 }
 /** For tests: the people slots by body and how many are showing someone. */
 export const crowdInfo = () => ({

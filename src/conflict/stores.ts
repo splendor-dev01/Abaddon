@@ -144,6 +144,7 @@ export type StoreHost = {
   s: { now: number; units?: Record<string, { x: number; z: number; st?: string }> };
   rng: () => number;
   ev(k: string, m: string, o?: any): void;
+  clearThreat(p: any): void;
   kit(p: any): any;
 };
 
@@ -207,8 +208,7 @@ export function shopCmd(A: StoreHost, p: any, c: { k?: string; id?: string; item
     if (s.now - (p.seenAt || -1e9) < STORE.lowSeen) return { ok: false, why: 'The police saw you a moment ago: lose them first.' };
     const near = Object.values(s.units || {}).some((u) => u.st !== 'wreck' && d2(p.x, p.z, u.x, u.z) < STORE.lowR);
     if (near) return { ok: false, why: 'There is a police unit on the block. Wait for it to pass.' };
-    p.heat = 0;
-    p.chaseAt = 0;
+    A.clearThreat(p);
     A.ev('solo', 'You lie low at home. The police lose interest.', { to: p.id });
     return { ok: true, a: { heat: 0 } };
   }

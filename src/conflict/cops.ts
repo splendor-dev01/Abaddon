@@ -31,6 +31,7 @@ type Auth = {
   rng: () => number;
   ev: (k: string, m: string, o?: any) => void;
   addHeat: (p: Player, n: number) => void;
+  clearThreat: (p: Player) => void;
   damage: (t: Player, dmg: number, by: string, zone?: any) => number;
   leaveCar: (p: Player) => void;
   kit: (p: Player) => { spd: number };
@@ -91,16 +92,8 @@ export function chaseClock(A: Auth, p: Player) {
 }
 export function giveUp(A: Auth, p: Player) {
   const s = A.s;
-  p.heat = 0;
-  p.heatAt = s.now;
-  p.desc = undefined;
-  p.bustT = 0;
-  p.chaseAt = 0;
+  A.clearThreat(p);
   p.calmUntil = s.now + COPS.calmFor;
-  p.wantedUntil = Math.min(p.wantedUntil, s.now);
-  for (const u of Object.values<Unit>(s.units || {}))
-    if (u.tgt === p.id && u.st === 'pursuit') ((u.st = 'patrol'), (u.tgt = ''));
-  for (const [k, b] of Object.entries<any>(s.blocks || {})) if (b.tgt === p.id) delete s.blocks[k];
   A.ev('free', 'The police called off the chase. You lost them: you are free.', { to: p.id });
 }
 /** Where a chasing cruiser drives: its own place in the line behind the suspect (k = its rank among the cars on them). */

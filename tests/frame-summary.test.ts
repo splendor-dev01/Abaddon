@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import { summarizeFrames } from '../src/core/frame-summary.ts';
+assert.equal(summarizeFrames([]), null);
+assert.equal(summarizeFrames([NaN, 0, -1, Infinity]), null);
+const a = summarizeFrames([...Array(99).fill(10), 1000])!;
+assert.equal(a.frames, 100);assert.equal(a.worst,1000);assert.equal(a.low1,1);assert.equal(a.hitch,1);assert.equal(a.stall,1);
+assert.equal(summarizeFrames([16,16, 2500])!.worst,2500, 'foreground stalls over two seconds must be retained');
+assert.equal(summarizeFrames(Array(99).fill(16))!.low1,null, 'small sample is not a valid 1% low');
+const b=summarizeFrames(Array(14400).fill(1000/240))!;
+assert.equal(b.frames,14400);assert.equal(b.fps,240);assert.equal(b.low1,240);
+console.log('Frame statistics: quantiles, slowest 1%, long stalls and high-refresh windows verified.');

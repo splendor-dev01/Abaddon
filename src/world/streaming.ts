@@ -1,7 +1,7 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 import { scene } from '../core/renderer';
 import { ENV, QUAL } from '../environment/env';
-import { buildBuildings, disposeGroup } from './buildings';
+import { buildingJob, disposeGroup } from './buildings';
 import { BLD } from './collision';
 /* tiles: streamed high detail, always-on low detail */
 export const TILE = 300,
@@ -30,17 +30,28 @@ export function streamTiles(dt, fx, fz, budgetMs) {
   for (const t of want) {
     if (performance.now() - t0 > budgetMs) break;
     const ts = performance.now();
-    t.hi = buildBuildings(t.list, 'hi');
+    const job = t.job || (t.job = buildingJob(t.list, 'hi'));
+    let complete = false;
+    // A single building is the smallest work item; keep the old low-detail tile
+    // visible until all buffers for the high-detail tile are complete.
+    do complete = job.step(1);
+    while (!complete && performance.now() - t0 < budgetMs);
+    if (complete) {
+      t.hi = job.finish();
+      t.job = null;
+      scene.add(t.hi);
+      if (t.lo) t.lo.visible = false;
+    }
     const ms = performance.now() - ts;
     TSTAT.max = Math.max(TSTAT.max, ms);
     TSTAT.n++;
     TSTAT.sum += ms;
-    scene.add(t.hi);
-    if (t.lo) t.lo.visible = false;
+    if (!complete) break;
   }
   if (streamT <= 0) {
     streamT = 0.5;
     for (const t of TILE_ARR) {
+      if (t.job && Math.hypot(t.cx - fx, t.cz - fz) > R + 380) t.job = null;
       if (t.hi && Math.hypot(t.cx - fx, t.cz - fz) > R + 380) {
         disposeGroup(t.hi);
         t.hi = null;

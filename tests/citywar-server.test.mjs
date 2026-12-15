@@ -456,8 +456,9 @@ async function main() {
   await sleep(300);
   const inc1 = Object.values(H1.v.incidents).find((i) => i.site === 'bodega44' && !i.ended);
   ok(inc1 && inc1.by.length === 2, 'the server lists the incident with both Destroyers');
-  ok(await until(() => H1.v.incidents[inc1.id].called > 0, 15000, '911 call'), 'a civilian calls 911');
-  ok(await until(() => Object.values(H1.v.officers).some((o) => o.inc === inc1.id), 15000, 'officers'), 'police are dispatched');
+  ok(await until(() => H1.v.incidents[inc1.id].prog >= 0.5, 15000, 'validated operation progress'), 'the server records robbery progress');
+  ok(!H1.v.incidents[inc1.id].called && !Object.values(H1.v.officers).some((o) => o.inc === inc1.id), 'a minor store operation does not dispatch armed incident officers');
+  ok(!Object.values(H1.v.units || {}).some((u) => u.st === 'pursuit' && (u.tgt === V1.me || u.tgt === V2.me)), 'minor store operation does not force a pursuit');
   await Promise.all([H1.walk(SITE.bodega44.x + 5, SITE.bodega44.z), H2.walk(SITE.bodega44.x + 6, SITE.bodega44.z)]);
   const [b1, b2] = await Promise.all([capture(H1, V1), capture(H2, V2)]);
   ok(V1.p.st === 'IMPRISONED' && V2.p.st === 'IMPRISONED', 'both Destroyers end up in prison');
@@ -526,7 +527,8 @@ async function main() {
   if (r.a && r.a.success) {
     ok(V1.p.cash < cashBefore && V1.p.backdoorUntil > V1.v.now, `bribe worked: ${cashBefore - V1.p.cash} credits paid, back door open`);
     r = await V1.walk(PRISON.exit.x, PRISON.exit.z, true);
-    ok(await until(() => V1.p.st === 'ACTIVE' && V1.p.wanted, 3000, 'escape'), 'escaped through the back door, now wanted');
+    ok(await until(() => V1.p.st === 'ACTIVE' && !V1.p.wanted, 3000, 'escape'), 'bribed release clears wanted status');
+    ok(!Object.values(V1.v.units || {}).some((u) => u.st === 'pursuit' && u.tgt === V1.me), 'bribed release leaves no pursuit assignment');
   } else {
     ok(V1.p.sentenceEnd === sentBefore + 60 && V1.p.cash < cashBefore, 'bribe failed: credits lost, sentence +60 s');
     r = await V1.send({ t: 'bribe' });
@@ -539,7 +541,20 @@ async function main() {
 
   section('incident 2 and 3 at the same time: Destroyers win one, Heroes the other');
   await until(() => (V1.v.siteCool.bodega44 || 0) < V1.v.now, 20000, 'bodega cooldown');
-  await Promise.all([V1.walk(SITE.bodega44.x, SITE.bodega44.z), V2.walk(SITE.gems47.x, SITE.gems47.z)]);
+  // Release teleports the player: wait for a fresh full state before planning a
+  // collision-aware walking route, then retry a failed route from its actual end.
+  await sleep(1200);
+  const walkTo = async (client, x, z) => {
+    let result;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      result = await client.walk(x, z);
+      if (result.ok) return result;
+      await sleep(1100);
+    }
+    return result;
+  };
+  const routes = await Promise.all([walkTo(V1, SITE.bodega44.x, SITE.bodega44.z), walkTo(V2, SITE.gems47.x, SITE.gems47.z)]);
+  ok(routes.every(route => route.ok), `both players reach their sites (${routes.map(route => route.why || 'ok').join(', ')})`);
   r = await V1.send({ t: 'start', site: 'bodega44' });
   ok(r.ok, 'Vex starts a second bodega robbery' + (r.ok ? '' : ' (' + r.why + ')'));
   r = await V2.send({ t: 'start', site: 'gems47' });
@@ -548,6 +563,7 @@ async function main() {
   ok(await until(() => live().length === 2, 3000, 'two incidents'), 'two incidents run at once');
   const inc2 = live().find((i) => i.site === 'bodega44'),
     inc3 = live().find((i) => i.site === 'gems47');
+  if (!inc2 || !inc3) throw new Error('Expected both live incidents before continuing the concurrent-operation test');
   // Heroes go after the gem thief; the bodega robber works alone
   const heroes = (async () => {
     await Promise.all([H1.walk(SITE.gems47.x + 4, SITE.gems47.z), H2.walk(SITE.gems47.x + 5, SITE.gems47.z)]);

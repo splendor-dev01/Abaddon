@@ -61,13 +61,19 @@ export function mkGeo(A, uv) {
 // Manhattan roofs from above: black tar, grey and white membranes, gravel
 export const ROOFC = ['#3b3b3e', '#4f4f50', '#5f5d59', '#77746d', '#8f8c85', '#a8a69f', '#46443f'].map((h) => col(h));
 /** One block or tile of buildings. mode: 'hi' (with rooftop structures, casting shadows), 'lo', or 'far'. */
-export function buildBuildings(list, mode) {
+/** Incremental CPU builder. It retains one set of buffers and produces the same three
+ * batched meshes as the synchronous path, without exposing a half-built tile. */
+export function buildingJob(list, mode) {
   const hi = mode === 'hi',
     grp = new T.Group();
   const W = new WallBuf(),
     C = { p: [], n: [], c: [] },
     P = hi ? gb() : null;
-  for (const b of list) {
+  let cursor = 0;
+  function step(count = 1) {
+    const end = Math.min(list.length, cursor + count);
+    while (cursor < end) {
+      const b = list[cursor++];
     if (mode === 'lo' && b.h < 14) continue;
     const st = cityStyle(b);
     for (let r = 0; r < b.rings.length; r++) {
@@ -116,6 +122,10 @@ export function buildBuildings(list, mode) {
         gbAdd(P, G.cyl, b.cx, b.h + 14, b.cz, '#b8bcc4', { sx: 0.5, sy: 28, sz: 0.5 });
     }
   }
+    return cursor >= list.length;
+  }
+  function finish() {
+  if (cursor < list.length) throw new Error('building job not complete');
   if (W.p.length) {
     const m = new T.Mesh(W.geometry(), WALLMAT);
     m.castShadow = hi;
@@ -139,6 +149,13 @@ export function buildBuildings(list, mode) {
     grp.add(m);
   }
   return grp;
+  }
+  return { step, finish };
+}
+export function buildBuildings(list, mode) {
+  const job = buildingJob(list, mode);
+  job.step(list.length);
+  return job.finish();
 }
 export function disposeGroup(g) {
   g.traverse((o: any) => {

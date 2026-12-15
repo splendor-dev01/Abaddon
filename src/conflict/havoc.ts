@@ -155,6 +155,7 @@ type Host = {
   damage(t: any, dmg: number, by: string, zone?: any): number;
   officerDown(o: any, a: any): void;
   addHeat(p: any, n: number): void;
+  recordCrime(p: any, id: string, points: number, x: number, z: number, publicReport: boolean): boolean;
   walls?: { clear(ax: number, az: number, bx: number, bz: number, slack?: number): boolean } | null;
 };
 type R = { ok: boolean; why?: string; a?: any };
@@ -208,7 +209,7 @@ export function launch(A: Host, p: any, ax: number, az: number, ry: number, kind
   const fly = Math.max(0.1, d / B.spd);
   const sh: Shell = { id: A.id('sh'), x0: p.x, z0: p.z, x: p.x + dx, z: p.z + dz, t0: s.now, t1: s.now + (kind === 'frag' ? Math.max(FUSE, fly) : fly), by: p.id, side: p.side, ...(kind !== 'gl' ? { k: kind } : {}) };
   h.shells.push(sh);
-  A.addHeat(p, HAVOC.offence);
+  // Firing alone does not prove who or what was harmed; actual damage is scored at impact.
   return { ok: true, a: { shell: sh.id, k: kind, x: Math.round(sh.x * 10) / 10, z: Math.round(sh.z * 10) / 10, t: Math.round((sh.t1 - s.now) * 100) / 100 } };
 }
 /** W5: throw a frag grenade (one of those carried): it arcs to the aim point (at most 30 m) and bursts on its fuse. */
@@ -266,7 +267,9 @@ function burst(A: Host, sh: Shell) {
     if (dd > R0) continue;
     const st = h.sites[q.id];
     if (st.st === 'ruin') continue;
+    const before = st.hp;
     st.hp = Math.max(0, st.hp - B.site * (q.tower ? RUIN.towerK : 1) * (1 - (dd / R0) * 0.6));
+    if (by && st.hp < before) A.recordCrime(by, `impact:${sh.id}:${q.id}`, (before - st.hp) / maxHp(q) * (q.tower ? 90 : 35), q.x, q.z, true);
     st.by = sh.by;
     setState(A, q, st);
   }
@@ -433,7 +436,7 @@ function tickRuin(A: Host, dt: number) {
       p.torchAt = s.now;
       st.by = p.id;
       ignite(A, q, st);
-      A.addHeat(p, RUIN.torchHeat);
+      A.recordCrime(p, `arson:${q.id}:${s.now}`, q.tower ? 70 : 25, q.x, q.z, true);
       p.stats.torched = (p.stats.torched || 0) + 1;
       scarAt(s, q.x, q.z, 'blast');
     }

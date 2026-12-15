@@ -214,7 +214,20 @@ if (vRoof < 0.5) {
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.04, 0.04, 0.045), gl);
     float open = step(cfH(vec2(sid, seed * 5.0 + 1.0)), uShop);
     vec3 shopL = mix(vec3(1.0, 0.86, 0.66), vec3(0.92, 0.96, 1.0), step(0.6, cfH(vec2(sid, 3.0 + seed))));
-    cfE += shopL * gl * open * mix(0.2, 2.2, uWin);
+    // A low-cost display behind the glass, not an enterable interior: shelves and varied
+    // product silhouettes use the existing wall shader and add no objects or draw calls.
+    // Filter to an average at a distance to avoid flickering on sub-pixel shelves.
+    float row = floor((p.y - 0.4) / 0.52), ry = fract((p.y - 0.4) / 0.52);
+    float col = floor(p.x / 0.32), rx = fract(p.x / 0.32);
+    float product = step(0.08, rx) * step(rx, 0.87) * step(0.12, ry) * step(ry, 0.76);
+    float pr = cfH(vec2(col + sid * 13.0, row + seed * 31.0));
+    vec3 pack = mix(vec3(0.52, 0.46, 0.38), mix(vec3(0.32, 0.43, 0.38), vec3(0.65, 0.49, 0.35), pr), 0.75);
+    float shelf = 1.0 - smoothstep(0.05, 0.11, ry);
+    vec3 display = mix(vec3(0.16, 0.17, 0.17), pack, product);
+    display = mix(display, vec3(0.11), shelf);
+    float displayFar = smoothstep(0.18, 0.5, max(fwidth(p.x / 0.32), fwidth(p.y / 0.52)));
+    display = mix(display, vec3(0.32, 0.31, 0.28), displayFar);
+    cfE += shopL * display * gl * open * mix(0.25, 1.2, uWin);
     cfE += sc * sign * open * 1.6 * uWin;
     cfG = max(cfG, gl);
   }

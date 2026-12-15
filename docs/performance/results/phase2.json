@@ -1,0 +1,77 @@
+{
+  "timestamp": "2026-12-15T07:42:50.981Z",
+  "base": "http://127.0.0.1:5181",
+  "loadingMs": 56860,
+  "viewport": "640x360, DPR 1",
+  "browser": "158.0.8127.0",
+  "renderer": "Chromium SwiftShader software WebGL",
+  "adaptation": "off",
+  "quality": "medium",
+  "durationTargetMs": 20000,
+  "errors": [],
+  "elapsedMs": 25832.300000000017,
+  "frames": 4,
+  "fps": 0.1548449034735582,
+  "onePercentLowFps": null,
+  "p50Ms": 6749.700000000012,
+  "p95Ms": 12532.799999999988,
+  "p99Ms": 12532.799999999988,
+  "worstMs": 12532.799999999988,
+  "hitches50": 4,
+  "stalls100": 4,
+  "wholeFrameDrawCalls": [
+    780,
+    816,
+    1126,
+    800
+  ],
+  "wholeFrameTriangles": [
+    2044894,
+    2095867,
+    3656970,
+    2093051
+  ],
+  "heapBytes": [
+    225000000,
+    225000000,
+    225000000,
+    225000000
+  ],
+  "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "position": {
+    "x": -985.1344538364147,
+    "z": 3082.8914155248476
+  },
+  "peds": 560,
+  "cars": 140,
+  "geometryCount": 563,
+  "textureCount": 644,
+  "streaming": {
+    "max": 0.09999999962747097,
+    "n": 10,
+    "sum": 0.09999999962747097
+  },
+  "districtStats": {
+    "detail": 0,
+    "built": 9,
+    "ms": 53.69999999925494,
+    "times": [
+      171,
+      93.5,
+      197.69999999925494,
+      182.59999999962747,
+      64.59999999962747,
+      82.09999999962747,
+      58.69999999925494,
+      76.69999999925494,
+      53.69999999925494
+    ],
+    "bakeMs": [
+      3.699999999254942,
+      0.3999999985098839
+    ],
+    "stepMax": 47.5,
+    "showMax": 5.300000000745058,
+    "dropMax": 0.5
+  }
+}
