@@ -142,9 +142,9 @@ export function updStats(_dt) {
   $('stats').textContent =
     'FPS ' +
     fps.toFixed(0) +
-    '\nDraw calls ' +
+    '\nWhole-frame draw calls ' +
     i.render.calls +
-    '\nTriangles ' +
+    '\nWhole-frame triangles ' +
     (i.render.triangles / 1000).toFixed(0) +
     'k\nDetailed tiles ' +
     hiN +
@@ -160,8 +160,12 @@ export function updStats(_dt) {
     ENV.quality +
     (GOV.on ? ' (auto) · resolution ' + Math.round(GOV.scale * 100) + '%' : '') +
     (PERF.live
-      ? '\nFrame ms p50 ' + PERF.live.p50 + ' · p99 ' + PERF.live.p99 + '\nStutters ' + PERF.live.hitch + ' · freezes ' + PERF.live.stall + ' (this minute)'
-      : '');
+      ? '\nFrame ms p50 ' + PERF.live.p50 + ' · p95 ' + PERF.live.p95 + ' · p99 ' + PERF.live.p99 +
+        '\n1% low ' + (PERF.live.low1 === null ? 'n/a (<100 frames)' : PERF.live.low1 + ' FPS') +
+        '\nFrames >50 / >100 ms: ' + PERF.live.hitch + ' / ' + PERF.live.stall + ' (window)'
+      : '') +
+    '\nMain thread ms: update ' + PERF.cpu.updateMs.toFixed(1) + ' · traffic ' + PERF.cpu.trafficMs.toFixed(1) +
+    ' · peds ' + PERF.cpu.pedsMs.toFixed(1) + '\nRender submit ' + PERF.cpu.renderSubmitMs.toFixed(1) + ' ms (not GPU time)';
 }
 export let locT = 0;
 export function updLocation(dt) {

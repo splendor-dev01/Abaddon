@@ -7,6 +7,7 @@
 // Nothing personal is sent: a random device id (the one the traffic beacon already uses), numbers, and the GPU's name.
 // Automated browsers (tests) do not post unless ?perfmon=1.
 import { ENV } from '../environment/env';
+import { summarizeFrames, type PerfSum } from './frame-summary';
 import { GOV } from './governor';
 import { renderer } from './renderer';
 import { isTouch } from './util';
@@ -14,26 +15,16 @@ import { isTouch } from './util';
 const params = new URLSearchParams(location.search);
 const POST = params.get('perfmon') === '1' || (!navigator.webdriver && params.get('perfmon') !== '0');
 const WIN = 60; // s of play per report
-export type PerfSum = { secs: number; frames: number; fps: number; p50: number; p95: number; p99: number; hitch: number; stall: number; worst: number };
-export const PERF = { last: null as PerfSum | null, live: null as PerfSum | null, sent: 0, on: true };
-
-const buf = new Float32Array(8192);
-let n = 0,
-  secs = 0,
-  liveAt = 0;
-function summary(): PerfSum | null {
-  if (n < 30) return null;
-  const a = Array.from(buf.subarray(0, n)).sort((x, y) => x - y);
-  const q = (k: number) => a[Math.min(n - 1, Math.floor(n * k))];
-  let hitch = 0,
-    stall = 0;
-  for (let i = 0; i < n; i++) {
-    if (buf[i] > 50) hitch++;
-    if (buf[i] > 100) stall++;
-  }
-  const r = (x: number) => Math.round(x * 10) / 10;
-  return { secs: r(secs), frames: n, fps: r(n / Math.max(0.001, secs)), p50: r(q(0.5)), p95: r(q(0.95)), p99: r(q(0.99)), hitch, stall, worst: r(a[n - 1]) };
-}
+export const PERF = {
+  last: null as PerfSum | null, live: null as PerfSum | null, sent: 0, on: true,
+  // Main-thread elapsed timings, only collected while the stats panel is enabled. Not GPU timings.
+  cpu: { updateMs: 0, trafficMs: 0, pedsMs: 0, renderSubmitMs: 0 },
+};
+const buf: number[] = [];
+let secs = 0, liveAt = 0, skipNext = false;
+function summary(): PerfSum | null { return summarizeFrames(buf); }
+// Ignore the first interval after the page was hidden, not genuine long foreground frames.
+document.addEventListener('visibilitychange', () => { skipNext = true; });
 let gpu = '';
 function gpuName() {
   if (gpu) return gpu;
@@ -77,20 +68,20 @@ function flush() {
     PERF.last = s;
     post(s);
   }
-  n = 0;
+  buf.length = 0;
   secs = 0;
 }
 /** main.ts, every frame while playing: the real frame time in ms. */
 export function perfFrame(ms: number, playing: boolean) {
   if (!playing || document.hidden || !(ms > 0)) return;
-  if (ms > 2000) return; // a tab switch or a debugger pause, not a frame
-  if (n < buf.length) buf[n++] = ms;
+  if (skipNext) { skipNext = false; return; }
+  buf.push(ms);
   secs += ms / 1000;
   if ((liveAt += ms) > 1000) {
     liveAt = 0;
     PERF.live = summary();
   }
-  if (secs >= WIN) flush();
+  if (secs >= WIN || buf.length >= 60000) flush();
 }
 addEventListener('pagehide', () => {
   if (secs >= 10) flush();

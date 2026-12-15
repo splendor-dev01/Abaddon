@@ -833,12 +833,14 @@ function events(v: View) {
     if (e.to && e.to !== me && ['bribe', 'tool', 'caught', 'repair', 'offence', 'roadblock', 'busted', 'job', 'event', 'trade', 'strip', 'cam', 'mark', 'rank', 'solo', 'bank', 'play', 'unlock', 'daily', 'heal'].includes(e.k)) continue;
     const side = (e.side || '') as string;
     let feedMessage = e.m;
-    const big = ['incident', 'alert', 'outcome', 'overwhelmed'].includes(e.k) || (e.to === me && ['arrest', 'jailed', 'escaped', 'released', 'bribe', 'caught', 'tunnel', 'busted', 'roadblock'].includes(e.k));
+    const big = ['incident', 'alert', 'outcome', 'overwhelmed', 'emergency'].includes(e.k) || (e.to === me && ['arrest', 'jailed', 'escaped', 'released', 'bribe', 'caught', 'tunnel', 'busted', 'roadblock'].includes(e.k));
     if (e.k === 'alert' && mine && mine.side === 'v') {
       cwBanner('Heroes alerted', 'The Heroes know where you are. Finish it or get out.', 'v');
     } else if (big) {
       const title =
-        e.k === 'incident'
+        e.k === 'emergency'
+          ? 'Citywide emergency'
+          : e.k === 'incident'
           ? 'Emergency alert · Manhattan'
           : e.k === 'alert'
             ? 'Heroes: respond'

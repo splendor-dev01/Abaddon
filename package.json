@@ -34,7 +34,13 @@
     "test:male-villain-gameplay": "node tests/male-study-gameplay.mjs",
     "test:white-hero-assets": "node tests/white-hero-assets.test.mjs",
     "test:white-hero-browser": "node tests/white-hero-browser.mjs",
-    "test:white-hero-gameplay": "node tests/white-hero-gameplay.mjs"
+    "test:white-hero-gameplay": "node tests/white-hero-gameplay.mjs",
+    "test:ped-render": "node tests/ped-render-cost.mjs",
+    "bench:city": "node tools/performance/city-benchmark.mjs",
+    "bench:peds": "node tools/performance/ped-cpu-benchmark.mjs",
+    "test:frame-summary": "node --experimental-strip-types --no-warnings tests/frame-summary.test.ts",
+    "test:police-threat": "node --experimental-strip-types --no-warnings tests/police-threat.test.ts",
+    "test:building-stream": "node tests/building-stream.test.mjs"
   },
   "dependencies": {
     "meshoptimizer": "^1.3.0",

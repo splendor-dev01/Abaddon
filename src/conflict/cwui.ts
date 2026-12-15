@@ -262,7 +262,9 @@ export function updCwUi(v: View, me, action, arrestT: number, L: Link) {
   if (toastT > 0 && (toastT -= dt) <= 0) el('cwToast').hidden = true;
   // city
   const c = v.city;
-  el('cwCityS').textContent = CITY_TEXT[c.status] + (me.wanted ? ' · You are WANTED: Heroes see you on their map' : '');
+  const level = Math.max(0, Math.min(4, Number(me.threat?.level) || 0));
+  const threat = level ? ` · Threat ${level}/4${me.wanted ? ': wanted' : level >= 2 ? ': investigation, not wanted' : ': no response'}` : '';
+  el('cwCityS').textContent = CITY_TEXT[c.status] + (c.threatEmergency ? ' · CITYWIDE EMERGENCY' : '') + threat;
   el('cwCity').className = 'cw-city ' + (c.control >= 30 ? 'h' : c.control <= -30 ? 'v' : '');
   el('cwCash').textContent = typeof me.cash === 'number' ? '$' + me.cash.toLocaleString('en-US') : '';
   HX.cash = typeof me.cash === 'number' ? me.cash : null;

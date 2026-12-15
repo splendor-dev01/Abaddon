@@ -22,6 +22,7 @@ import { scarAt, scarView, tickScars } from './scars.ts';
 import { soloCmd, soloMove, tickSolo, tagsView, type TagState } from './solo.ts';
 import { tickYard, yardHit, YARD } from './yard.ts';
 import { COPS, chaseClock, chaseSpot, hurtUnit, ramUnit, tickCops } from './cops.ts';
+import { recordThreat, threatView, districtKey, type ThreatState } from './threat.ts';
 import { stripGo, stripJoin, stripLeave, stripOpen, stripView, tickStrip, type StripRace } from './strip.ts';
 
 export type Side = 'h' | 'v';
@@ -444,6 +445,7 @@ export type Player = {
   /** Police attention 0..5 and when it last rose (V3 theft, V4 traffic offences and pursuits). */
   heat?: number;
   heatAt?: number;
+  threat?: ThreatState;
   lastJack?: number;
   /** V4: the description the police are working from, when a unit last saw them, offence cooldowns, speeding and
    * stopped-by-police timers, heading (from accepted positions). */
@@ -535,6 +537,7 @@ export type Incident = {
   arrived: number;
   alerted: number; // when the Heroes were alerted
   prog: number;
+  workBy?: Record<string, number>; // authoritative contribution, not proximity
   loot: { carrier: string; x: number; z: number; state: 'inside' | 'carried' | 'dropped' | 'secured' | 'escaped' };
   units: number;
   backup: boolean;
@@ -545,7 +548,7 @@ export type Incident = {
   load?: number;
 };
 /** N18: events meant for one player only (money, rewards, progress): the view for anyone else leaves them out. */
-export const PRIVATE_EVENTS = new Set(['bank', 'play', 'unlock', 'daily', 'heal', 'rank', 'mark', 'cam', 'solo', 'strip', 'job', 'trade', 'event']);
+export const PRIVATE_EVENTS = new Set(['bank', 'play', 'unlock', 'daily', 'heal', 'rank', 'mark', 'cam', 'solo', 'strip', 'job', 'trade', 'event', 'threat']);
 export type GameEvent = { n: number; t: number; k: string; m: string; side?: Side | ''; to?: string; inc?: string; a?: any };
 export type City = {
   id: string;
@@ -556,6 +559,11 @@ export type City = {
   history: { inc: string; type: IncType; site: string; winner: Side; at: number; reason: string }[];
   totals: { heroWins: number; destroyerWins: number; arrests: number; escapes: number };
   /** W6: how wrecked the city is (0..100, havoc.ts), and since when it has fallen to the Destroyers */
+  threatEmergency?: boolean;
+  districtThreat?: Record<string, number>;
+  /** Persisted public incident evidence, independent of any suspect case. */
+  publicThreat?: ThreatState;
+  investigationCooldown?: Record<string, number>;
   wreck?: number;
   wreckT?: number;
   wreckLvl?: number;
@@ -607,7 +615,7 @@ export type Pulse = { id: string; k: PulseKind; rare: 0 | 1 | 2; x: number; z: n
 export const PULSE_NAMES: Record<PulseKind, string> = { bag: 'Lost courier bag', crate: 'Weapons crate', hotlap: 'Hot lap', rush: 'Rush hour' };
 export const RARITY = ['', 'Rare', 'Jackpot'];
 /** A police car on the road (V4): patrolling its loop, or after a suspect (searching their last known position). */
-export type Unit = { id: string; x: number; z: number; hd?: number; st: 'patrol' | 'pursuit' | 'escort' | 'wreck'; /** condition (cops.ts) */ hp?: number; burnAt?: number; blown?: boolean; gone?: number; tgt: string; wp: number; lkx: number; lkz: number; seen: number; /** the sighting a search sweeps around */ skx?: number; skz?: number };
+export type Unit = { id: string; x: number; z: number; hd?: number; st: 'patrol' | 'pursuit' | 'investigation' | 'escort' | 'wreck'; /** condition (cops.ts) */ hp?: number; burnAt?: number; blown?: boolean; gone?: number; tgt: string; wp: number; lkx: number; lkz: number; seen: number; /** the sighting a search sweeps around */ skx?: number; skz?: number };
 /** What witnesses gave the police: the car (class, paint, plate) and where it was last seen, heading which way. */
 export type Desc = { cls: string; color: number; plate: string; x: number; z: number; hd: number; t: number; foot?: boolean; where?: string; dir?: string };
 /** A vehicle the authority knows about. Condition 100 = new, 0 = wrecked (it will not drive). */
@@ -865,6 +873,7 @@ export class Authority {
         return this.distract(p);
       case 'leave':
         p.online = false;
+        for (const [id, u] of Object.entries(s.units || {})) if (u.st === 'pursuit' && u.tgt === p.id) delete s.units![id];
         return { ok: true };
       case 'loadout':
         return this.loadout(p, c);
@@ -1125,7 +1134,6 @@ export class Authority {
     if ((p.offT[k] || -1e9) > s.now - CFG.offenceGap) return false;
     p.offT[k] = s.now;
     this.addHeat(p, n);
-    this.describe(p);
     this.rep(p, -n);
     if (msg) this.ev('offence', msg, { to: p.id });
     return true;
@@ -1178,6 +1186,7 @@ export class Authority {
   recognise(u: Unit, p: Player) {
     const d = dist(u.x, u.z, p.x, p.z);
     const c = this.carOf(p);
+    if (this.walls && !this.walls.clear(u.x, u.z, p.x, p.z, CFG.wallSlack)) return false;
     if (!c) return d < CFG.seeFoot;
     const fits = !!p.desc && !p.desc.foot && p.desc.cls === c.cls && p.desc.color === (c.color ?? -1);
     return d < (fits || c.flagged ? CFG.seeR : CFG.seeOther);
@@ -1185,13 +1194,8 @@ export class Authority {
   tickPolice(dt: number) {
     const s = this.s;
     const units = (s.units = s.units || {});
-    // three patrol cars always on their loop
-    const patrols = Object.values(units).filter((u) => u.st === 'patrol');
-    for (let i = patrols.length; i < 3; i++) {
-      const w = PATROL[(i * 2) % PATROL.length];
-      const u: Unit = { id: this.id('unit'), x: w.x, z: w.z, st: 'patrol', tgt: '', wp: (i * 2 + 1) % PATROL.length, lkx: 0, lkz: 0, seen: 0 };
-      units[u.id] = u;
-    }
+    // Saved sessions may contain obsolete routine patrols; police units exist only for a response.
+    for (const [id, u] of Object.entries(units)) if (u.st === 'patrol') delete units[id];
     // units drive the street grid (an L through intersections, never through a block): src/vehicles/grid.ts
     const move = (u: Unit, tx: number, tz: number, spd: number) => {
       let left = spd * dt;
@@ -1208,8 +1212,26 @@ export class Authority {
       }
       return dist(u.x, u.z, tx, tz) < 3;
     };
+    // A report can send a car to the reported location even without identifying a suspect.
+    // The car never follows or arrests a player. Each district has a cooldown, and the
+    // response expires independently of the player case.
+    const publicEvents = s.city.publicThreat?.events || [];
+    const cooldown = s.city.investigationCooldown || (s.city.investigationCooldown = {});
+    for (const key of Object.keys(cooldown)) if (cooldown[key] <= s.now - 900) delete cooldown[key];
+    const currentDistricts = new Set(Object.values(units).filter(u => u.st === 'investigation').map(u => u.tgt));
+    for (const [key, score] of Object.entries(s.city.districtThreat || {})) {
+      if (score < 20 || currentDistricts.has(key) || (cooldown[key] || 0) > s.now || currentDistricts.size >= 3) continue;
+      const latest = [...publicEvents].reverse().find(e => districtKey(e.x, e.z) === key && s.now - e.at < 180);
+      if (!latest) continue;
+      const start = dist(PRECINCT.x, PRECINCT.z, latest.x, latest.z) >= 200 ? PRECINCT : PATROL.reduce((a, b) => dist(b.x, b.z, latest.x, latest.z) > dist(a.x, a.z, latest.x, latest.z) ? b : a);
+      const origin = snapRoad(start.x, start.z);
+      const u: Unit = { id: this.id('unit'), x: origin.x, z: origin.z, st: 'investigation', tgt: key, wp: 0, lkx: latest.x, lkz: latest.z, seen: s.now + 90 };
+      units[u.id] = u;
+      cooldown[key] = s.now + 180;
+      currentDistricts.add(key);
+    }
     // suspects: anyone with heat in the city gets up to that many units (at most 4) looking for them
-    const wanted = Object.values(s.players).filter((p) => (p.heat || 0) > 0 && p.st === 'ACTIVE');
+    const wanted = Object.values(s.players).filter((p) => (p.heat || 0) >= 3 && p.st === 'ACTIVE' && p.online && !!p.desc);
     // the chase clock (cops.ts): heat gone, the clock stops; run out, the police give up
     for (const p of Object.values(s.players)) if (!(p.heat || 0) && p.chaseAt) p.chaseAt = 0;
     for (const p of wanted) {
@@ -1219,10 +1241,10 @@ export class Authority {
       // after a cruiser is wrecked, its replacement takes a while
       for (let i = mine.length; i < want && !((p.copCool || 0) > s.now); i++) {
         // the nearest patrol answers; otherwise a car comes out of the precinct
-        const pat = Object.values(units)
-          .filter((u) => u.st === 'patrol')
-          .sort((a, b) => dist(a.x, a.z, p.x, p.z) - dist(b.x, b.z, p.x, p.z))[0];
-        const u: Unit = pat && i === 0 ? pat : { id: this.id('unit'), x: PRECINCT.x, z: PRECINCT.z, st: 'pursuit', tgt: p.id, wp: 0, lkx: 0, lkz: 0, seen: 0 };
+        // Never materialize at the suspect: start at the precinct, or a distant station when nearby.
+        const start = dist(PRECINCT.x, PRECINCT.z, p.x, p.z) >= 200 ? PRECINCT : PATROL.reduce((a, b) => dist(b.x, b.z, p.x, p.z) > dist(a.x, a.z, p.x, p.z) ? b : a);
+        const origin = snapRoad(start.x, start.z);
+        const u: Unit = { id: this.id('unit'), x: origin.x, z: origin.z, st: 'pursuit', tgt: p.id, wp: 0, lkx: 0, lkz: 0, seen: 0 };
         u.st = 'pursuit';
         u.tgt = p.id;
         u.lkx = u.skx = p.desc ? p.desc.x : p.x;
@@ -1233,6 +1255,11 @@ export class Authority {
     }
     for (const u of Object.values(units)) {
       if (u.st === 'wreck') continue;
+      if (u.st === 'investigation') {
+        if (s.now >= u.seen) delete units[u.id];
+        else move(u, u.lkx, u.lkz, CFG.unitSpeed);
+        continue;
+      }
       if ((u.st as string) === 'escort') {
         const cv = s.convoy;
         if (!cv || cv.id !== u.tgt) {
@@ -1250,10 +1277,9 @@ export class Authority {
         continue;
       }
       const p = s.players[u.tgt];
-      if (!p || !(p.heat || 0) || p.st !== 'ACTIVE') {
+      if (!p || (p.heat || 0) < 3 || p.st !== 'ACTIVE' || !p.online || !p.desc) {
         // called off: back on patrol (extra cars go home)
-        if (Object.values(units).filter((q) => q.st === 'patrol').length >= 3) delete units[u.id];
-        else (u.st = 'patrol'), (u.tgt = '');
+        delete units[u.id];
         continue;
       }
       const sees = this.recognise(u, p);
@@ -1266,7 +1292,7 @@ export class Authority {
         this.describe(p);
       }
       // in sight: close in at the suspect's own pace; otherwise search where they were last seen
-      const chase = s.now - u.seen < 2;
+      const chase = u.seen > 0 && s.now - u.seen < 2;
       // on the suspect: each cruiser holds its own place in line behind them (cops.ts), never on top of them
       // (rank: how many of the cars on this suspect are nearer to them than this one)
       const du = dist(u.x, u.z, p.x, p.z);
@@ -1290,7 +1316,7 @@ export class Authority {
     // busted: stopped (or on foot, slow) next to a unit that sees them
     for (const p of wanted) {
       if (!(p.heat || 0)) continue;
-      const u = Object.values(units).find((q) => q.st === 'pursuit' && q.tgt === p.id && dist(q.x, q.z, p.x, p.z) < CFG.bustR);
+      const u = Object.values(units).find((q) => q.st === 'pursuit' && q.tgt === p.id && dist(q.x, q.z, p.x, p.z) < CFG.bustR && this.recognise(q, p));
       if (u && this.kit(p).spd < 2) p.bustT = (p.bustT || 0) + dt;
       else p.bustT = 0;
       if ((p.bustT || 0) >= CFG.bustTime) this.bust(p);
@@ -1322,8 +1348,7 @@ export class Authority {
       this.carLog(c, 'impounded');
     }
     this.leaveCar(p);
-    p.heat = 0;
-    for (const u of Object.values(s.units || {})) if (u.tgt === p.id) (u.st = 'patrol'), (u.tgt = '');
+    this.clearThreat(p);
     if (p.side === 'v') {
       p.st = 'DOWNED';
       p.downAt = s.now;
@@ -1907,10 +1932,9 @@ export class Authority {
     if (!g) return;
     if (g.side === 'v') {
       g.cash += q.pay!;
-      g.heat = Math.max(g.heat || 0, 1);
-      g.heatAt = s.now;
+      this.addHeat(g, 1);
       q.st = 'done';
-      this.ev('pulse', `${g.name} took the courier bag: $${q.pay}${q.rare === 2 ? '. JACKPOT' : ''}. The police want a word.`, { side: 'v', a: { id: q.id, win: g.id, pay: q.pay, rare: q.rare, end: 1 } });
+      this.ev('pulse', `${g.name} took the courier bag: $${q.pay}${q.rare === 2 ? '. JACKPOT' : ''}.`, { side: 'v', a: { id: q.id, win: g.id, pay: q.pay, rare: q.rare, end: 1 } });
     } else {
       q.st = 'carried';
       q.by = g.id;
@@ -1935,12 +1959,7 @@ export class Authority {
       if (!both || s.now < s.convoyNext) return;
       const a = CONVOY_ROUTE[0];
       cv = s.convoy = { id: this.id('convoy'), x: a.x, z: a.z, hd: 0, i: 1, hp: CFG.convoyHp, st: 'moving', crack: 0, t: s.now, idle: 0, ends: 0 };
-      const units = (s.units = s.units || {});
-      for (const k of [0, 1]) {
-        const u: Unit = { id: this.id('unit'), x: a.x, z: a.z, st: 'escort' as any, tgt: cv.id, wp: k, lkx: 0, lkz: 0, seen: 0 };
-        units[u.id] = u;
-      }
-      this.ev('convoy', `An armoured cash van is leaving ${roadName(a.x, a.z)} for the bank at 7th Ave & W 42nd St, with a police escort.`, {});
+      this.ev('convoy', `An armoured cash van is leaving ${roadName(a.x, a.z)} for the bank at 7th Ave & W 42nd St.`, {});
       return;
     }
     const vs = Object.values(s.players).filter((q) => q.side === 'v' && q.st === 'ACTIVE');
@@ -1982,8 +2001,8 @@ export class Authority {
         const near = vs.filter((q) => dist(q.x, q.z, cv!.x, cv!.z) < 40);
         const each = Math.floor(CFG.convoyPay / Math.max(1, near.length));
         for (const q of near) q.cash += each;
-        for (const q of near) this.addHeat(q, 2);
-        this.ev('convoy', `${near.map((q) => q.name).join(', ')} cracked the armoured van ($${each} each). The police are on the way.`, { side: 'v' });
+        for (const q of near) this.recordCrime(q, `convoy:${cv.id}:cracked`, 70, cv.x, cv.z, true);
+        this.ev('convoy', `${near.map((q) => q.name).join(', ')} cracked the armoured van ($${each} each).`, { side: 'v' });
       } else if (cv.idle > 60) {
         // nobody working on it: the crew gets it going again
         cv.st = 'moving';
@@ -2007,13 +2026,38 @@ export class Authority {
     (c.hist = c.hist || []).push({ t: Math.round(this.s.now), k, ...(by ? { by } : {}) });
     if (c.hist.length > 12) c.hist.splice(0, c.hist.length - 12);
   }
-  /** Police attention: up by n (to 5); it cools one level every heatCool seconds without anything new. */
+  /** Legacy minor offences are capped, unverified reports; they never independently identify a suspect. */
   addHeat(p: Player, n: number) {
-    // just let go after a long chase: for a little while nothing new sticks (cops.ts)
-    if ((p.calmUntil || 0) > this.s.now) return;
-    p.heat = Math.min(5, (p.heat || 0) + n);
-    p.heatAt = this.s.now;
-    if (p.side === 'v') p.wantedUntil = Math.max(p.wantedUntil, this.s.now + CFG.heatCool * p.heat);
+    this.recordCrime(p, `minor:${Math.floor(this.s.now / CFG.offenceGap)}`, Math.min(3, Math.max(0, n)), p.x, p.z, false);
+  }
+  /** Only authority-validated consequences call this. Identity requires a nearby, unobstructed public-site camera. */
+  recordCrime(p: Player, id: string, points: number, x: number, z: number, publicReport: boolean) {
+    if (!p) return false;
+    const t = p.threat || (p.threat = { events: [], receipts: [] });
+    const identified = publicReport && p.online && p.st === 'ACTIVE' && dist(p.x, p.z, x, z) <= 30 && (!this.walls || this.walls.clear(p.x, p.z, x, z, CFG.wallSlack));
+    const added = recordThreat(t, { id, at: this.s.now, points, x, z, reported: publicReport, identified }, this.s.now);
+    if (!added) return false;
+    if (publicReport) {
+      const global = this.s.city.publicThreat || (this.s.city.publicThreat = { events: [], receipts: [] });
+      recordThreat(global, { id, at: this.s.now, points, x, z, reported: true, identified: false }, this.s.now);
+    }
+    const v = threatView(t, this.s.now);
+    if (identified) this.describe(p);
+    if (v.level >= 3 && v.identified && p.desc && !p.heat) {
+      p.heat = v.level; p.heatAt = this.s.now; p.wantedUntil = this.s.now + 180;
+      this.ev('threat', 'Major threat identified. Police are responding from a station.', { to: p.id });
+    } else if (p.heat && v.level > p.heat) p.heat = v.level;
+    return true;
+  }
+  /** Resolve pursuit without resurrecting already-consumed incident IDs. */
+  clearThreat(p: Player) {
+    const s = this.s;
+    p.heat = 0; p.heatAt = s.now; p.wantedUntil = 0; p.desc = undefined; p.seenAt = 0;
+    p.bustT = 0; p.chaseAt = 0; p.chaseFor = 0; p.pullT = 0; p.arrestBy = ''; p.arrestStart = 0;
+    if (p.threat) p.threat.events = [];
+    (p as any).emergencyNotified = false;
+    for (const [id, u] of Object.entries(s.units || {})) if (u.st === 'pursuit' && u.tgt === p.id) delete s.units![id];
+    for (const [id, b] of Object.entries(s.blocks || {})) if (b.tgt === p.id) delete s.blocks![id];
   }
   /** Break-ins are gone: a parked car is unlocked (get in) or locked (it stays shut). Kept as a command so an older
    * client gets a clear answer; an unlocked car needs no break-in. */
@@ -2295,7 +2339,7 @@ export class Authority {
     s.incidents[inc.id] = inc;
     p.inc = inc.id;
     p.stats.incidents++;
-    this.ev('incident', `${T.title} at the ${site.name}, ${site.where}. Emergency calls are coming in.`, { inc: inc.id, side: 'v' });
+    this.ev('incident', `${T.title} at the ${site.name}, ${site.where}.`, { inc: inc.id, side: 'v' });
     this.updCity();
     return { ok: true, a: { inc: inc.id } };
   }
@@ -2445,6 +2489,7 @@ export class Authority {
   }
   completeArrest(t: Player, byName: string, by: string) {
     const s = this.s;
+    this.clearThreat(t);
     t.st = 'ARRESTED';
     t.arrestAt = s.now;
     t.carrying = false;
@@ -2474,6 +2519,7 @@ export class Authority {
     p.stats.bribes++;
     if (this.rng() < chance) {
       p.cash -= price;
+      this.clearThreat(p);
       p.backdoorUntil = s.now + CFG.backdoorOpen;
       this.ev('bribe', `The guard pockets $${price} and unlocks the back door. You have ${CFG.backdoorOpen} seconds.`, { to: p.id });
       return { ok: true, a: { success: true, price } };
@@ -2679,7 +2725,7 @@ export class Authority {
     // W6: the brass stays where the shooter stood
     scarAt(s, p.x, p.z, 'shot');
     // shooting gives Destroyers away to the police
-    if (p.side === 'v') p.wantedUntil = Math.max(p.wantedUntil, s.now + 30);
+    // Firing alone does not identify a major criminal threat; verified damage is scored on impact.
     // N7: a launcher round is a shell in flight, burst by the authority where it lands (havoc.ts)
     if (w.cls === 'launcher') {
       const r = launch(this as any, p, Number(ax), Number(az), ry, id === 'rpg' ? 'rpg' : 'gl');
@@ -2905,10 +2951,11 @@ export class Authority {
   }
   tickPlayer(p: Player) {
     const s = this.s;
-    if (p.heat && s.now - (p.heatAt || 0) > CFG.heatCool) {
-      p.heat--;
-      p.heatAt = s.now;
-    }
+    if (p.threat) {
+      const t = threatView(p.threat, s.now);
+      if (p.heat && (t.level < 3 || !t.identified)) this.clearThreat(p);
+    } else if (p.heat || p.wantedUntil > s.now) this.clearThreat(p); // migrate legacy wanted state safely
+
     if (p.st === 'DOWNED') {
       if (p.arrestBy) {
         const a = s.players[p.arrestBy];
@@ -2963,12 +3010,13 @@ export class Authority {
   }
   release(p: Player, how: 'served' | 'bribe' | 'tunnel', msg: string) {
     const s = this.s;
+    this.clearThreat(p);
+    p.inc = '';
     p.st = 'ACTIVE';
     p.hp = p.max;
     p.hasTool = false;
     p.backdoorUntil = 0;
     if (how !== 'served') {
-      p.wantedUntil = s.now + CFG.wanted;
       p.stats.escapes++;
       s.city.totals.escapes++;
       if (this.onWar) this.onWar({ k: 'escape', who: p.id, how });
@@ -3018,7 +3066,8 @@ export class Authority {
     const T = INCIDENT_TYPES[inc.type];
     const site = SITES.find((q) => q.id === inc.site);
     // 911 call, then dispatch
-    if (!inc.called && s.now - inc.started >= CFG.call911) {
+    const response = inc.by.some(id => { const p = s.players[id]; return p && p.inc === inc.id && p.online && p.st === 'ACTIVE' && (p.heat || 0) >= 3 && !!p.desc && p.threat?.events.some(e => e.id === `operation:${inc.id}:progress` && e.identified); });
+    if (!inc.called && response && s.now - inc.started >= CFG.call911) {
       inc.called = s.now;
       inc.stage = inc.stage === 'crime' ? 'police' : inc.stage;
       this.dispatch(inc, inc.units);
@@ -3032,8 +3081,8 @@ export class Authority {
     if (inc.arrived && !inc.alerted && (s.now - inc.arrived >= CFG.heroAlertAfterPolice || inc.severity >= 3))
       this.alertHeroes(inc, inc.severity >= 3 ? 'Major incident' : 'Standoff');
     // participants: Destroyers near the site join the operation
-    const vs = Object.values(s.players).filter((p) => p.side === 'v' && p.st === 'ACTIVE');
-    for (const p of vs) if (!inc.by.includes(p.id) && !p.inc && dist(p.x, p.z, site.x, site.z) < 40) this.joinIncident(p, inc);
+    const vs = Object.values(s.players).filter((p) => inc.by.includes(p.id) && p.inc === inc.id && p.side === 'v' && p.st === 'ACTIVE');
+    // Participants join explicitly, not merely by walking past the scene.
     const hs = Object.values(s.players).filter((p) => p.side === 'h' && p.st === 'ACTIVE');
     for (const p of hs) if (!inc.heroes.includes(p.id) && dist(p.x, p.z, site.x, site.z) < 80) inc.heroes.push(p.id);
     // objective
@@ -3041,7 +3090,12 @@ export class Authority {
       const L = inc.loot;
       if (L.state === 'inside') {
         const workers = vs.filter((p) => dist(p.x, p.z, site.x, site.z) < CFG.workRange && s.now - p.lastHurt > 1.2);
-        if (workers.length) inc.prog = Math.min(1, inc.prog + (dt / T.work) * Math.min(2, workers.length));
+        if (workers.length) {
+          const workersNow = workers.slice(0, 2);
+          inc.prog = Math.min(1, inc.prog + (dt / T.work) * workersNow.length);
+          const work = inc.workBy || (inc.workBy = {});
+          for (const worker of workersNow) work[worker.id] = (work[worker.id] || 0) + dt / T.work;
+        }
         if (inc.prog >= 1) {
           const c = workers[0];
           L.state = 'carried';
@@ -3087,12 +3141,26 @@ export class Authority {
       }
     } else {
       // hold: Destroyers inside the zone with no Hero contesting it
-      const inV = vs.filter((p) => dist(p.x, p.z, site.x, site.z) < CFG.holdRange).length;
+      const workers = vs.filter((p) => dist(p.x, p.z, site.x, site.z) < CFG.holdRange);
+      const inV = workers.length;
       const inH = hs.filter((p) => dist(p.x, p.z, site.x, site.z) < CFG.holdRange).length;
-      if (inV && !inH) inc.prog = Math.min(1, inc.prog + dt / T.work);
-      else if (inH && !inV) inc.prog = Math.max(0, inc.prog - dt / 30);
+      if (inV && !inH) {
+        inc.prog = Math.min(1, inc.prog + dt / T.work);
+        const work = inc.workBy || (inc.workBy = {});
+        for (const worker of workers) work[worker.id] = (work[worker.id] || 0) + dt / T.work;
+      } else if (inH && !inV) inc.prog = Math.max(0, inc.prog - dt / 30);
       if (inc.prog >= 1) return this.end(inc, 'v', 'The Destroyers held the plaza and took it over.');
     }
+    // Score actual operation progress once, for participants still working at the site; not by faction or proximity alone.
+    if (inc.prog >= 0.5) for (const id of inc.by) {
+      const p = s.players[id];
+      if (p && p.inc === inc.id && p.st === 'ACTIVE' && (inc.workBy?.[p.id] || 0) >= 0.24 && dist(p.x, p.z, site.x, site.z) < (T.obj === 'loot' ? CFG.workRange : CFG.holdRange))
+        this.recordCrime(p, `operation:${inc.id}:progress`, ({store_robbery: 15, bank_robbery: 70, gem_theft: 45, takeover: 70} as const)[inc.type], site.x, site.z, true);
+    }
+    // A validated, publicly reported operation can alert Heroes even when it is not
+    // severe enough to identify a suspect or dispatch a pursuit.
+    if (!inc.alerted && inc.prog >= 0.5 && inc.by.some(id => s.players[id]?.threat?.events.some(e => e.id === `operation:${inc.id}:progress` && e.reported)))
+      this.alertHeroes(inc, 'Reported operation');
     // failure for the Destroyers: time ran out, or everyone involved is in custody
     if (s.now - inc.started > CFG.incidentLimit) return this.end(inc, 'h', 'The operation ran out of time.');
     const free = inc.by.filter((id) => {
@@ -3167,7 +3235,7 @@ export class Authority {
     };
     // arrest an incapacitated Destroyer nearby
     const downed = Object.values(s.players).find(
-      (p) => p.side === 'v' && p.st === 'DOWNED' && dist(p.x, p.z, o.x, o.z) < 26 && (!p.arrestBy || p.arrestBy === o.id),
+      (p) => !!inc && inc.by.includes(p.id) && p.inc === inc.id && (p.heat || 0) >= 3 && p.st === 'DOWNED' && dist(p.x, p.z, o.x, o.z) < 26 && (!p.arrestBy || p.arrestBy === o.id),
     );
     if (downed) {
       o.st = 'arrest';
@@ -3194,7 +3262,8 @@ export class Authority {
     let best: Player = null,
       bd = CFG.officerRange;
     for (const p of Object.values(s.players)) {
-      if (p.side !== 'v' || p.st !== 'ACTIVE') continue;
+      if (!inc.by.includes(p.id) || p.inc !== inc.id || (p.heat || 0) < 3 || p.st !== 'ACTIVE' || !p.online) continue;
+      if (this.walls && !this.walls.clear(o.x, o.z, p.x, p.z, CFG.wallSlack)) continue;
       const d = dist(p.x, p.z, o.x, o.z);
       if (d < bd) {
         bd = d;
@@ -3202,7 +3271,7 @@ export class Authority {
       }
     }
     o.cool = s.now + CFG.officerCool * (0.8 + this.rng() * 0.5);
-    if (!best) return;
+    if (!best) { o.tgt = ''; return; }
     o.tgt = best.id;
     const hit = this.rng() < CFG.officerHit * (1 - bd / (CFG.officerRange * 1.6));
     this.ev('shot', '', { to: best.id, inc: o.inc, a: { from: o.id, hit, x: o.x, z: o.z } });
@@ -3221,6 +3290,20 @@ export class Authority {
           : c.control <= -30
             ? 'DESTROYER_CONTROLLED'
             : 'CONTESTED';
+    const districts: Record<string, number> = {};
+    const publicThreat = c.publicThreat;
+    if (publicThreat) {
+      threatView(publicThreat, now);
+      for (const e of publicThreat.events) {
+        const key = districtKey(e.x, e.z);
+        districts[key] = (districts[key] || 0) + e.points * Math.max(0, 1 - (now - e.at) / 900);
+      }
+    }
+    const affected = Object.values(districts).filter(v => v >= 20);
+    const emergency = affected.length >= 3 && affected.reduce((a, b) => a + b, 0) >= 180;
+    if (emergency && !c.threatEmergency) this.ev('emergency', 'Citywide emergency: severe incidents across multiple districts.');
+    c.threatEmergency = emergency;
+    c.districtThreat = Object.fromEntries(Object.entries(districts).filter(([,v]) => v >= 20).map(([k,v]) => [k, Math.round(v)]));
     // who holds the district (ignoring the passing attack/recovery states); reported when it changes hands
     const held: CityStatus = c.control >= 30 ? 'HERO_CONTROLLED' : c.control <= -30 ? 'DESTROYER_CONTROLLED' : 'CONTESTED';
     if (this.lastHeld && held !== this.lastHeld && this.onWar)
@@ -3263,6 +3346,7 @@ export class Authority {
         carrying: p.carrying,
         wanted: p.wantedUntil > s.now,
         heat: p.heat || 0,
+        ...(own ? { threat: p.threat ? threatView(p.threat, s.now) : { score: 0, level: 0, identified: false, reported: false, districts: 0 } } : {}),
         // the car they are driving, so everyone can draw it (V6): class, paint, plate, condition
         ...(p.veh && this.carOf(p) ? { car: { ...this.carView(this.carOf(p)!), hd: Math.round((p.hd || 0) * 100) / 100 } } : {}),
         downAt: p.downAt,
@@ -3343,7 +3427,7 @@ export class Authority {
     const taken: string[] = [];
     if (s.taken) for (const k in s.taken) if (s.taken[k] > s.now && taken.length < 200) taken.push(k);
     return {
-      now: s.now, seq: s.seq, city: s.city, incidents: s.incidents, officers: s.officers, prison: s.prison, siteCool: s.siteCool, players, events: forId ? s.events.filter((e) => !e.to || e.to === forId || !PRIVATE_EVENTS.has(e.k)) : s.events, items: s.items || {}, taken,
+      now: s.now, seq: s.seq, city: (({ publicThreat, investigationCooldown, ...city }) => city)(s.city), incidents: s.incidents, officers: s.officers, prison: s.prison, siteCool: s.siteCool, players, events: forId ? s.events.filter((e) => !e.to || e.to === forId || !PRIVATE_EVENTS.has(e.k)) : s.events, items: s.items || {}, taken,
       units: s.units || {}, blocks: s.blocks || {}, board: s.board || {}, convoy: s.convoy || null, strip: stripView(s.strip), tags: tagsView(s.tags), havoc: havocView(s), scars: scarView(s), pulse: s.pulse && s.pulse.st !== 'done' ? s.pulse : null,
       // players' own cars parked in the street (everyone sees them; only the owner can open them)
       parked: Object.values(s.cars || {})

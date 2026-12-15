@@ -326,16 +326,22 @@ function frame(now) {
   perfFrame(now - last, S.mode === 'play');
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
+  const prof = ENV.stats;
+  const updateStart = prof ? performance.now() : 0;
   update(dt);
+  if (prof) PERF.cpu.updateMs = performance.now() - updateStart;
   capTextures(scene, now);
   // static meshes give up their page-memory copy after their next draw (core/geofree.ts)
   if (now - geoT > 3000) {
     geoT = now;
     sweepGeometry(scene);
   }
+  const renderStart = prof ? performance.now() : 0;
   render();
+  if (prof) PERF.cpu.renderSubmitMs = performance.now() - renderStart;
 }
 function render() {
+  renderer.info.reset(); // one aggregate for every pass of this frame, including shadows/post
   if (S.view === 'globe') {
     if (!LOBBY.cover) renderer.render(gScene, gCam);
   }
@@ -411,8 +417,12 @@ function update(dt) {
   updShowroom(dt);
   updCityWar(sdt);
   updEmergency(sdt);
+  let cpuStart = ENV.stats ? performance.now() : 0;
   updTraffic(sdt);
+  if (ENV.stats) PERF.cpu.trafficMs = performance.now() - cpuStart;
+  cpuStart = ENV.stats ? performance.now() : 0;
   updPeds(sdt, S.time);
+  if (ENV.stats) PERF.cpu.pedsMs = performance.now() - cpuStart;
   updFans(sdt);
   updParticles(sdt);
   updBlood(sdt);

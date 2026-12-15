@@ -42,6 +42,8 @@ export function createRenderer() {
   throw err;
 }
 export const renderer = createRenderer();
+// Accumulate all scene, shadow and post-processing passes; main.ts resets once per presented frame.
+renderer.info.autoReset = false;
 // A phone that runs out of graphics memory loses the 3D context: say so and reload in the lighter mode, rather than
 // leaving a frozen or blank page.
 cv.addEventListener('webglcontextlost', (e) => {

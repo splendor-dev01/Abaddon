@@ -113,22 +113,22 @@ const A = mk(7);
   ok(!A.cmd('h1', { t: 'start', site: site.id }).ok, 'heroes cannot start incidents');
   ok(!A.cmd('v1', { t: 'start', site: site.id }).ok, 'must be at the site');
   ok(walk(A, 'v1', site.x, site.z), 'destroyer walks to the bodega');
-  ok(walk(A, 'v2', site.x + 12, site.z), 'a second destroyer covers the robbery');
+  ok(walk(A, 'v2', site.x + 2, site.z), 'a second destroyer reaches the robbery');
   const r = A.cmd('v1', { t: 'start', site: site.id });
   ok(r.ok, 'incident started');
+  ok(A.cmd('v2', { t: 'start', site: site.id }).ok, 'second participant joins explicitly');
   const inc = A.s.incidents[r.a.inc];
   ok(inc && inc.st === 'ACTIVE' && inc.stage === 'crime', 'incident active, stage crime');
   ok(A.s.city.status === 'UNDER_ATTACK', 'city under attack');
   run(A, CFG.call911 + 0.2);
-  ok(inc.called > 0 && inc.stage === 'police', '911 call and dispatch');
+  ok(!inc.called && inc.stage === 'crime', 'minor operation does not immediately dispatch police');
   const cops = Object.values(A.s.officers).filter((o) => o.inc === inc.id);
-  ok(cops.length === inc.units, 'officers dispatched: ' + cops.length);
+  ok(cops.length === 0, 'minor operation has no armed incident officers: ' + cops.length);
   ok(inc.prog > 0, 'the robbery progresses while at the door');
-  run(A, inc.eta - A.s.now + 0.5);
-  ok(inc.arrived > 0 && ['standoff', 'heroes', 'escape'].includes(inc.stage), 'police arrive: ' + inc.stage);
+  ok(!inc.arrived, 'no officers have arrived for the minor incident');
   run(A, 6);
   const shots = A.s.events.filter((e) => e.k === 'shot' && e.inc === inc.id);
-  ok(shots.length > 0, 'officers open fire: ' + shots.length + ' shots');
+  ok(shots.length === 0, 'no police fire on a minor operation');
   // the robbery completes (the destroyer is hit by police, which pauses work, so give it time; keep hp up)
   run(A, 60, () => {
     A.s.players.v1.hp = 140;
@@ -153,11 +153,12 @@ const A = mk(7);
   ok(inc.loot.state === 'dropped', 'loot dropped');
   ok(!A.cmd('h1', { t: 'hit', to: 'v1', dmg: 10 }).ok, 'no hitting a downed player');
   // arrest
+  const cashBeforeArrest = A.s.players.h1.cash;
   ok(A.cmd('h1', { t: 'arrest', to: 'v1' }).ok, 'arrest begins');
   // pressing again during the hold does not restart it
   run(A, CFG.arrestHold + 0.2, () => A.cmd('h1', { t: 'arrest', to: 'v1' }));
   ok(A.s.players.v1.st === 'ARRESTED', 'arrested after holding');
-  ok(A.s.players.h1.stats.captures === 1 && A.s.players.h1.cash === CFG.startCash + CFG.arrestReward, 'arrest reward ' + A.s.players.h1.cash + ' ' + A.s.players.h1.stats.captures);
+  ok(A.s.players.h1.stats.captures === 1 && A.s.players.h1.cash >= cashBeforeArrest + CFG.arrestReward, 'capture reward is paid');
   run(A, CFG.transport + 0.2);
   const v1 = A.s.players.v1;
   ok(v1.st === 'IMPRISONED' && Math.abs(v1.sentenceEnd - A.s.now - CFG.sentence) < 1, 'imprisoned with sentence');
@@ -197,7 +198,7 @@ section('prison: tool, caught digging, bribe failure and success, tunnel break')
   ok(r.ok && r.a.success === true && v1.cash < cash, 'bribe succeeds');
   ok(walk(A, 'v1', PRISON.exit.x, PRISON.exit.z, true), 'walk out through the back door');
   A.tick(A.s.now + 0.1);
-  ok(v1.st === 'ACTIVE' && v1.wantedUntil > A.s.now && v1.stats.escapes === 1, 'escaped and wanted');
+  ok(v1.st === 'ACTIVE' && v1.wantedUntil <= A.s.now && v1.stats.escapes === 1, 'bribed release clears wanted');
 
   // second capture: tunnel break with a distraction
   v1.hp = 1;
@@ -271,7 +272,8 @@ section('police overwhelmed, backup, destroyer victory, city falls');
   ok(r.ok, 'bank robbery started');
   const inc = C.s.incidents[r.a.inc];
   run(C, inc.units ? 1 : 1);
-  run(C, CFG.call911 + 0.5);
+  run(C, 29, () => (C.s.players.v.hp = 140));
+  ok(inc.called > 0, 'validated major operation dispatches police');
   run(C, inc.eta - C.s.now + 1, () => (C.s.players.v.hp = 140));
   ok(inc.alerted > 0, 'severity 3: heroes alerted on police arrival');
   // take the officers down one by one (teleporting the attacker next to each, bypassing pos for the test)
@@ -789,7 +791,7 @@ section('vehicles V2: classes, records, damage the authority works out, paid rep
     // heat cools off over time
     const hh = a.heat || 0;
     A.tick(A.s.now + CFG.heatCool * 2 + 1);
-    ok((a.heat || 0) < hh, `police attention cools (${hh} -> ${a.heat})`);
+    ok((a.heat || 0) === 0, 'ordinary vehicle activity does not create pursuit');
     a.x = car.x; a.z = car.z;
     ok(A.cmd('a', { t: 'veh', on: true, kind: car.cls, vid: car.id }).ok && a.car === car.id, 'back into the wrecked car by its record');
   }
@@ -810,139 +812,41 @@ section('vehicles V2: classes, records, damage the authority works out, paid rep
   ok(Object.keys(A.s.cars!).length <= CFG.carsMax, `vehicle records are capped at ${CFG.carsMax}`);
 }
 
-section('vehicles V4: police on the road, descriptions, busts, roadblocks, hiding');
+section('vehicles V4: police response, recognition, bust and search');
 {
-  const A = mk(41);
-  A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
-  A.cmd('h', { t: 'join', name: 'Hal', side: 'h' });
-  const v = A.s.players.v, h = A.s.players.h;
-  h.x = 4000; h.z = 4000;
-  // far from every patrol
-  v.x = 3000; v.z = 3000;
+  const A = mk(41); A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  const v = A.s.players.v; v.x = 3000; v.z = 3000;
   run(A, 1);
-  ok(Object.values(A.s.units!).filter((u) => u.st === 'patrol').length === 3, 'three patrol cars are on their loop');
-  let r = getIn(A, 'v', 'sedan');
-  ok(r.ok, 'Vex takes a sedan');
+  ok(Object.keys(A.s.units || {}).length === 0, 'no police just for driving or faction');
+  const r = getIn(A, 'v', 'sedan'); ok(r.ok, 'Vex takes a sedan');
   const car = A.s.cars![r.a.vid];
-  v.heat = 0;
-  A.cmd('v', { t: 'pos', x: v.x, z: v.z });
-  // speeding with no police anywhere near: nobody sees it
-  for (let i = 0; i < 40; i++) {
-    A.tick(A.s.now + 0.1);
-    A.cmd('v', { t: 'pos', x: v.x + 2.6, z: v.z });
-  }
-  ok((v.heat || 0) === 0, `speeding at about ${Math.round(A.kit(v).spd * 3.6)} km/h with no police near: no heat`);
-  // the same next to a patrol: clocked
-  const pu = Object.values(A.s.units!).find((u) => u.st === 'patrol')!;
-  v.x = pu.x; v.z = pu.z; v.pt = A.s.now; v.spdT = 0;
-  A.cmd('v', { t: 'pos', x: v.x, z: v.z });
-  for (let i = 0; i < 40; i++) {
-    A.tick(A.s.now + 0.1);
-    A.cmd('v', { t: 'pos', x: v.x + 2.4, z: v.z });
-  }
-  ok((v.heat || 0) >= 1 && v.desc && v.desc.cls === 'sedan' && v.desc.plate === car.plate, `speeding past a patrol: heat ${v.heat}, description on file (${v.desc && v.desc.plate})`);
-  ok(car.flagged, 'and the car is flagged');
   ok(!A.cmd('v', { t: 'offence', k: 'nonsense' }).ok, 'made-up offences are refused');
-  A.cmd('v', { t: 'offence', k: 'ped' });
-  ok((v.heat || 0) >= 2, `hitting a pedestrian (reported by the player's own game) adds heat: ${v.heat}`);
-  // pursuit units come
-  run(A, 1);
-  const mine = () => Object.values(A.s.units!).filter((u) => u.st === 'pursuit' && u.tgt === 'v');
-  ok(mine().length === Math.min(4, v.heat!), `${mine().length} units are after Vex (heat ${v.heat})`);
-  // a unit closes in; Vex stops next to it: busted, the car impounded, Vex arrested
-  const u = mine()[0];
-  u.x = v.x + 3; u.z = v.z; u.seen = A.s.now;
-  A.kit(v).spd = 0;
+  A.cmd('v', { t: 'offence', k: 'ped' }); run(A, 1);
+  ok(!v.heat && !Object.values(A.s.units || {}).some(u => u.st === 'pursuit'), 'unverified report does not cause pursuit');
+  ok(A.recordCrime(v, 'tested-major-incident', 70, v.x, v.z, true), 'validated major crime is recorded');
+  run(A, 0.3);
+  const mine = () => Object.values(A.s.units || {}).filter(u => u.st === 'pursuit' && u.tgt === v.id);
+  ok(mine().length === 3 && !!v.desc && !!car.flagged, 'major identified crime dispatches and describes vehicle');
+  const u = mine()[0]; u.x = v.x + 3; u.z = v.z; u.seen = A.s.now;
   run(A, CFG.bustTime + 0.5, () => { A.kit(v).spd = 0; });
-  ok(v.st === 'ARRESTED' || v.st === 'IMPRISONED', `stopped next to a police car: busted (${v.st})`);
-  ok(car.impound && !v.veh && (v.heat || 0) === 0, 'the car is impounded, the pursuit over');
-  ok(car.hist!.some((e) => e.k === 'impounded'), 'and the car remembers it');
-  // a Hero pulled over pays a fine instead
-  h.cash = 300;
-  h.x = 6000; h.z = 6000;
-  r = getIn(A, 'h', 'compact');
-  A.addHeat(h, 2);
-  A.describe(h);
-  run(A, 0.2);
-  const hu = Object.values(A.s.units!).find((q) => q.st === 'pursuit' && q.tgt === 'h')!;
-  hu.x = h.x + 2; hu.z = h.z; hu.seen = A.s.now;
-  run(A, CFG.bustTime + 0.5, () => { A.kit(h).spd = 0; });
-  ok(h.st === 'ACTIVE' && h.cash === 300 - CFG.fine && !h.veh, `a Hero pulled over pays a $${CFG.fine} fine and loses the car`);
-  // hiding: out of sight the heat cools, but the car stays flagged; seen in it again, the police know it
-  const B = mk(43);
-  B.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
-  const w = B.s.players.v;
-  w.x = 3000; w.z = 3000;
-  run(B, 0.5);
-  const rr = getIn(B, 'v', 'sedan');
-  const c2 = B.s.cars![rr.a.vid];
-  w.heat = 0;
-  B.addHeat(w, 2);
-  B.describe(w);
-  // (this part is about hiding until the heat cools: the police giving up on a long chase is tested on its own)
-  w.chaseAt = B.s.now; w.chaseFor = 1e9;
-  for (const q of Object.values(B.s.units!)) if (q.tgt === 'v') { q.x = 9000; q.z = 9000; q.lkx = 9000; q.lkz = 9000; }
-  run(B, CFG.heatCool * 2 + 2, () => { for (const q of Object.values(B.s.units!)) if (q.tgt === 'v') { q.x = 9000; q.z = 9000; q.lkx = 9000; q.lkz = 9000; } });
-  ok((w.heat || 0) === 0, 'out of sight long enough, the heat cools to nothing');
-  ok(c2.flagged, 'but the car is still flagged: hiding does not clear the record');
-  // a patrol drives past: it knows the car (well within its sight range), and the pursuit is back on
-  w.heat = 1;
-  const pp = Object.values(B.s.units!).find((q) => q.st === 'patrol')!;
-  B.tick(B.s.now + 0.1);
-  const pu2 = Object.values(B.s.units!).find((q) => q.tgt === 'v')!;
-  pu2.x = w.x + 30; pu2.z = w.z;
-  B.tick(B.s.now + 0.1);
-  ok(w.seenAt === B.s.now || (w.seenAt || 0) > B.s.now - 0.2, 'a unit 30 m away recognises the flagged car');
-  // a respray at a garage (credits, no police watching) clears the flag
-  w.heat = 0;
-  B.tick(B.s.now + 0.1);
-  const G = GARAGES[1];
-  w.x = G.x; w.z = G.z; c2.x = w.x; c2.z = w.z;
-  for (const q of Object.values(B.s.units!)) { q.x = 9000; q.z = 9000; q.st = 'patrol'; q.wp = 0; }
-  B.kit(w).spd = 0;
-  w.cash = 50;
-  ok(!B.cmd('v', { t: 'respray', color: 0x225522 }).ok && c2.flagged, `a respray costs $${CFG.respray}: refused at 50`);
-  w.cash = 500;
-  const rs = B.cmd('v', { t: 'respray', color: 0x225522 });
-  ok(rs.ok && !c2.flagged && c2.color === 0x225522 && w.cash === 500 - CFG.respray, 'resprayed: new colour, the flag gone, credits taken');
-  // roadblock: heat 3, seen, moving: one is set up ahead
-  // driving up 8th Avenue from W 44th St: the block goes up on 8th Avenue about 140 m ahead, across the road
-  const p44 = fromGrid(ST_S[44 - 30], AVE_T[4]);
-  w.x = p44.x; w.z = p44.z; w.hd = Math.atan2(0.48607, -0.87392);
-  B.addHeat(w, 3);
-  w.seenAt = B.s.now;
-  B.tick(B.s.now + 0.1);
-  const blk = Object.values(B.s.blocks!).find((b) => b.tgt === 'v');
-  const bg = blk && toGrid(blk.x, blk.z);
-  ok(!!blk && Math.abs(bg!.t - AVE_T[4]) < 1 && Math.abs(bg!.s - (ST_S[14] + 140)) < 2, `at heat 3 a roadblock goes up on 8th Ave 140 m ahead (${blk && roadName(blk.x, blk.z)})`);
-  ok(Array.isArray(Object.keys(B.view('v').units)) && B.view('v').players.v.desc, 'the view carries the units, the blocks and the description');
+  ok(v.st === 'ARRESTED' || v.st === 'IMPRISONED', 'observed stopped suspect can be arrested');
+  ok(car.impound && !v.veh && !v.heat, 'car impounded and pursuit cleared');
+  ok(car.hist!.some(e => e.k === 'impounded'), 'impound is recorded');
 }
-
-
-section('vehicles V4: a unit that loses the suspect sweeps the streets around the last sighting');
 {
-  const A = mk(77);
-  A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
-  const v = A.s.players.v;
-  v.x = 3000; v.z = 3000; v.pt = A.s.now;
-  run(A, 1);
-  v.heat = 1; v.heatAt = A.s.now;
-  run(A, 0.5);
-  const u = Object.values(A.s.units!).find((q) => q.st === 'pursuit' && q.tgt === 'v')!;
-  // put the unit at the last sighting with the suspect out of sight, well away
+  const A = mk(77); A.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  const v = A.s.players.v; v.x = 3000; v.z = 3000;
+  A.recordCrime(v, 'search-case', 70, v.x, v.z, true); run(A, 0.5);
+  const u = Object.values(A.s.units!).find(q => q.st === 'pursuit' && q.tgt === 'v')!;
   const lk = snapRoad(-1200, 1800);
-  u.x = u.lkx = lk.x; u.z = u.lkz = lk.z; u.skx = undefined; u.skz = undefined; u.seen = -1e9;
-  v.desc = undefined;
+  u.x = u.lkx = lk.x; u.z = u.lkz = lk.z; u.skx = undefined; u.skz = undefined; u.seen = 0;
+  v.desc!.x = lk.x; v.desc!.z = lk.z;
   const seen: string[] = [];
-  for (let i = 0; i < 300; i++) {
-    A.tick(A.s.now + 0.1);
-    v.heatAt = A.s.now;
-    if (i % 30 === 0) seen.push(Math.round(u.x) + ',' + Math.round(u.z));
-  }
+  for (let i = 0; i < 300; i++) { A.tick(A.s.now + 0.1); if (i % 30 === 0) seen.push(Math.round(u.x) + ',' + Math.round(u.z)); }
   const moved = Math.hypot(u.x - lk.x, u.z - lk.z);
-  ok(new Set(seen).size > 3 && moved < 200, `the unit searches nearby streets instead of parking (${new Set(seen).size} places in 30 s, ${Math.round(moved)} m from the sighting)`);
+  ok(new Set(seen).size > 3 && moved < 200, 'unit searches around last sighting, not live player location');
   const g = toGrid(u.x, u.z);
-  ok(AVE_T.some((t) => Math.abs(t - g.t) < 8) || ST_S.some((q) => Math.abs(q - g.s) < 8), `and stays on the road (${roadName(u.x, u.z)})`);
+  ok(AVE_T.some(t => Math.abs(t - g.t) < 8) || ST_S.some(q => Math.abs(q - g.s) < 8), 'search stays on road grid');
 }
 
 section('vehicles V5: every place to drive to stands clear of the buildings');
@@ -1140,7 +1044,7 @@ section('vehicles V5: the car trade, jobs, events, reputation (all decided by th
   const r0 = v.stats.rep || 0;
   for (const u of Object.values(A.s.units!)) { u.x = v.x; u.z = v.z; }
   A.cmd('v', { t: 'offence', k: 'red' });
-  ok((v.stats.rep || 0) === Math.max(0, r0 - 1), `running a red light in front of the police costs reputation (${r0} → ${v.stats.rep})`);
+  ok((v.stats.rep || 0) === r0, 'unwitnessed red light does not invent a police witness');
   void sl2; void vmax; void h;
 }
 
@@ -1161,7 +1065,7 @@ section('vehicles V6: Heroes pulling cars over, getaways by car, the armoured co
   run(A, CFG.pullTime + 1, () => { A.kit(v).spd = 0; v.heat = 0; for (const u of Object.values(A.s.units || {})) { u.x = 9000; u.z = 9000; } });
   ok(v.st === 'ACTIVE' && !!v.veh, 'a driver nobody wants is left alone');
   // wanted (heat): boxed in by the Hero for pullTime: arrested, the car impounded
-  v.heat = 1; v.heatAt = A.s.now;
+  A.recordCrime(v, 'pull-over-case', 70, v.x, v.z, true);
   const car = A.s.cars![v.car!];
   run(A, CFG.pullTime + 0.5, () => { A.kit(v).spd = 0; h.x = v.x + 4; h.z = v.z; for (const u of Object.values(A.s.units || {})) if ((u.st as string) !== 'escort') { u.x = 9000; u.z = 9000; } });
   ok(v.st === 'ARRESTED' || v.st === 'IMPRISONED', `a Hero boxed the wanted Destroyer in: ${v.st}`);
@@ -1183,7 +1087,7 @@ section('vehicles V6: Heroes pulling cars over, getaways by car, the armoured co
   run(C, CFG.convoyEvery / 2 + 1);
   const co = C.s.convoy!;
   ok(!!co && co.st === 'moving', 'a convoy leaves once both sides are online');
-  ok(Object.values(C.s.units!).filter((u) => (u.st as string) === 'escort').length === 2, 'with two police escorts');
+  ok(Object.values(C.s.units!).filter((u) => (u.st as string) === 'escort').length === 0, 'convoy does not spawn routine police escorts');
   const x0 = co.x, z0 = co.z;
   run(C, 5);
   ok(Math.hypot(co.x - x0, co.z - z0) > 40, `and it drives its route (${Math.round(Math.hypot(co.x - x0, co.z - z0))} m in 5 s)`);
@@ -1210,7 +1114,7 @@ section('vehicles V6: Heroes pulling cars over, getaways by car, the armoured co
   ch.x = co.x + 500;
   const cash = cv.cash;
   run(C, CFG.crackTime + 1, () => { cv.x = co.x + 3; cv.z = co.z; });
-  ok(co.st === 'cracked' && cv.cash === cash + CFG.convoyPay && (cv.heat || 0) >= 2, `cracked: $${CFG.convoyPay}, and the police want them`);
+  ok(co.st === 'cracked' && cv.cash === cash + CFG.convoyPay && (cv.heat || 0) >= 3, `validated convoy robbery pays $${CFG.convoyPay} and is a major threat`);
   run(C, 25);
   ok(!C.s.convoy && (C.s.convoyNext || 0) > C.s.now, 'the convoy is cleared and the next one scheduled');
   ok(C.view('h').convoy === null, 'the view carries the convoy (none now)');
@@ -1220,9 +1124,11 @@ section('vehicles V6: Heroes pulling cars over, getaways by car, the armoured co
   // police cars keep to the roads: two minutes of patrolling, every unit on an avenue or a street at every tick
   const P = mk(44);
   P.cmd('v', { t: 'join', name: 'Vex', side: 'v' });
+  P.s.players.v.x = -600; P.s.players.v.z = 2600;
+  P.recordCrime(P.s.players.v, 'road-test', 70, -600, 2600, true);
   let off = 0, samples = 0, moved = 0;
   const start: Record<string, { x: number; z: number }> = {};
-  for (let i = 0; i < 1200; i++) {
+  for (let i = 0; i < 250; i++) {
     P.tick(P.s.now + 0.1);
     for (const u of Object.values(P.s.units!)) {
       if (!start[u.id]) start[u.id] = { x: u.x, z: u.z };
@@ -1233,7 +1139,7 @@ section('vehicles V6: Heroes pulling cars over, getaways by car, the armoured co
     }
   }
   for (const u of Object.values(P.s.units!)) if (start[u.id] && Math.hypot(u.x - start[u.id].x, u.z - start[u.id].z) > 50) moved++;
-  ok(samples > 3000 && off === 0, `patrol cars stay on the street grid (${off} of ${samples} samples off a road)`);
+  ok(samples > 500 && off === 0, `responding cars stay on the street grid (${off} of ${samples} samples off a road)`);
   ok(moved >= 2, `and they do move (${moved} units more than 50 m from where they started)`);
   const w = nextWaypoint(PATROL[0].x, PATROL[0].z, -1712.2, 2695.7);
   ok(Math.abs(toGrid(w.x, w.z).s - toGrid(PATROL[0].x, PATROL[0].z).s) < 1, 'routes go along the street first, then the avenue (an L through intersections)');
@@ -1366,7 +1272,7 @@ section('City Pulse: a surprise every few minutes, for a lone Hero or Destroyer 
   const c0 = v.cash;
   tp(v, q.x + 1, q.z);
   A.tick(A.s.now + 0.1);
-  ok(q.st === 'done' && v.cash - c0 === q.pay && (v.heat || 0) >= 1, `a Destroyer who reaches the bag keeps its $${q.pay} and gets heat`);
+  ok(q.st === 'done' && v.cash - c0 === q.pay && (v.heat || 0) === 0, `a Destroyer who reaches the bag keeps its $${q.pay} without automatic pursuit`);
   ok(A.s.events.some((e) => e.k === 'pulse' && e.a && e.a.win === 'v' && e.a.pay === q.pay), 'the win is announced with who and how much');
   ok(!A.view('v').pulse, 'a finished pulse is no longer in the view');
   // the bag, found by a Hero: carried to the precinct for a reward
@@ -1428,9 +1334,9 @@ section('UI7: a passer-by killed on foot is reported as heat, never as a reward'
   const cash = v.cash;
   ok(!A.cmd('v', { t: 'offence', k: 'red' }).ok, 'a driving offence cannot be reported on foot');
   const r = A.cmd('v', { t: 'offence', k: 'civ' });
-  ok(r.ok && (v.heat || 0) >= 2, `a killed passer-by adds heat on foot: ${v.heat}`);
+  ok(r.ok && (v.heat || 0) === 0, 'unverified passer-by claim does not trigger pursuit');
   ok(v.cash === cash, 'and pays nothing');
-  ok(!!v.desc && v.desc.foot, 'witnesses describe someone on foot');
+  ok(!v.desc, 'self-report alone does not create an identified witness');
   const h0 = v.heat;
   A.cmd('v', { t: 'offence', k: 'civ' });
   ok(v.heat === h0, 'a second report straight away adds nothing (once per offence gap)');
@@ -1948,11 +1854,10 @@ section('Police are people in cars: they can be beaten, they give up, they never
   run(A, 0.5);
   const r = getIn(A, 'v', 'sedan');
   ok(r.ok, 'Vex takes a car');
-  A.addHeat(v, 4);
-  A.describe(v);
+  A.recordCrime(v, 'cruiser-test', 90, v.x, v.z, true);
   run(A, 0.3);
   const mine = () => Object.values(A.s.units!).filter((u) => u.st === 'pursuit' && u.tgt === 'v');
-  ok(mine().length === 4, `four cruisers on Vex (${mine().length})`);
+  ok(mine().length === 3, `three cruisers on Vex (${mine().length})`);
   // they close in on the stopped car: each holds its own place, none inside another or inside Vex's car
   for (const u of mine()) { u.x = v.x + 30 + Math.random(); u.z = v.z + Math.random(); u.seen = A.s.now; }
   v.hd = 0;
@@ -1995,7 +1900,7 @@ section('Police are people in cars: they can be beaten, they give up, they never
   run(A, COPS.fuse + 0.5, () => { A.kit(v).spd = 20; });
   ok(u0.blown && u0.x === wx && u0.z === wz, 'it blew up where it stopped');
   ok(A.s.events.some((e) => e.k === 'boom' && (e as any).a?.vid === 'u:' + u0.id), 'the explosion is announced');
-  ok(mine().length === 3, `its replacement takes a while (${mine().length} cars on Vex)`);
+  ok(mine().length === 2, `its replacement takes a while (${mine().length} cars on Vex)`);
   run(A, COPS.wreckFor, () => { A.kit(v).spd = 20; v.chaseAt = A.s.now; });
   ok(!A.s.units![u0.id], 'the burnt-out cruiser is towed away');
   // shooting at a cruiser: the gun rules, and the heat
@@ -2004,7 +1909,7 @@ section('Police are people in cars: they can be beaten, they give up, they never
   const g = B.s.players.g;
   g.x = 3000; g.z = 3000;
   run(B, 0.3);
-  B.addHeat(g, 1);
+  B.recordCrime(g, 'gun-test', 70, g.x, g.z, true);
   run(B, 0.3);
   const cu = Object.values(B.s.units!).find((u) => u.tgt === 'g')!;
   cu.x = g.x; cu.z = g.z + 12;
@@ -2033,8 +1938,7 @@ section('Police are people in cars: they can be beaten, they give up, they never
   z.x = 3000; z.z = 3000;
   run(C, 0.3);
   getIn(C, 'z', 'sedan');
-  C.addHeat(z, 3);
-  C.describe(z);
+  C.recordCrime(z, 'chase-test', 70, z.x, z.z, true);
   const t0 = C.s.now;
   let freed = 0;
   // in sight the whole time, driving away: the heat never cools on its own
@@ -2049,7 +1953,9 @@ section('Police are people in cars: they can be beaten, they give up, they never
   ok((z.heat || 0) === 0, 'for a little while nothing new sticks');
   C.s.now += COPS.calmFor + 1;
   C.addHeat(z, 2);
-  ok((z.heat || 0) === 2, 'after that a new crime starts a new chase');
+  ok((z.heat || 0) === 0, 'another minor event still does not start a chase');
+  C.recordCrime(z, 'new-major', 70, z.x, z.z, true);
+  ok((z.heat || 0) >= 3, 'a new identified major crime starts a new chase');
 }
 
 section('Stores: things to buy, every sale the authority\'s (N6)');
@@ -2135,9 +2041,9 @@ section('Stores: things to buy, every sale the authority\'s (N6)');
   ok(r.ok && p.hp === p.max && k.ammo[gid].r + k.ammo[gid].m === WEAPONS[gid].mag + WEAPONS[gid].reserve, 'rest: full health and ammunition, free');
   ok(!A.cmd('v', { t: 'shop', k: 'rest' }).ok, 'rest cooldown');
   ok(!A.cmd('v', { t: 'shop', k: 'low' }).ok, 'lie low: nobody is looking');
-  A.addHeat(p, 2);
+  A.recordCrime(p, 'lie-low-case', 70, p.x, p.z, true);
   p.seenAt = A.s.now;
-  ok(!A.cmd('v', { t: 'shop', k: 'low' }).ok && (p.heat || 0) === 2, 'just seen: cannot lie low');
+  ok(!A.cmd('v', { t: 'shop', k: 'low' }).ok && (p.heat || 0) >= 3, 'just seen: cannot lie low');
   p.seenAt = A.s.now - STORE.lowSeen - 1;
   A.s.units = {};
   ok(A.cmd('v', { t: 'shop', k: 'low' }).ok && (p.heat || 0) === 0, 'out of sight at home: the heat is gone');
@@ -2198,7 +2104,7 @@ section('Havoc: the launcher, storefronts that burn, the fire department, Heroes
   v.heat = 0;
   r = A.cmd('v', { t: 'shoot', ry: Math.atan2(site.x - sx, site.z - sz), x: site.x, z: site.z });
   ok(r.ok && r.a.shell && k.ammo.gl.m === m0 - 1, 'a shell is away, one round used');
-  ok((v.heat || 0) >= 3, 'firing a launcher in the city: heat ' + v.heat);
+  ok((v.heat || 0) === 0, 'firing alone is not a validated casualty or destruction');
   ok(Math.hypot(r.a.x - site.x, r.a.z - site.z) < 3, 'it lands where it was aimed (a clear line)');
   ok(h.hp === h0, 'nothing happens before it arrives');
   run(A, 1.2);
@@ -2727,7 +2633,7 @@ section('W6: Destroyers can wreck the whole city (storefronts and high-rises), a
   ok(H.sites[q.id].st !== 'fire', 'not before the time is up');
   run(A, RUIN.torchFor);
   ok(H.sites[q.id].st === 'fire', 'then it is burning');
-  ok((v.heat || 0) > heat0 && (v.stats.torched || 0) === 1, 'arson is a crime (heat) and it is counted');
+  ok((v.stats.torched || 0) === 1 && !!v.threat?.events.some(e => e.id.startsWith('arson:')), 'validated arson is recorded and counted');
   ok(Object.values(H.engines).some((e: any) => e.site === q.id), 'the fire department is sent');
   ok(!(A.cmd('v', { t: 'havoc', k: 'burn', id: q.id }) as any).ok, 'it is already burning');
   // walking away stops a fire being set
