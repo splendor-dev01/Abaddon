@@ -130,7 +130,8 @@ function renderHub() {
   const n = renderMissions($('hMis'), () => toCity());
   $('tMis').textContent = `${n} plays · ${st.today}/9 ★ today`;
   $('tGar').textContent = st.garage === null ? 'Cars & showroom' : st.garage + (st.garage === 1 ? ' car' : ' cars');
-  ($('hPor') as HTMLImageElement).src = 'assets/abaddon/splash/' + (S.side === 'v' ? 'shadow' : 'vanguard') + '.webp';
+  $('hWord').textContent = S.side === 'v' ? 'Destroy' : 'Save';
+  ($('hPor') as HTMLImageElement).src = 'assets/abaddon/splash/' + (S.side === 'v' ? 'shadow' : 'vanguard') + '-cut.webp';
   const w = WARV.war;
   const live1 = CITIES.filter((C) => C[3] === 'battle').length;
   $('tWar').textContent = w ? `${fmtN(w.h)} – ${fmtN(w.v)}` : `${live1} city at war`;
@@ -173,7 +174,22 @@ setInterval(() => {
   if (!$('command').hidden) renderHub();
 }, 2000);
 wireHome(() => $('cPlay').click());
+// lobby depth: the fighter and the word behind them drift against the pointer (mouse only)
+$('command').addEventListener('pointermove', (e) => {
+  if (e.pointerType !== 'mouse') return;
+  const el = $('command');
+  el.style.setProperty('--px', ((e.clientX / innerWidth) * 2 - 1).toFixed(3));
+  el.style.setProperty('--py', ((e.clientY / innerHeight) * 2 - 1).toFixed(3));
+});
+/** A white flash as you leave the lobby for the city. */
+function launchFlash() {
+  const f = document.createElement('div');
+  f.className = 'lflash';
+  document.body.append(f);
+  setTimeout(() => f.remove(), 700);
+}
 $('cPlay').addEventListener('click', () => {
+  launchFlash();
   $('command').hidden = true;
   document.body.classList.remove('incmd');
   if (S.entered) {

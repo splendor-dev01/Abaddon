@@ -73,11 +73,24 @@ body.quake canvas,body.quake #intro{animation:quake .6s linear}
    left, today's plays sit under it, and Solo / Live and one big PLAY wait bottom-right. No boxes of cards. */
 #command .cmd{position:absolute;inset:0;width:auto;height:auto;overflow:hidden;border:0;padding:0;display:block;pointer-events:auto;animation:fadeUp .6s var(--ease);
   background:radial-gradient(ellipse at 62% 60%,transparent 30%,rgba(0,0,0,.55) 80%),linear-gradient(90deg,rgba(0,0,0,.72) 0%,rgba(0,0,0,.2) 38%,rgba(0,0,0,0) 60%,rgba(0,0,0,.45) 100%)}
-#command .lfig{position:absolute;left:58%;bottom:0;height:min(92vh,1000px);transform:translateX(-50%);pointer-events:none;user-select:none;
-  filter:contrast(1.12) brightness(.92) saturate(.85);
-  -webkit-mask-image:radial-gradient(ellipse 40% 58% at 50% 44%,#000 45%,transparent 92%),linear-gradient(#000 70%,transparent);mask-image:radial-gradient(ellipse 40% 58% at 50% 44%,#000 45%,transparent 92%),linear-gradient(#000 70%,transparent);
-  -webkit-mask-composite:source-in;mask-composite:intersect;animation:figIn 1.1s var(--ease) both}
+#command .lstage{position:absolute;inset:0;pointer-events:none;transform:translate3d(calc(var(--px,0) * -14px),calc(var(--py,0) * -8px),0);transition:transform .6s var(--ease)}
+#command .lfig{will-change:transform;position:absolute;left:58%;bottom:2vh;height:min(86vh,940px);transform:translateX(-50%);user-select:none;
+  -webkit-mask-image:linear-gradient(#000 88%,transparent);mask-image:linear-gradient(#000 88%,transparent);animation:figIn 1.1s var(--ease) both,breathe 6s 1.1s ease-in-out infinite}
 @keyframes figIn{from{opacity:0;transform:translateX(-46%) scale(1.03)}to{opacity:1;transform:translateX(-50%)}}
+@keyframes breathe{0%,100%{transform:translateX(-50%) scale(1)}50%{transform:translateX(-50%) scale(1.012)}}
+/* the side's light behind the fighter, and a pool of it on the floor */
+#command .lglow{position:absolute;left:58%;top:46%;width:min(78vh,760px);aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;
+  background:radial-gradient(circle,rgba(53,212,106,.36),rgba(53,212,106,.1) 45%,transparent 70%);animation:glowP 5s ease-in-out infinite}
+body.vil #command .lglow{background:radial-gradient(circle,rgba(255,51,72,.38),rgba(255,51,72,.1) 45%,transparent 70%)}
+@keyframes glowP{0%,100%{opacity:.75}50%{opacity:1}}
+#command .lfloor{position:absolute;left:58%;bottom:.5vh;width:min(46vh,480px);height:7vh;transform:translateX(-50%);border-radius:50%;
+  background:radial-gradient(ellipse,rgba(53,212,106,.45),transparent 70%);filter:blur(6px)}
+body.vil #command .lfloor{background:radial-gradient(ellipse,rgba(255,51,72,.5),transparent 70%)}
+/* your side's word, huge and hollow behind everything */
+#command .lword{position:absolute;left:58%;top:50%;transform:translate(calc(-50% + var(--px,0) * 26px),calc(-50% + var(--py,0) * 12px));transition:transform .8s var(--ease);
+  font:900 clamp(120px,19vw,300px)/.8 var(--display);letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;pointer-events:none;user-select:none;
+  color:transparent;-webkit-text-stroke:1.5px rgba(255,255,255,.16);animation:wordIn 1.4s .2s var(--ease) both}
+@keyframes wordIn{from{opacity:0;letter-spacing:.3em}to{opacity:1;letter-spacing:.04em}}
 #command .lfig::after{content:none}
 /* top: you on the left, the war in the middle, money and settings on the right */
 #command .ltop{position:absolute;left:0;right:0;top:0;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:16px;
@@ -104,14 +117,15 @@ body.quake canvas,body.quake #intro{animation:quake .6s linear}
 #command .gi:hover{background:rgba(255,255,255,.16)}
 #command .gi svg{width:19px;height:19px;fill:none;stroke:#fff;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 /* the menu: type, not tiles */
-#command .lnav{position:absolute;left:calc(26px + env(safe-area-inset-left,0px));top:clamp(92px,15vh,150px);display:flex;flex-direction:column;gap:2px}
+#command .lnav{counter-reset:ln;position:absolute;left:calc(26px + env(safe-area-inset-left,0px));top:clamp(92px,15vh,150px);display:flex;flex-direction:column;gap:2px}
 #command .lnav button{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:9px 18px 9px 16px;border:0;background:none;color:#fff;cursor:pointer;text-align:left;
   animation:navIn .6s var(--ease) both}
 #command .lnav button:nth-child(2){animation-delay:.05s}#command .lnav button:nth-child(3){animation-delay:.1s}#command .lnav button:nth-child(4){animation-delay:.15s}#command .lnav button:nth-child(5){animation-delay:.2s}#command .lnav button:nth-child(6){animation-delay:.25s}
 @keyframes navIn{from{opacity:0;transform:translateX(-16px)}to{opacity:1;transform:none}}
 #command .lnav button::before{content:"";position:absolute;left:0;top:50%;width:2px;height:0;background:#fff;transform:translateY(-50%);transition:height .25s var(--ease);box-shadow:0 0 10px #fff}
 #command .lnav b{font:900 clamp(20px,2.1vw,28px)/1 var(--display);letter-spacing:.1em;text-transform:uppercase;color:rgba(255,255,255,.62);transition:color .2s,letter-spacing .3s var(--ease)}
-#command .lnav small{font:600 11px/1 var(--body);letter-spacing:.06em;color:var(--gld);opacity:.8}
+#command .lnav b::before{counter-increment:ln;content:counter(ln,decimal-leading-zero);display:inline-block;width:2.1em;font:700 .42em/1 var(--body);letter-spacing:.1em;color:rgba(255,255,255,.35);vertical-align:.55em}
+#command .lnav small{padding-left:calc(clamp(20px,2.1vw,28px) * .882);font:600 11px/1 var(--body);letter-spacing:.06em;color:var(--gld);opacity:.8}
 #command .lnav button:hover b,#command .lnav button.on b{color:#fff;letter-spacing:.14em}
 #command .lnav button:hover::before,#command .lnav button.on::before{height:70%}
 /* today's plays: a slim strip, bottom-left */
@@ -147,6 +161,11 @@ body.hub-live #command .pl-go::before{background:linear-gradient(var(--hero) 50%
 @keyframes sheen{0%{transform:translateX(-100%)}35%,100%{transform:translateX(100%)}}
 #command .pl-go:hover{transform:translateY(-2px);filter:drop-shadow(0 0 24px rgba(255,255,255,.35))}
 #command .pl-go b{font:900 clamp(46px,5vw,70px)/.82 var(--display);letter-spacing:.24em;color:#000}
+#command .pl-go b::after{content:"";position:absolute;right:28px;top:50%;width:clamp(34px,3.4vw,48px);aspect-ratio:1;transform:translateY(-50%);background:#000;transition:transform .3s var(--ease);
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12h13M12 5l7 7-7 7' stroke='black' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12h13M12 5l7 7-7 7' stroke='black' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat}
+#command .pl-go:hover b::after{transform:translate(6px,-50%)}
+.lflash{position:fixed;inset:0;z-index:9999;pointer-events:none;background:#fff;animation:lflash .65s ease-out forwards}
+@keyframes lflash{0%{opacity:.85}100%{opacity:0}}
 #command .pl-go span{font:700 11px/1 var(--body);letter-spacing:.2em;text-transform:uppercase;color:#333;opacity:1}
 #command .lroam{align-self:flex-end;padding:6px 2px;border:0;background:none;color:var(--glt);font:700 11px/1 var(--body);letter-spacing:.3em;text-transform:uppercase;cursor:pointer;border-bottom:1px solid rgba(255,255,255,.3)}
 #command .lroam:hover{color:#fff;border-color:#fff}
@@ -218,7 +237,7 @@ body.hud2 .hx-sheet .sbtn span{display:inline}
   #command .lchip{height:32px;padding:0 10px}#command .lchip b{font-size:14px}#command .gi{width:34px;height:34px}#command .cwar{width:min(230px,26vw)}
   #command .lnav{top:62px;gap:0}#command .lnav button{padding:5px 12px}#command .lnav b{font-size:17px}#command .lnav small{display:none}
   #command .ltoday{display:none}
-  #command .lfig{height:96vh;left:54%}
+  #command .lfig,#command .lglow,#command .lfloor,#command .lword{left:54%}#command .lfig{height:96vh}#command .lword{font-size:26vw}#command .lnav b::before{display:none}
   #command .lplay{width:min(300px,38vw);gap:6px;bottom:calc(12px + env(safe-area-inset-bottom,0px))}
   #command .hmode{padding:6px}#command .hmode b{font-size:13px}#command .hmode small{display:none}
   #command .pl-go{padding:12px 18px 10px;gap:5px}#command .pl-go b{font-size:38px}#command .pl-go span{font-size:9px;letter-spacing:.14em}
@@ -227,4 +246,4 @@ body.hud2 .hx-sheet .sbtn span{display:inline}
 }
 @media (max-width:560px) and (orientation:portrait){#choose .chB{flex-direction:column;gap:12px}#choose .join{width:84vw;height:34vh}#choose .chVs{flex-direction:row}#choose .chVs::before,#choose .chVs::after{width:20vw;height:1px}
   #command .cwar{display:none}#command .lfig{height:70vh;left:50%;bottom:22vh}#command .lplay{left:16px;right:16px;width:auto}#command .lnav{top:70px}}
-@media (prefers-reduced-motion:reduce){#cine .cgrain,#command .pl-go::after,.ilogo.slam::before,.ilogo.slam::after{animation:none}body.quake canvas,body.quake #intro{animation:none}}
+@media (prefers-reduced-motion:reduce){#command .lfig,#command .lglow,#command .lword,.lflash{animation:none}#cine .cgrain,#command .pl-go::after,.ilogo.slam::before,.ilogo.slam::after{animation:none}body.quake canvas,body.quake #intro{animation:none}}
