@@ -37,7 +37,7 @@ try {
     assert.equal(result.base, 'duo_female');
     assert.equal(result.standIn, false);
     assert.equal(result.emblemAttached, false);
-    assert.equal(result.maleHeroBase, 'hero');
+    assert.equal(result.maleHeroBase, 'hero_male_white');
     for (const clip of ['idle', 'walk', 'run', 'punch', 'kick', 'jump', 'down', 'getup']) assert.ok(result.clips.includes(clip), `missing ${clip}`);
     assert.ok(requested.some((p) => p.endsWith('/duo_female.glb')));
     assert.ok(!requested.some((p) => p.endsWith('/duo_female.ktx2.glb')), 'stale mobile variant loaded');
@@ -61,7 +61,7 @@ try {
       for (const clip of ['idle', 'walk', 'run', 'punch', 'kick', 'jump', 'down', 'getup']) assert.ok(maleClips.includes(clip));
       console.log(`Male prototype: ${maleClips.length} clips loaded and sampled (not a gameplay playtest).`);
     }
-    console.log(`${mobile ? 'Touch' : 'Desktop'}: female model and clips loaded; male hero preserved.`);
+    console.log(`${mobile ? 'Touch' : 'Desktop'}: female model and clips loaded; white-clothed male hero routing verified.`);
     await ctx.close();
   }
 } finally {

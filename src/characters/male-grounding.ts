@@ -1,4 +1,4 @@
-// Visual ground correction for the male villain during grounded locomotion and strikes.
+// Visual ground correction for the reference-based Heroes and male villain during grounded locomotion and strikes.
 // Call after animation overlays; disable for jump/fall/dodge and reset before changing models.
 import * as T from 'three';
 

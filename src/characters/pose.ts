@@ -383,7 +383,7 @@ export function pose(f, dt) {
   if (f.throwT > 0) f.dead <= 0 && !dancing ? throwPose(h, f, _x, dt) : (f.throwT = 0);
   // W8: the Dawnstone held up
   if (f.relicUp > 0 && f.dead <= 0 && !dancing) relicPose(h, f, _x);
-  if (h.base === 'male_villain' && !h.standIn) {
+  if ((h.base === 'male_villain' || h.base === 'hero_male_white' || h.base === 'hero_female_white') && !h.standIn) {
     r._maleStudyGrounder ||= makeMaleStudyGrounder(h);
     const grounded = !air && f.dead <= 0 && f.dodge <= 0 && !dancing;
     r._maleStudyGrounder.update(r.root.position.y, grounded, sp >= runV * 1.15);

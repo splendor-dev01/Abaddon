@@ -164,7 +164,7 @@ const fetchBase = retryingAssetCache((n: string) => {
   const url = (ext: string) => import.meta.env.BASE_URL + 'assets/characters/' + n + ext;
   return charLoader().then((l) =>
     // These authored models have newer animations than their old KTX2 variants; use the WebP build on every device.
-    KTX2_ON && ktx2 && n !== 'duo_female' && n !== 'male_villain'
+    KTX2_ON && ktx2 && n !== 'duo_female' && n !== 'male_villain' && n !== 'hero_female_white' && n !== 'hero_male_white'
       ? l.loadAsync(url('.ktx2.glb')).catch((e) => {
           console.warn('KTX2 model failed, loading the WebP one: ' + n, e);
           return l.loadAsync(url(CHAR_EXT));
@@ -247,7 +247,7 @@ export function ensureBase(name: string): boolean {
     .catch((e) => {
       console.warn('Could not load character ' + name, e);
       // Retry while a selected male is still drawn as a stand-in, without creating a busy download loop.
-      if (name === 'male_villain') {
+      if (name === 'male_villain' || name === 'hero_male_white' || name === 'hero_female_white') {
         const ms = retryDelay.get(name) || 5000;
         retryDelay.set(name, Math.min(ms * 2, 60000));
         setTimeout(() => {
@@ -617,7 +617,7 @@ export class Human {
         } else if (geo.getAttribute('_region')) {
           if (Array.isArray(o.material) || !o.material.name.startsWith('Skin')) {
             // Eyes retain the authored map; a softer glint keeps them from looking like polished plastic.
-            if (!this.standIn && (look.base === 'duo_female' || look.base === 'male_villain') && !Array.isArray(o.material) && o.material.name === 'Eye') {
+            if (!this.standIn && (['duo_female', 'male_villain', 'hero_female_white', 'hero_male_white'].includes(look.base)) && !Array.isArray(o.material) && o.material.name === 'Eye') {
               (o.material as T.MeshStandardMaterial).roughness = 0.28;
             }
             return;
