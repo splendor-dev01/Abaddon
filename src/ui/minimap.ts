@@ -5,6 +5,7 @@ import { HERO, TAU, VILL } from '../core/util';
 import { TS } from '../data/nyc';
 import { FOOD } from '../conflict/rules';
 import { forNear } from '../world/collision';
+import { separatePlayerDots } from './map-players';
 import { RG, ROADS, rgrid } from '../world/streets';
 import { ctlColor, mctx } from './hud';
 /* minimap (real streets and footprints around you) */
@@ -244,19 +245,16 @@ function drawPlayers(px: number, pz: number, rot: number, sc: number, cx: number
   mctx.textBaseline = 'middle';
   const shared = MINI_HOOK.players?.();
   const people = shared ?? FIGHTERS.filter(f => f.type === 'remote' && f.active && !f.inPrison);
-  for (const f of people) {
-    const dx = (f.x - px) * sc,
-      dz = (f.z - pz) * sc;
-    let x = dx * c - dz * s,
-      y = dx * s + dz * c;
-    const d = Math.hypot(x, y),
-      off = d > edge;
-    if (off) {
-      x *= edge / d;
-      y *= edge / d;
-    }
-    x += cx;
-    y += cx;
+  const positions = people.map(f => {
+    const dx = (f.x - px) * sc, dz = (f.z - pz) * sc;
+    let x = dx * c - dz * s, y = dx * s + dz * c;
+    const d = Math.hypot(x, y), off = d > edge;
+    if (off) { x *= edge / d; y *= edge / d; }
+    return { x: x + cx, y: y + cx, off };
+  });
+  const packed = separatePlayerDots(positions, cx, edge);
+  for (let i = 0; i < people.length; i++) {
+    const f = people[i], { x, y } = packed[i], { off } = positions[i];
     mctx.globalAlpha = (f as any).dead > 0 ? 0.45 : 1;
     mctx.beginPath();
     mctx.arc(x, y, off ? 5 : big ? 7 : 6.5, 0, TAU);

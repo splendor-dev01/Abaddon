@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { Authority } from '../src/conflict/rules.ts';
-import { mapPlayers } from '../src/ui/map-players.ts';
+import { mapPlayers, separatePlayerDots } from '../src/ui/map-players.ts';
 const bases = { h: { x: 0, z: 0 }, v: { x: 0, z: 10 } };
 for (const [attacker, target] of [['h','v'], ['v','h']] as const) {
   const A = new Authority(bases, null, 1000, () => 0);
@@ -80,3 +80,10 @@ const state = sockets[0].data.at(-1).v;
 assert.equal(Object.values(state.players).filter((p: any) => p.online && p.st === 'ACTIVE').length, 25);
 for (const c of clients) c.close();
 console.log('25 independent hub connections receive the full shared roster (in-process test).');
+
+for (const point of [{ x: 140, y: 140 }, { x: 270, y: 140 }]) {
+  const dots = separatePlayerDots(Array.from({ length: 80 }, () => point), 140, 130);
+  assert.equal(new Set(dots.map(p => `${p.x},${p.y}`)).size, 80, '80 coincident players receive distinct markers');
+  assert.ok(dots.every(p => Math.hypot(p.x - 140, p.y - 140) <= 130));
+}
+console.log('Coincident and off-screen edge markers remain distinct at 80-player capacity.');
