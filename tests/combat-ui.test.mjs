@@ -19,7 +19,7 @@ try {
     const sprite = nameSprite('Omah', 'h');
     const c = new AudioContext();
     const durations = [];
-    for (const name of ['boo', 'yay']) durations.push((await c.decodeAudioData(await (await fetch(`/assets/audio/crowd/${name}.mp3`)).arrayBuffer())).duration);
+    for (const name of ['boo', 'yay', 'crowd-boo', 'crowd-cheer']) durations.push((await c.decodeAudioData(await (await fetch(`/assets/audio/crowd/${name}.mp3`)).arrayBuffer())).duration);
     await c.close();
     return { inv: f.inv, scale: sprite.scale.x, durations, help: document.getElementById('ghControls').textContent, hidden: document.getElementById('ghControls').hidden };
   });

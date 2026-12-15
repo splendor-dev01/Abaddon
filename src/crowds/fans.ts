@@ -464,14 +464,12 @@ function master(c: AudioContext, v: number) {
 // Short public-domain recordings of actual voices, not synthesized vowel/noise.
 // Load on first use and discard late results after the crowd changes mood.
 const crowdBuffers: Record<string, Promise<AudioBuffer>> = {};
-let crowdSource: AudioBufferSourceNode | null = null;
+let crowdSources: AudioBufferSourceNode[] = [];
 let crowdGeneration = 0;
 function stopCrowdAudio() {
   crowdGeneration++;
-  if (crowdSource) {
-    try { crowdSource.stop(); } catch (_) {}
-    crowdSource = null;
-  }
+  for (const source of crowdSources) { try { source.stop(); } catch (_) {} }
+  crowdSources = [];
 }
 function playCrowd(s: any, kind: 'yay' | 'boo') {
   stopCrowdAudio();
@@ -480,21 +478,29 @@ function playCrowd(s: any, kind: 'yay' | 'boo') {
   const c = volume > 0.02 ? sfxCtx() : null;
   if (!c) return;
   const expectedMood = FANS.mood;
-  if (!crowdBuffers[kind]) {
-    crowdBuffers[kind] = fetch(`${import.meta.env.BASE_URL}assets/audio/crowd/${kind}.mp3`)
-      .then(r => { if (!r.ok) throw new Error('crowd audio unavailable'); return r.arrayBuffer(); })
-      .then(b => c.decodeAudioData(b))
-      .catch(e => { delete crowdBuffers[kind]; throw e; });
-  }
-  crowdBuffers[kind].then(buffer => {
+  const names = kind === 'yay' ? ['yay', 'crowd-cheer'] : ['boo', 'crowd-boo'];
+  const load = (name: string) => {
+    if (!crowdBuffers[name]) {
+      crowdBuffers[name] = fetch(`${import.meta.env.BASE_URL}assets/audio/crowd/${name}.mp3`)
+        .then(r => { if (!r.ok) throw new Error('crowd audio unavailable'); return r.arrayBuffer(); })
+        .then(b => c.decodeAudioData(b))
+        .catch(e => { delete crowdBuffers[name]; throw e; });
+    }
+    return crowdBuffers[name];
+  };
+  Promise.all(names.map(load)).then(buffers => {
     if (generation !== crowdGeneration || FANS.star !== s || FANS.mood !== expectedMood || !FANS.list.length) return;
-    const source = c.createBufferSource(), gain = c.createGain();
-    source.buffer = buffer;
-    gain.gain.value = 0.55 * vol(s);
-    source.connect(gain).connect(c.destination);
-    crowdSource = source;
-    source.onended = () => { if (crowdSource === source) crowdSource = null; };
-    source.start();
+    // Both recordings start together: intelligible voices in front and a real crowd behind.
+    const at = c.currentTime + 0.02;
+    buffers.forEach((buffer, i) => {
+      const source = c.createBufferSource(), gain = c.createGain();
+      source.buffer = buffer;
+      gain.gain.value = (i === 0 ? 0.36 : 0.24) * vol(s);
+      source.connect(gain).connect(c.destination);
+      crowdSources.push(source);
+      source.onended = () => { crowdSources = crowdSources.filter(x => x !== source); };
+      source.start(at);
+    });
   }).catch(() => {});
 }
 function chant(s: any) {
