@@ -1,3 +1,4 @@
+import { gameAudioOutput } from '../share/audio-bus';
 /* ABADDON — City Pulse on screen: the surprise the authority (rules.ts tickPulse) put in the city.
  * A column of gold light where it is, a pill with what, where, how far and how long, an alert with a chime when one
  * appears, and a banner when this player wins one. Nothing here decides anything: the pulse, its pay and who won
@@ -65,7 +66,7 @@ function chime(big: boolean) {
     g.gain.setValueAtTime(0.0001, t + i * 0.11);
     g.gain.exponentialRampToValueAtTime(0.16, t + i * 0.11 + 0.02);
     g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.11 + 0.5);
-    o.connect(g).connect(a.destination);
+    o.connect(g).connect(gameAudioOutput(a));
     o.start(t + i * 0.11);
     o.stop(t + i * 0.11 + 0.55);
   });

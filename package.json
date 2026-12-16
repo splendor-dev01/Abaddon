@@ -45,6 +45,7 @@
     "test:sniper-settlement": "node tests/sniper-settlement.test.mjs"
   },
   "dependencies": {
+    "mediabunny": "^1.66.8",
     "meshoptimizer": "^1.3.0",
     "three": "0.187.0",
     "ws": "^8.23.2"

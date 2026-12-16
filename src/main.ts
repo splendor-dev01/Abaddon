@@ -12,6 +12,7 @@ import { startAttack } from './combat/attacks';
 import { postCount, postsNear } from './world/posts';
 import { FOOD } from './conflict/rules';
 import { CLIPS, clipFrame, clipNow, updClips } from './share/clips';
+import { sessionFrame, updSessionRecorder } from './share/session-ui';
 import './styles.css';
 import './ui/hud2.css';
 import './ui/cine.css';
@@ -363,6 +364,7 @@ function render() {
     renderCity(S.time);
     // the clip recorder copies the frame just drawn (share/clips.ts)
     clipFrame();
+    sessionFrame();
   }
 }
 function update(dt) {
@@ -414,6 +416,7 @@ function update(dt) {
   updPulse(sdt);
   updActivities(sdt);
   updLifeFx(sdt);
+  updSessionRecorder();
   updClips(dt, keys);
   updShowroom(dt);
   // Gunplay renews its camera request every frame; stale/disconnected sessions cannot hold ADS.

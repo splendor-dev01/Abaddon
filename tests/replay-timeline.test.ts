@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import { sampleReplay, validateReplayFrame, type ReplayFrame, type ReplayPose } from '../src/share/replay-timeline.ts';
+const p = (x: number, q: [number,number,number,number] = [0,0,0,1], visible = true, cut = false): ReplayPose => ({ position:[x,0,0], rotation:q, scale:[1,1,1], visible, cut });
+const a: ReplayFrame={time:0,camera:p(0),fov:60,actors:{hero:p(0),gone:p(4)}};
+const b: ReplayFrame={time:.2,camera:p(2,[0,1,0,0]),fov:40,actors:{hero:p(4),new:p(9)}};
+validateReplayFrame(a);validateReplayFrame(b,a.time);
+const middle=sampleReplay([a,b],.1);assert.equal(middle.camera.position[0],1);assert.equal(middle.fov,50);assert.equal(middle.actors.hero.position[0],2);assert.ok(Math.abs(middle.camera.rotation[1]-Math.SQRT1_2)<1e-8);assert.ok(middle.actors.gone);assert.equal(middle.actors.new,undefined);
+assert.equal(sampleReplay([a,b],-.1),a);assert.equal(sampleReplay([a,b],.2),b);assert.equal(sampleReplay([a,b],.1,.1),a);
+const c: ReplayFrame={...b,camera:p(9,[0,0,0,1],true,true),actors:{hero:p(12,[0,0,0,1],true,true)}};
+assert.equal(sampleReplay([a,c],.1).actors.hero.position[0],0);assert.equal(sampleReplay([a,c],.1).camera.position[0],0);assert.equal(sampleReplay([a,c],.1).fov,60);
+const d={...b,camera:p(2,[0,0,0,-1])};assert.deepEqual(sampleReplay([a,d],.1).camera.rotation,[0,0,0,1]);
+assert.throws(()=>validateReplayFrame(b,b.time));assert.throws(()=>validateReplayFrame({...a,fov:180}));assert.throws(()=>validateReplayFrame({...a,camera:p(0,[0,0,0,0])}));assert.throws(()=>sampleReplay([],0));assert.throws(()=>sampleReplay([a,b],NaN));
+console.log('Replay timeline: interpolation, cuts, gaps, object changes, validation passed');

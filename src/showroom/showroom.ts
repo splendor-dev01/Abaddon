@@ -1,3 +1,4 @@
+import { gameAudioOutput } from '../share/audio-bus';
 // ABADDON's vehicle showroom: one screen for every place a player looks at, picks, buys or changes cars (the dealer,
 // their garage, the impound lot, a garage's paint shop, choosing a car before an event). The car is a real 3D model
 // on a gold turntable (stage.ts); the figures are measured from the driving physics (catalog.ts); every action is a
@@ -763,7 +764,7 @@ function click(v = 1) {
   o.frequency.exponentialRampToValueAtTime(700, t + 0.05);
   g.gain.setValueAtTime(0.05 * v, t);
   g.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
-  o.connect(g).connect(c.destination);
+  o.connect(g).connect(gameAudioOutput(c));
   o.start(t);
   o.stop(t + 0.08);
 }
@@ -780,7 +781,7 @@ function chime(v = 1) {
     g.gain.setValueAtTime(0, s);
     g.gain.linearRampToValueAtTime(0.06 * v, s + 0.02);
     g.gain.exponentialRampToValueAtTime(0.0001, s + 1.1);
-    o.connect(g).connect(c.destination);
+    o.connect(g).connect(gameAudioOutput(c));
     o.start(s);
     o.stop(s + 1.2);
   });

@@ -1,3 +1,4 @@
+import { gameAudioOutput } from '../share/audio-bus';
 // City War in the game: connects the authority (rules.ts, through a Link) to the city. Fighters (player, bots,
 // remote players, police officers, prison guards) follow the authority's state; incidents get their storefront
 // markers, loot, getaway vans, police cars with sirens and gunfire; civilians panic; bots play the objectives;
@@ -1293,7 +1294,7 @@ function gunshot(d: number) {
   const gn = c.createGain();
   gn.gain.setValueAtTime(Math.min(0.5, 6 / (6 + d)), t);
   gn.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
-  src.connect(lp).connect(gn).connect(c.destination);
+  src.connect(lp).connect(gn).connect(gameAudioOutput(c));
   src.start(t);
 }
 function updVisuals(v: View, dt: number) {

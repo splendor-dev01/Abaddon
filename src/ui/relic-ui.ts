@@ -1,3 +1,4 @@
+import { gameAudioOutput } from '../share/audio-bus';
 // W8: the Dawnstone on screen. The authority (relic.ts) decides who raises it and what it restores; this draws it:
 //  - the stone button beside the weapon slots (key 5) with the number carried, and the ring that fills while it is
 //    held up (press again to lower it)
@@ -414,7 +415,7 @@ function choir(x: number, z: number) {
   if (!c) return null;
   const out = c.createGain();
   out.gain.value = 0;
-  out.connect(c.destination);
+  out.connect(gameAudioOutput(c));
   const f1 = c.createBiquadFilter(),
     f2 = c.createBiquadFilter();
   f1.type = f2.type = 'bandpass';
@@ -481,7 +482,7 @@ function bell(x: number, z: number) {
     e.gain.setValueAtTime(0, t);
     e.gain.linearRampToValueAtTime(g * v, t + 0.01);
     e.gain.exponentialRampToValueAtTime(0.0008, t + d);
-    o.connect(e).connect(c.destination);
+    o.connect(e).connect(gameAudioOutput(c));
     o.start(t);
     o.stop(t + d + 0.1);
   }
@@ -501,7 +502,7 @@ function bell(x: number, z: number) {
   e.gain.setValueAtTime(0, t);
   e.gain.linearRampToValueAtTime(0.35 * v, t + 0.25);
   e.gain.exponentialRampToValueAtTime(0.001, t + len);
-  n.connect(f).connect(e).connect(c.destination);
+  n.connect(f).connect(e).connect(gameAudioOutput(c));
   n.start(t);
 }
 export const RELIC_DEBUG = { RAISES, WAVES, DBG };

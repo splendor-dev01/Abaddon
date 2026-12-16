@@ -1,3 +1,4 @@
+import { gameAudioOutput } from '../share/audio-bus';
 // Weapons in the characters' hands: the models (public/assets/weapons/weapons.glb, tools/weapons/build_weapons.py),
 // how each class is held (two-bone arm IK onto the grip and the support hand onto the handguard, on top of the
 // motion-captured body), aim and low-ready poses, recoil, slide/bolt/pump cycling, reloads (magazine out and in, shell
@@ -1194,7 +1195,7 @@ function shotSound(id: string, f) {
   const lp = c.createBiquadFilter();
   lp.type = 'lowpass';
   lp.frequency.value = w.lp;
-  out.connect(lp).connect(c.destination);
+  out.connect(lp).connect(gameAudioOutput(c));
   burst(c, out, { ...v.crack, lp: Math.min(v.crack.lp, w.lp) });
   thump(c, out, v.body[0], v.body[1], v.body[2], v.body[3]);
   // the street answers: two late, darker reflections
@@ -1214,7 +1215,7 @@ function sfxAt(k: string, f, at = 0) {
   if (w.d > 40) return;
   const out = c.createGain();
   out.gain.value = w.g;
-  out.connect(c.destination);
+  out.connect(gameAudioOutput(c));
   if (k === 'magout') {
     click(c, out, at, 2500, 0.25);
     burst(c, out, { dur: 0.12, hp: 1500, lp: 5000, gain: 0.08, decay: 0.12, at: at + 0.02 });
@@ -1245,7 +1246,7 @@ function sfxAt(k: string, f, at = 0) {
     const g = c.createGain();
     g.gain.setValueAtTime(0.04 * w.g, t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
-    o.connect(g).connect(c.destination);
+    o.connect(g).connect(gameAudioOutput(c));
     o.start(t);
     o.stop(t + 0.14);
   }

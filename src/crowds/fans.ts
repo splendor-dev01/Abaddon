@@ -1,3 +1,4 @@
+import { gameAudioOutput } from '../share/audio-bus';
 // W7: the Hero's crowd. When a Hero (the player, a bot or another player) stands about the city with no fight on,
 // passers-by come over and gather round them, follow them along the street, cheer and chant their name. When a
 // Destroyer walks up, the same crowd turns on them and boos. The moment a fight starts (gunfire, a blast, blows
@@ -458,7 +459,7 @@ function clap(c: AudioContext, out: AudioNode, at: number, g: number) {
 function master(c: AudioContext, v: number) {
   const m = c.createGain();
   m.gain.value = v;
-  m.connect(c.destination);
+  m.connect(gameAudioOutput(c));
   return m;
 }
 // Short public-domain recordings of actual voices, not synthesized vowel/noise.
@@ -496,7 +497,7 @@ function playCrowd(s: any, kind: 'yay' | 'boo') {
       const source = c.createBufferSource(), gain = c.createGain();
       source.buffer = buffer;
       gain.gain.value = (i === 0 ? 0.36 : 0.24) * vol(s);
-      source.connect(gain).connect(c.destination);
+      source.connect(gain).connect(gameAudioOutput(c));
       crowdSources.push(source);
       source.onended = () => { crowdSources = crowdSources.filter(x => x !== source); };
       source.start(at);

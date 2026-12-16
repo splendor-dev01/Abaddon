@@ -1,3 +1,4 @@
+import { gameAudioOutput } from '../share/audio-bus';
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 import * as T from 'three';
 import { scene } from '../core/renderer';
@@ -224,7 +225,7 @@ export function honkAt(x: number, z: number, len: number) {
   const lp = ctx.createBiquadFilter();
   lp.type = 'lowpass';
   lp.frequency.value = 1800;
-  lp.connect(g).connect(ctx.destination);
+  lp.connect(g).connect(gameAudioOutput(ctx));
   for (const f of [392, 494]) {
     const o = ctx.createOscillator();
     o.type = 'square';

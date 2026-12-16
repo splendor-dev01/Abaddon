@@ -32,6 +32,12 @@ try {
   CLIPS.on = localStorage.getItem(KEY) !== '0';
 } catch (e) {}
 
+// Avoid running the old rolling encoders at the same time as the opt-in session recorder.
+let suspended = false;
+export function suspendClips(value: boolean) {
+  suspended = value;
+  if (value && stream) stop();
+}
 let cv: HTMLCanvasElement | null = null;
 let cx: CanvasRenderingContext2D | null = null;
 let stream: MediaStream | null = null;
@@ -77,7 +83,7 @@ function newRec(): Rec | null {
   }
 }
 function start() {
-  if (stream || !CLIPS.ok || !CLIPS.on) return;
+  if (stream || !CLIPS.ok || !CLIPS.on || suspended) return;
   cv = document.createElement('canvas');
   [cv.width, cv.height] = size();
   cx = cv.getContext('2d');
@@ -279,7 +285,7 @@ export function updClips(dt: number, keys: Record<string, boolean>) {
   if (toastT > 0 && (toastT -= dt) <= 0) document.getElementById('clipToast')!.hidden = true;
   const playing = S.mode === 'play' && !S.showroom && !document.hidden;
   btn!.hidden = !(playing && CLIPS.on && CLIPS.ok && !!stream);
-  if (playing && CLIPS.on && CLIPS.ok) start();
+  if (playing && CLIPS.on && CLIPS.ok && !suspended) start();
   else if (stream && (!CLIPS.on || document.hidden)) stop();
   if (pending && performance.now() / 1000 >= pending.at) {
     const p = pending;

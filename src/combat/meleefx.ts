@@ -1,3 +1,4 @@
+import { gameAudioOutput } from '../share/audio-bus';
 // W2: what a fight sounds and feels like. Synthesized (no recordings): a punch landing is a short low thump (the
 // body) with a sharp slap on top (skin and cloth), a kick the same heavier and longer, every swing cuts the air with a
 // whoosh, and the contact point flashes for a frame. The one being hit feels it: the screen pulses red at the edges as
@@ -60,7 +61,7 @@ export function blowSound(k: string, strong: boolean, x: number, z: number) {
   const t = c.currentTime;
   const out = c.createGain();
   out.gain.value = Math.min(1, g * (strong ? 1.1 : 0.85));
-  out.connect(c.destination);
+  out.connect(gameAudioOutput(c));
   const kick = k === 'k' || k === 'b2' || k === 's';
   const head = k === 'h';
   // the body: a low thump
@@ -81,7 +82,7 @@ export function swingSound(k: string, x: number, z: number) {
   const t = c.currentTime;
   const out = c.createGain();
   out.gain.value = g * 0.5;
-  out.connect(c.destination);
+  out.connect(gameAudioOutput(c));
   const kick = k === 'k' || k === 'b2';
   nz(c, out, t, kick ? 0.2 : 0.13, 'bandpass', kick ? 300 : 500, kick ? 1100 : 1700, 2.2, kick ? 0.5 : 0.35);
 }
@@ -144,7 +145,7 @@ function heartbeat(gain: number) {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(gain * (at ? 0.7 : 1), t + 0.012);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.19);
-    o.connect(g).connect(c.destination);
+    o.connect(g).connect(gameAudioOutput(c));
     o.start(t);
     o.stop(t + 0.21);
   }

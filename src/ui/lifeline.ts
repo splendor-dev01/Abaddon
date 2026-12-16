@@ -1,3 +1,4 @@
+import { gameAudioOutput } from '../share/audio-bus';
 // W3: buy your way back into a fight. Two controls beside the health bar (one tap each, also keys U and Y):
 //   Refill: health back to full on the spot, priced by what is missing, with a cooldown.
 //   Spare life: held (up to CFG.lifeMax); at 0 health the authority spends it and you get back up.
@@ -179,7 +180,7 @@ function healChime(big: boolean) {
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(big ? 0.16 : 0.12, t + 0.015);
     g.gain.exponentialRampToValueAtTime(0.001, t + (big ? 0.9 : 0.5));
-    o.connect(g).connect(c.destination);
+    o.connect(g).connect(gameAudioOutput(c));
     o.start(t);
     o.stop(t + 1);
   });

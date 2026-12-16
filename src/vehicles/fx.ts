@@ -1,3 +1,4 @@
+import { gameAudioOutput } from '../share/audio-bus';
 // Vehicle effects (docs/vehicles/VEHICLE_SYSTEM_DESIGN.md, stage V2): tyre smoke and engine smoke (one Points draw),
 // skid marks (one ring-buffer mesh), drift scoring, turn indicators and hazards, police beacons and siren.
 // Everything here is presentation: the drift score is shown to the player and is not a reward (events that pay are
@@ -268,7 +269,7 @@ function tick(on: boolean) {
   o.frequency.value = on ? 1800 : 1350;
   g.gain.setValueAtTime(0.025, t);
   g.gain.exponentialRampToValueAtTime(0.0005, t + 0.03);
-  o.connect(g).connect(ctx.destination);
+  o.connect(g).connect(gameAudioOutput(ctx));
   o.start(t);
   o.stop(t + 0.04);
 }
