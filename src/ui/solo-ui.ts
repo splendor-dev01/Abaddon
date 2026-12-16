@@ -9,6 +9,7 @@
 import * as T from 'three';
 import { scene } from '../core/renderer';
 import { S, player } from '../core/state';
+import { GUN_IN } from '../combat/gunInput';
 import { DIST, groundAt } from '../world/district';
 import { CAMERAS, LANDMARKS, RANKS, SHOPS, SOLO, TAG_SPOTS, rankOf, safeOf, xpFor, xpOf } from '../conflict/solo';
 import { fromGrid, toGrid } from '../vehicles/grid';
@@ -455,6 +456,12 @@ function which(): string {
   return '';
 }
 function render() {
+  // Proximity cards should not cover the reticle or intercept touch fire/aim in a firefight.
+  // This only hides the card temporarily; dismissals and transactions remain unchanged.
+  if (GUN_IN.ads || GUN_IN.fire || (player && player.gunRaise)) {
+    card!.hidden = true;
+    return;
+  }
   const w = which();
   if (w !== shown) shown = w;
   if (!w || w === dismissed) {
@@ -546,6 +553,7 @@ export function updSolo(dt: number) {
     return;
   }
   ui();
+  if (GUN_IN.ads || GUN_IN.fire || player.gunRaise) card!.hidden = true;
   buildProps();
   for (const b of BOXES) {
     const h = SOLOV.tags[b.id];

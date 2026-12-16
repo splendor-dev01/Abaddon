@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {Authority} from '../src/conflict/rules.ts';
+import {cleanShop} from '../src/conflict/stores.ts';
+import {BLAST} from '../src/conflict/havoc.ts';
+import {WEAPONS} from '../src/conflict/arms.ts';
+import {reloadCues,advanceReloadCues} from '../src/combat/reload-cues.ts';
+const A=new Authority({h:{x:0,z:0},v:{x:100,z:100}},null,1000,()=>.5);
+A.cmd('h',{t:'join',name:'Launcher',side:'h'});const p=A.s.players.h;p.stats.shop=cleanShop({guns:['gl']});assert.ok(A.cmd('h',{t:'loadout',w:['bat','pistol','gl'],a:[]}).ok);A.tick(1002);
+const start={x:p.x,z:p.z};const shot=A.cmd('h',{t:'shoot',ry:Math.PI/2,x:p.x+300,z:p.z});assert.ok(shot.ok);assert.equal(shot.a.k,'gl');assert.equal(shot.a.m,0);assert.ok(Math.hypot(shot.a.x-start.x,shot.a.z-start.z)<=BLAST.gl.range+.1);
+const shell=A.s.havoc!.shells[0];assert.ok(shell);assert.ok(shell.t1>shell.t0);assert.equal(A.cmd('h',{t:'shoot',ry:0,x:p.x+20,z:p.z}).ok,false);assert.ok(A.cmd('h',{t:'reload'}).ok);assert.equal(A.cmd('h',{t:'shoot',ry:0,x:p.x+20,z:p.z}).why,'Reloading.');
+A.tick(shell.t1+.01);assert.equal(A.s.havoc!.shells.length,0);A.tick(1005);assert.equal(p.kit!.ammo.gl.m,1);
+const B=new Authority({h:{x:0,z:0},v:{x:100,z:100}},null,1000,()=>.5);
+B.cmd('h',{t:'join',name:'Wall test',side:'h'});const q=B.s.players.h;q.stats.shop=cleanShop({guns:['gl']});assert.ok(B.cmd('h',{t:'loadout',w:['bat','pistol','gl'],a:[]}).ok);B.tick(1002);
+const x0=q.x;B.walls={clear:(_x0:number,_z0:number,x:number)=>x-x0<10} as any;
+const blocked=B.cmd('h',{t:'shoot',ry:Math.PI/2,x:q.x+90,z:q.z});assert.ok(blocked.ok);assert.ok(blocked.a.x-x0<12,JSON.stringify(blocked));
+const cues=reloadCues('gl',WEAPONS.gl.reload,1);assert.deepEqual(cues.map(c=>c.sound),['bolt','shell','slide']);assert.equal(advanceReloadCues(cues,0,3).sounds.length,3);assert.equal(advanceReloadCues(cues,3,4).sounds.length,0);
+console.log('GL-40 launch, range, flight, reload lockout and cue tests passed');

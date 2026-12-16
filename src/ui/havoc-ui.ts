@@ -46,20 +46,32 @@ type Fly = { id: string; x0: number; y0: number; z0: number; x: number; z: numbe
 const FLY: Fly[] = [];
 const shellGeo = new T.CylinderGeometry(0.04, 0.04, 0.11, 10).rotateX(Math.PI / 2);
 const shellMat = new T.MeshStandardMaterial({ color: 0x4a4f32, roughness: 0.6, metalness: 0.3 });
-const glowMat = new T.SpriteMaterial({ color: 0xffb35a, blending: T.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.9, toneMapped: false });
+const shellGlowCanvas = document.createElement('canvas');
+shellGlowCanvas.width = shellGlowCanvas.height = 64;
+const shellGlowContext = shellGlowCanvas.getContext('2d')!;
+const shellGlowGradient = shellGlowContext.createRadialGradient(32, 32, 0, 32, 32, 32);
+shellGlowGradient.addColorStop(0, 'rgba(255,245,200,1)');
+shellGlowGradient.addColorStop(.25, 'rgba(255,180,80,.6)');
+shellGlowGradient.addColorStop(1, 'rgba(255,130,30,0)');
+shellGlowContext.fillStyle = shellGlowGradient;
+shellGlowContext.fillRect(0, 0, 64, 64);
+const shellGlowTexture = new T.CanvasTexture(shellGlowCanvas);
+shellGlowTexture.colorSpace = T.SRGBColorSpace;
+const glowMat = new T.SpriteMaterial({ map: shellGlowTexture, color: 0xffb35a, blending: T.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.9, toneMapped: false });
 // W5: the RK-9's rocket (olive body, warhead, four tail fins, a white-hot motor) and the frag grenade (a ridged egg,
 // spoon and pin ring)
 const rkBody = new T.CylinderGeometry(0.04, 0.04, 0.5, 12).rotateX(Math.PI / 2);
 const rkHead = new T.ConeGeometry(0.07, 0.24, 14).rotateX(-Math.PI / 2).translate(0, 0, 0.36);
 const rkFin = new T.BoxGeometry(0.005, 0.12, 0.09);
 const rkMat = new T.MeshStandardMaterial({ color: 0x4a5330, roughness: 0.7, metalness: 0.15 });
-const motorMat = new T.SpriteMaterial({ color: 0xfff1c8, blending: T.AdditiveBlending, depthWrite: false, transparent: true, opacity: 1, toneMapped: false });
+const motorMat = new T.SpriteMaterial({ map: shellGlowTexture, color: 0xfff1c8, blending: T.AdditiveBlending, depthWrite: false, transparent: true, opacity: 1, toneMapped: false });
 const fragGeo = new T.SphereGeometry(0.045, 12, 10).scale(1, 1.25, 1);
 const fragMat = new T.MeshStandardMaterial({ color: 0x3d4a2c, roughness: 0.65, metalness: 0.2 });
 const spoonGeo = new T.BoxGeometry(0.012, 0.07, 0.006);
 const spoonMat = new T.MeshStandardMaterial({ color: 0x9a9a92, roughness: 0.4, metalness: 0.8 });
 function flyMesh(k: BlastKind = 'gl') {
   const g = new T.Group();
+  g.name = 'projectile_' + k;
   if (k === 'rpg') {
     g.add(new T.Mesh(rkBody, rkMat), new T.Mesh(rkHead, rkMat));
     for (let i = 0; i < 4; i++) {
@@ -88,13 +100,16 @@ function flyMesh(k: BlastKind = 'gl') {
   return g;
 }
 /** The local player just fired or threw (gunplay.ts): draw the round now, from the hand or muzzle to the aim point. */
-export function launchFx(from: T.Vector3, to: T.Vector3, kind: BlastKind = 'gl') {
+export function launchFx(from: T.Vector3, to: T.Vector3, kind: BlastKind = 'gl', authorityDuration?: number) {
   const B = BLAST[kind];
   const d = Math.hypot(to.x - from.x, to.z - from.z);
-  const dd = Math.min(d, B.range);
+  // Accepted authority endpoints have already been range- and wall-clamped relative to the shooter.
+  const dd = Number.isFinite(authorityDuration) && authorityDuration! > 0 ? d : Math.min(d, B.range);
   const k = d > 0 ? dd / d : 0;
-  const fly = Math.max(0.1, dd / B.spd);
-  FLY.push({ id: 'local', x0: from.x, y0: from.y, z0: from.z, x: from.x + (to.x - from.x) * k, z: from.z + (to.z - from.z) * k, t: 0, dur: kind === 'frag' ? Math.max(FUSE, fly) : fly, fly, k: kind, mesh: flyMesh(kind) });
+  const fly = Number.isFinite(authorityDuration) && authorityDuration! > 0 ? Math.max(.1, authorityDuration!) : Math.max(0.1, dd / B.spd);
+  const mesh = flyMesh(kind);
+  mesh.position.copy(from); // Never show a newly created projectile at the world origin.
+  FLY.push({ id: 'local', x0: from.x, y0: from.y, z0: from.z, x: from.x + (to.x - from.x) * k, z: from.z + (to.z - from.z) * k, t: 0, dur: kind === 'frag' ? Math.max(FUSE, fly) : fly, fly, k: kind, mesh });
 }
 const seen = new Set<string>();
 function updShells(dt: number) {

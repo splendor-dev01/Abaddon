@@ -5,6 +5,9 @@ import * as T from 'three';
 import { camera } from '../core/renderer';
 import { S, cam } from '../core/state';
 import { clamp } from '../core/util';
+import { AIM_VIEW, aimDistance } from './aim-view';
+import { clearBoomDistance, easeBoom } from './boom';
+import { CAMERA_PREF } from './preferences';
 
 export const camTarget = new T.Vector3();
 /** Over-the-shoulder framing: how far right of the character the camera sits (m) and how much higher it looks.
@@ -17,6 +20,9 @@ export function lookBy(dx: number, dy: number) {
   cam.yaw -= dx * 0.0055;
   cam.pitch = clamp(cam.pitch + dy * 0.0045, 0.05, 1.1);
 }
+
+const boomOrigin = { x: 0, y: 0, z: 0 }, boomDirection = { x: 0, y: 0, z: 0 };
+let boomLength = 0;
 
 /**
  * Play-mode camera for one frame. `p` is the followed character (x, y = feet height, z), `keys` the held keys
@@ -38,9 +44,9 @@ export function followCamera(
   camTarget.y += (p.y + 1.55 - camTarget.y) * k;
   camTarget.z += (p.z - camTarget.z) * k;
   const ks = 1 - Math.exp(-dt * 7);
-  SHOULDER.cs += (SHOULDER.side - SHOULDER.cs) * ks;
+  SHOULDER.cs += ((CAMERA_PREF.leftShoulder ? -1 : 1) * SHOULDER.side - SHOULDER.cs) * ks;
   SHOULDER.cu += (SHOULDER.up - SHOULDER.cu) * ks;
-  let dist = cam.dist;
+  const dist = aimDistance(AIM_VIEW, cam.dist);
   const cp = Math.cos(cam.pitch),
     spn = Math.sin(cam.pitch),
     sy = Math.sin(cam.yaw),
@@ -48,25 +54,21 @@ export function followCamera(
   const rx = cy * SHOULDER.cs,
     rz = -sy * SHOULDER.cs,
     ru = SHOULDER.cu;
-  for (let tries = 0; tries < 12; tries++) {
-    const px = camTarget.x + sy * cp * dist + rx,
-      pz = camTarget.z + cy * cp * dist + rz,
-      py = camTarget.y + ru + spn * dist;
-    if (!blocked(px, pz, py)) break;
-    dist -= 0.6;
-    if (dist < 1.3) {
-      dist = 1.3;
-      break;
-    }
-  }
-  camera.position.set(
-    camTarget.x + sy * cp * dist + rx,
-    Math.max(0.6, camTarget.y + ru + spn * dist),
-    camTarget.z + cy * cp * dist + rz,
-  );
+  // Sweep the entire vector, including the shoulder shift, from the character's pivot.
+  boomOrigin.x = camTarget.x; boomOrigin.y = camTarget.y; boomOrigin.z = camTarget.z;
+  const bx = sy * cp * dist + rx, by = ru + spn * dist, bz = cy * cp * dist + rz;
+  const length = Math.hypot(bx, by, bz) || 1;
+  boomDirection.x = bx / length; boomDirection.y = by / length; boomDirection.z = bz / length;
+  const clear = clearBoomDistance(boomOrigin, boomDirection, length, blocked);
+  boomLength = easeBoom(boomLength, clear, dt);
+  camera.position.set(camTarget.x + boomDirection.x * boomLength,
+    Math.max(0.6, camTarget.y + boomDirection.y * boomLength),
+    camTarget.z + boomDirection.z * boomLength);
   if (S.shake > 0) {
-    camera.position.x += (Math.random() - 0.5) * S.shake;
-    camera.position.y += (Math.random() - 0.5) * S.shake;
+    // Do not shake the camera through nearby cover.
+    const shake = CAMERA_PREF.reduceShake || boomLength < length - 0.05 ? 0 : S.shake;
+    camera.position.x += (Math.random() - 0.5) * shake;
+    camera.position.y += (Math.random() - 0.5) * shake;
     S.shake = Math.max(0, S.shake - dt * 1.6);
   }
   camera.lookAt(camTarget.x + rx, camTarget.y + ru - 0.1, camTarget.z + rz);

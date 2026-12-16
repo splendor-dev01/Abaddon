@@ -2,7 +2,7 @@
 // (fire, aim, reload, switch, drop, pick up), aim assist, the weapon and armour HUD, the loadout screen, items on the
 // street, supply depots, bots that shoot, armour drawn on every character. The authority (rules.ts) decides every shot,
 // hit, round and piece of armour: this file asks and draws.
-import { shieldFace, shieldPoint } from '../combat/shields-fx';
+import { shieldPoint } from '../combat/shields-fx';
 import { copTargets } from '../vehicles/puppets';
 import { buildGunHud, drawGunHud, drawReticle } from '../ui/gunhud';
 import * as T from 'three';
@@ -24,6 +24,11 @@ import { buildingAt } from '../world/collision';
 import { alarm, shootPeds, PED_SHOT, pedHuman, PEDS } from '../crowds/peds';
 import { killCam } from '../combat/killcam';
 import { SHOULDER } from '../camera/follow';
+import { AIM_VIEW } from '../camera/aim-view';
+import { clearSight } from '../camera/boom';
+import { smgPressure, smgShotPressure, smgRecoil } from '../combat/smg-presentation';
+import { riflePressure, rifleShotPressure, rifleRecoil } from '../combat/rifle-presentation';
+import { machinegunPressure, machinegunShotPressure, machinegunRecoil } from '../combat/machinegun-presentation';
 import {
   ARMORS,
   ARMOR_IDS,
@@ -52,8 +57,12 @@ const G = {
   pred: { id: '', m: -1, sentAt: 0 }, // rounds in the magazine as this client counts them while firing
   dryT: 0,
   adsT: 0,
-  savedDist: 0,
-  savedFov: 0,
+  smgPressure: 0,
+  smgShots: 0,
+  riflePressure: 0,
+  rifleShots: 0,
+  lmgPressure: 0,
+  lmgShots: 0,
   faceT: 0, // keep facing the aim for a moment after a shot
   hitT: 0,
   killT: 0,
@@ -62,9 +71,17 @@ const G = {
   loadoutSent: false,
   tapT: 0,
   selPending: 0, // a slot change asked for: the drawn weapon wins over the view until then
+  selTarget: null as string | null,
+  selAck: false,
+  predEpoch: 0,
+  equipSeq: 0,
 };
-const selPending = () => performance.now() / 1000 < G.selPending;
+const selPending = () => G.selTarget !== null;
 const byCw = new Map<string, any>();
+type PendingShot = { epoch: number; id: string; fighter: any; weapon: any; target: any; to: T.Vector3; rayA: T.Vector3; rayB: T.Vector3; civ: boolean; damage: number; aimed: boolean };
+const shotPending = new WeakMap<object, PendingShot>();
+const reloadPending = new WeakMap<object, { fighter: any; rel: any }>();
+const equipPending = new WeakMap<object, number>();
 const local = () => !!G.link && G.link.kind === 'local';
 const myKit = () => {
   const p: any = G.v && G.v.players[G.me];
@@ -100,6 +117,7 @@ export function initGunplay() {
 
 /* ---------------------------------------------------------------- per frame (from citywar.updCityWar) */
 export function updGunplay(v: View, L: Link, fighters: Map<string, any>, dt: number) {
+  if ((G.link && G.link !== L) || !L.connected) { G.selTarget = null; G.selAck = false; G.selPending = 0; G.pred.id = ''; G.predEpoch++; }
   G.v = v;
   G.link = L;
   G.me = L.me;
@@ -115,6 +133,7 @@ export function updGunplay(v: View, L: Link, fighters: Map<string, any>, dt: num
     // W4: the shield up, if any (shields-fx draws it; attacks.ts and the shots below use it)
     f.shu = p.st === 'ACTIVE' ? p.shu || '' : '';
     const id = p.st === 'ACTIVE' || p.st === 'IMPRISONED' ? (p.st === 'IMPRISONED' ? '' : p.w || '') : '';
+    if (mine && G.selAck && G.selTarget !== null && id === G.selTarget) { G.selTarget = null; G.selAck = false; G.selPending = 0; }
     if (!mine || !selPending()) holdWeapon(f, id);
     const g = gunState(f);
     // shots: the counter moved (the player's own shots are drawn when fired, not again here)
@@ -122,25 +141,37 @@ export function updGunplay(v: View, L: Link, fighters: Map<string, any>, dt: num
     if ((p.sh || 0) !== f.cwSh) {
       const n = Math.min(3, (p.sh || 0) - f.cwSh);
       f.cwSh = p.sh || 0;
-      if (!mine && n > 0 && g.held) {
+      if (!mine && n > 0 && g.held && (!p.shW || p.shW === g.id)) {
         const t = p.shT ? byCw.get(p.shT) || (p.shT === L.me ? player : null) : null;
         const to = t ? new T.Vector3(t.x, groundAt(t.x, t.z) + 1.25, t.z) : null;
         // W4: a gun shield stopped them: the rounds glance off its face
-        if (t && (p.shB || 0) > 0) for (let i = 0; i < n; i++) gunFired(f, shieldPoint(t, f.x, f.z), false, true);
-        else for (let i = 0; i < n; i++) gunFired(f, to, (p.shH || 0) > 0);
+        if (t && (p.shB || 0) > 0) for (let i = 0; i < n; i++) gunFired(f, shieldPoint(t, f.x, f.z), false, true, !!p.se);
+        else for (let i = 0; i < n; i++) gunFired(f, to, (p.shH || 0) > 0, false, !!p.se);
         alarm(f.x, f.z, 45, 9);
         f.gunRaiseT = 2.5;
         if (t) f.yaw = f.tyaw = Math.atan2(t.x - f.x, t.z - f.z);
         if (t === player && (p.shH || 0) > 0) S.shake = Math.max(S.shake, 0.08);
       }
     }
-    // reloads others start (the player's own start when asked)
+    // Reloads are keyed by authority start time, including late observers and interrupted/restarted reloads.
     if (!mine) {
-      if (p.rl && !f.cwRl && g.held) {
+      if (p.rl && g.held && (!f.cwRl || f.cwReloadN !== p.rln || f.cwReloadAt !== p.rla)) {
         const w = WEAPONS[g.id];
-        if (w && w.mag) gunReload(f, w.perShell ? w.perShell * 4 : w.reload, w.perShell ? 4 : 1);
+        if (w && w.mag) {
+          gunReload(f, w.perShell ? w.perShell * w.mag : w.reload, w.perShell ? w.mag : 1, !!p.se);
+          if (g.rel && Number.isFinite(p.rla)) {
+            const age = Math.max(0, Math.min(g.rel.dur, v.now - p.rla));
+            g.rel.t = age;
+            // Never replay insertion or magazine sounds from before this observer saw the reload.
+            while (g.rel.cursor < g.rel.cues.length && g.rel.cues[g.rel.cursor].at <= age) g.rel.cursor++;
+          }
+        }
       }
+      if (!p.rl && f.cwRl && g.rel) g.rel = null;
+      if (g.id === 'rpg' && g.held?.war && !g.rel) g.held.war.visible = !p.se;
       f.cwRl = p.rl;
+      f.cwReloadAt = p.rla;
+      f.cwReloadN = p.rln;
     }
     // aim: towards the last target, else the way they face
     if (!mine) {
@@ -169,7 +200,7 @@ function playerGuns(v: View, me: any, dt: number) {
   const f = player;
   const id = inHandOf(k);
   const w = WEAPONS[id];
-  const fire = !!(w && w.mag) && me.st === 'ACTIVE' && !f.inPrison && S.mode === 'play';
+  const fire = !!G.link?.connected && !!(w && w.mag) && me.st === 'ACTIVE' && !f.inPrison && !me.veh && DRIVE.phase === 'foot' && S.mode === 'play';
   GUN_IN.firearm = fire;
   GUN_IN.slots = k ? [-1, 0, 1, 2].filter((s) => s < 0 || k.w[s]).length : 1;
   // send a loadout picked in the menu, while the window after entering the city is open
@@ -181,10 +212,15 @@ function playerGuns(v: View, me: any, dt: number) {
   // carried weight and aiming slow the player
   const kg = k ? loadKg(k.lo) : 0;
   MOVE_MUL.v = (k ? speedFactor(kg) : 1) * (w ? w.move || 1 : 1) * (GUN_IN.ads && fire ? 0.55 : 1);
+  G.smgPressure = smgPressure(G.smgPressure, dt);
+  if (id !== 'smg') { G.smgPressure = 0; G.smgShots = 0; }
+  G.riflePressure = riflePressure(G.riflePressure, dt);
+  if (id !== 'rifle') { G.riflePressure = 0; G.rifleShots = 0; }
+  G.lmgPressure = machinegunPressure(G.lmgPressure, dt);
+  if (id !== 'lmg') { G.lmgPressure = 0; G.lmgShots = 0; }
   if (!fire) {
     GUN_IN.fire = GUN_IN.tap = false;
     if (GUN_IN.ads) GUN_IN.ads = false;
-    adsCamera(false, '', dt);
     SHOULDER.side = 0.7;
     SHOULDER.up = 0;
     f.gunRaise = false;
@@ -194,9 +230,15 @@ function playerGuns(v: View, me: any, dt: number) {
   const a = k.ammo[id] || { m: 0, r: 0 };
   // rounds as this client counts them: the authority's count, less shots it has not answered yet
   const now = performance.now() / 1000;
-  if (G.pred.id !== id || now - G.pred.sentAt > 0.5 || a.m > G.pred.m) G.pred = { id, m: a.m, sentAt: G.pred.id === id ? G.pred.sentAt : 0 };
+  if (G.pred.id !== id) G.predEpoch++;
+  if (G.pred.id !== id || now - G.pred.sentAt > 0.5 || (id !== 'smg' && id !== 'rifle' && id !== 'lmg' && a.m > G.pred.m)) G.pred = { id, m: a.m, sentAt: G.pred.id === id ? G.pred.sentAt : 0 };
+  // Correct local presentation after a reload or authority correction; remote ammo is not exposed.
+  if (id === 'pistol' && !g.rel && g.slideBack <= 0) g.slideLocked = G.pred.m <= 0;
+  if (id === 'rpg' && g.held?.war && !g.rel) g.held.war.visible = Math.min(a.m, G.pred.m) > 0;
   G.cool -= dt;
   const reloading = !!g.rel || v.now < (k.rel || 0);
+  // A tube-fed reload can be interrupted as soon as the authority has credited a shell.
+  const canInterrupt = !!w.perShell && reloading && a.m > 0;
   GUN_IN.reloading = reloading;
   GUN_IN.canReload = !reloading && a.r > 0 && a.m < (w.mag || 0);
   GUN_IN.scope = id === 'sniper';
@@ -208,10 +250,10 @@ function playerGuns(v: View, me: any, dt: number) {
   }
   G.tapT -= dt;
   const want = GUN_IN.fire || G.tapT > 0;
-  if (!want) G.pressed = false;
+  if (!want) { G.pressed = false; if (G.smgPressure < 0.05) G.smgShots = 0; if (G.riflePressure < 0.05) G.rifleShots = 0; if (G.lmgPressure < 0.05) G.lmgShots = 0; }
   if (G.cool < -dt) G.cool = -dt; // no shots banked while the trigger was not held
   // as many shots as the rate allows in this frame (a slow frame must not slow the weapon), at most three
-  for (let n = 0; n < 3 && want && G.cool <= 0 && !reloading && g.draw <= 0 && (w.auto || !G.pressed || G.tapT > 0); n++) {
+  for (let n = 0; n < 3 && want && !selPending() && G.cool <= 0 && (!reloading || canInterrupt) && g.draw <= 0 && (w.auto || !G.pressed || G.tapT > 0); n++) {
     G.pressed = true;
     G.tapT = 0;
     if (G.pred.m <= 0) {
@@ -222,6 +264,7 @@ function playerGuns(v: View, me: any, dt: number) {
       }
       break;
     }
+    if (canInterrupt) g.rel = null;
     shoot(f, w, id);
     if (!w.auto) break;
   }
@@ -245,7 +288,8 @@ function playerGuns(v: View, me: any, dt: number) {
   g.aimDir.y = Math.max(-0.6, Math.min(0.6, g.aimDir.y));
   g.aimDir.normalize();
   g.ads = GUN_IN.ads;
-  adsCamera(GUN_IN.ads, id, dt);
+  AIM_VIEW.requested = GUN_IN.ads;
+  AIM_VIEW.scope = id === 'sniper';
 }
 const _ap = new T.Vector3(),
   _ao = new T.Vector3();
@@ -254,7 +298,7 @@ function aimPoint(out: T.Vector3, range: number) {
   camera.getWorldPosition(_ao);
   camera.getWorldDirection(_cf);
   // start the ray at the character, so a wall behind the camera or the player's own body never counts
-  const t0 = Math.max(1, Math.hypot(player.x - _ao.x, player.z - _ao.z));
+  const t0 = 0.1;
   const max = Math.min(120, range + t0);
   for (let t = t0; t < max; t += 0.5 + t * 0.03) {
     out.copy(_ao).addScaledVector(_cf, t);
@@ -276,6 +320,7 @@ function pickTarget(w: any): any {
     const ang = _tv.angleTo(_cf);
     const lim = assist + Math.min(0.25, 0.9 / Math.max(2, d)); // close targets are easier to catch
     if (ang > lim) continue;
+    if (!targetVisible(g.x, groundAt(g.x, g.z) + 1.2, g.z)) continue;
     const score = ang + d * 0.002;
     if (score < bs) {
       bs = score;
@@ -289,6 +334,7 @@ function pickTarget(w: any): any {
     _tv.set(g.x - camera.position.x, groundAt(g.x, g.z) + 0.9 - camera.position.y, g.z - camera.position.z);
     const ang = _tv.angleTo(_cf);
     if (ang > assist + Math.min(0.3, 1.6 / Math.max(2, d))) continue;
+    if (!targetVisible(g.x, groundAt(g.x, g.z) + 0.9, g.z)) continue;
     const score = ang + d * 0.002 + 0.02; // a person in the crosshair wins over the car behind them
     if (score < bs) {
       bs = score;
@@ -296,6 +342,14 @@ function pickTarget(w: any): any {
     }
   }
   return best;
+}
+const sightFrom = { x: 0, y: 0, z: 0 }, sightTo = { x: 0, y: 0, z: 0 };
+function targetVisible(x: number, y: number, z: number) {
+  sightTo.x = x; sightTo.y = y; sightTo.z = z;
+  sightFrom.x = camera.position.x; sightFrom.y = camera.position.y; sightFrom.z = camera.position.z;
+  if (!clearSight(sightFrom, sightTo, buildingAt)) return false;
+  sightFrom.x = player.x; sightFrom.y = (player.y || 0) + 1.45; sightFrom.z = player.z;
+  return clearSight(sightFrom, sightTo, buildingAt);
 }
 const _cops: { cw: string; x: number; z: number }[] = [];
 function shoot(f, w: any, id: string) {
@@ -321,39 +375,46 @@ function shoot(f, w: any, id: string) {
   camera.getWorldPosition(_mf);
   camera.getWorldDirection(_cf);
   _mf.addScaledVector(_cf, Math.max(1, Math.hypot(f.x - _mf.x, f.z - _mf.z)));
-  const civ = shootPeds(f, _mf, t ? to! : _mt, (w.dmg || 15) * (w.pellets > 1 ? w.pellets * 0.6 : 1));
-  // gunfire empties the street around the shooter
-  alarm(f.x, f.z, 45, 9);
-  const L = G.link!;
-  if (civ) {
-    // the bullet stopped in a passer-by: it reaches no one behind them
-    gunFiredSoon(f, civ, true);
-    // W1: a kill or a head shot plays the bullet camera, for the shooter alone
-    if (PED_SHOT.kill || PED_SHOT.zone === 'head') {
-      const p = PED_SHOT.ped;
-      const pv = new T.Vector3();
-      killCam(muzzleOf(f), p ? pedHuman(p) : null, () => pv.set(p.x, groundAt(p.x, p.z), p.z), PED_SHOT.zone, PED_SHOT.zone === 'head' ? 'HEADSHOT' : 'KILL SHOT');
-    }
-    G.hitT = 0.18;
-    cam.pitch = clamp(cam.pitch - w.recoil * (GUN_IN.ads ? 0.6 : 1), 0.05, 1.1);
-    cam.yaw += (Math.random() - 0.5) * w.recoil * 0.5;
-    S.shake = Math.max(S.shake, 0.025 + w.recoil * 0.2);
-    // the round is still spent: the authority counts it (a shot at nobody)
-    L.send({ t: 'shoot', ry: +ry.toFixed(3), ...(GUN_IN.ads ? { aim: true } : {}) });
+  const damage = (w.dmg || 15) * (w.pellets > 1 ? w.pellets * 0.6 : 1);
+  const rayA = _mf.clone(), rayB = (t ? to : _mt).clone();
+  // Probe without harming the local crowd; damage and visuals happen only after acceptance.
+  const civ = !!shootPeds(f, rayA, rayB, damage, false);
+  const command = { t: 'shoot' as const, ...(!civ && t ? { to: t.cw } : {}), ry: +ry.toFixed(3), ...(GUN_IN.ads ? { aim: true } : {}) };
+  shotPending.set(command, { epoch: G.predEpoch, id, fighter: f, weapon: w, target: t, to: to.clone(), rayA, rayB, civ, damage, aimed: GUN_IN.ads });
+  G.link!.send(command);
+
+}
+function shotRecoil(w: any, id: string, aimed = GUN_IN.ads) {
+  if (id === 'lmg') {
+    G.lmgPressure = machinegunShotPressure(G.lmgPressure);
+    const recoil = machinegunRecoil(G.lmgPressure, aimed, ++G.lmgShots);
+    cam.pitch = clamp(cam.pitch - recoil.pitch, 0.05, 1.1); cam.yaw += recoil.yaw;
+    S.shake = Math.max(S.shake, .022 + G.lmgPressure * .018); return;
+  }
+  if (id === 'rifle') {
+    G.riflePressure = rifleShotPressure(G.riflePressure);
+    const recoil = rifleRecoil(G.riflePressure, aimed, ++G.rifleShots);
+    cam.pitch = clamp(cam.pitch - recoil.pitch, 0.05, 1.1);
+    cam.yaw += recoil.yaw;
+    S.shake = Math.max(S.shake, 0.018 + G.riflePressure * 0.014);
     return;
   }
-  const r: any = L.send({ t: 'shoot', ...(t ? { to: t.cw } : {}), ry: +ry.toFixed(3), ...(GUN_IN.ads ? { aim: true } : {}) });
-  // the shot is drawn now (the authority answers within a round trip); in solo play its answer is immediate
-  // W4: at a raised gun shield facing us, the round glances off it (the authority's answer, or the same rule online)
-  if (t && ((r && r.a && r.a.blk) || (!r && shieldFace(t, f.x, f.z, 'g')))) gunFiredSoon(f, shieldPoint(t, f.x, f.z), false, true);
-  else gunFiredSoon(f, to, !!(r && r.a && r.a.hits));
-  // the camera kicks up and sideways with the weapon's recoil
-  cam.pitch = clamp(cam.pitch - w.recoil * (GUN_IN.ads ? 0.6 : 1), 0.05, 1.1);
+  if (id === 'smg') {
+    G.smgPressure = smgShotPressure(G.smgPressure);
+    const recoil = smgRecoil(G.smgPressure, aimed, ++G.smgShots);
+    cam.pitch = clamp(cam.pitch - recoil.pitch, 0.05, 1.1);
+    cam.yaw += recoil.yaw;
+    S.shake = Math.max(S.shake, 0.014 + G.smgPressure * 0.012);
+    return;
+  }
+  cam.pitch = clamp(cam.pitch - w.recoil * (aimed ? 0.6 : 1), 0.05, 1.1);
   cam.yaw += (Math.random() - 0.5) * w.recoil * 0.5;
   S.shake = Math.max(S.shake, 0.025 + w.recoil * 0.2);
 }
 const _mf = new T.Vector3(),
   _mt = new T.Vector3();
+// Associate launch acknowledgements with the firing-time muzzle even if the player switches weapons in transit.
+const launcherPending = new WeakMap<object, { from: T.Vector3; to: T.Vector3; fighter: any; sentAt: number }>();
 /** N7: the GL-40 sends the point under the crosshair; the authority flies the round and decides the blast. */
 function lob(f, w: any) {
   aimPoint(_mt, w.range);
@@ -363,13 +424,11 @@ function lob(f, w: any) {
   G.cool = w.rate;
   G.pred.m--;
   G.pred.sentAt = performance.now() / 1000;
-  G.link!.send({ t: 'shoot', ry: +ry.toFixed(3), x: +_mt.x.toFixed(1), z: +_mt.z.toFixed(1) });
-  gunFiredSoon(f, _mt, false);
-  const rk = w.id === 'rpg';
-  launchFx(_mf.set(f.x + Math.sin(ry) * (rk ? 0.9 : 0.6), groundAt(f.x, f.z) + (rk ? 1.6 : 1.45), f.z + Math.cos(ry) * (rk ? 0.9 : 0.6)), _mt, rk ? 'rpg' : 'gl');
-  alarm(f.x, f.z, rk ? 90 : 70, 12);
-  cam.pitch = clamp(cam.pitch - w.recoil, 0.05, 1.1);
-  S.shake = Math.max(S.shake, rk ? 0.22 : 0.12);
+  const command = { t: 'shoot' as const, ry: +ry.toFixed(3), x: +_mt.x.toFixed(1), z: +_mt.z.toFixed(1) };
+  launcherPending.set(command, { from: muzzleOf(f).clone(), to: _mt.clone(), fighter: f, sentAt: performance.now() / 1000 });
+  shotPending.set(command, { epoch: G.predEpoch, id: w.id, fighter: f, weapon: w, target: null, to: _mt.clone(), rayA: _mt.clone(), rayB: _mt.clone(), civ: false, damage: 0, aimed: GUN_IN.ads });
+  // Both launchers wait for the authority before playing a shot or creating a projectile.
+  G.link!.send(command);
 }
 /** W5: throw a frag grenade at the point under the crosshair (at most 30 m). The authority counts the grenades, flies
  *  it and bursts it on its fuse; this sends the throw and plays it. Returns why not, '' when thrown, null when the
@@ -411,9 +470,49 @@ export function throwGrenade(): string | null {
 /** The authority's answer to one of the player's weapon commands. */
 export function gunResult(c: any, r: any) {
   if (c.t === 'shoot') {
+    const pendingShot = shotPending.get(c);
     if (!r.ok) {
-      if (r.why === 'empty') G.pred.m = 0;
+      if (pendingShot && G.predEpoch === pendingShot.epoch && G.pred.id === pendingShot.id) {
+        if (r.why === 'empty') G.pred.m = 0;
+        else G.pred.m = Math.min(pendingShot.weapon.mag, G.pred.m + 1);
+      }
+      shotPending.delete(c);
+      launcherPending.delete(c);
       return;
+    }
+    if (pendingShot && pendingShot.weapon.cls !== 'launcher') {
+      const { fighter, id, weapon, target, to, rayA, rayB, civ, damage } = pendingShot;
+      const civilianHit = civ ? shootPeds(fighter, rayA, rayB, damage) : null;
+      if (civilianHit) {
+        if (PED_SHOT.kill || PED_SHOT.zone === 'head') {
+          const p = PED_SHOT.ped, pv = new T.Vector3();
+          killCam(muzzleOf(fighter), p ? pedHuman(p) : null, () => pv.set(p.x, groundAt(p.x, p.z), p.z), PED_SHOT.zone, PED_SHOT.zone === 'head' ? 'HEADSHOT' : 'KILL SHOT');
+        }
+        G.hitT = .18;
+      }
+      alarm(fighter.x, fighter.z, 45, 9);
+      // A late acknowledgement must never fire the newly equipped weapon.
+      if (fighter === player && fighter.gs?.id === id) {
+        const empty = id === 'pistol' && r.a?.m === 0;
+        if (civilianHit) gunFiredSoon(fighter, civilianHit, true, false, empty);
+        else if (target && r.a?.blk) gunFiredSoon(fighter, shieldPoint(target, fighter.x, fighter.z), false, true, empty);
+        else gunFiredSoon(fighter, to, !!r.a?.hits, false, empty);
+        shotRecoil(weapon, id, pendingShot.aimed);
+      }
+    }
+    if ((r.a?.k === 'gl' || r.a?.k === 'rpg') && r.a.shell && player && Number.isFinite(r.a.x) && Number.isFinite(r.a.z)) {
+      // Acknowledged projectiles use the actual server-selected endpoint and flight time; no speculative blast.
+      const to = new T.Vector3(r.a.x, groundAt(r.a.x, r.a.z), r.a.z);
+      const pending = launcherPending.get(c);
+      const duration = Number.isFinite(r.a.t) ? Math.max(.1, r.a.t - (pending ? performance.now() / 1000 - pending.sentAt : 0)) : undefined;
+      launchFx(pending?.from || muzzleOf(player).clone(), to, r.a.k, duration);
+      if (pending?.fighter === player && player.gs?.id === r.a.k) {
+        gunFiredSoon(player, pending.to, false);
+        alarm(player.x, player.z, r.a.k === 'rpg' ? 90 : 70, 12);
+        cam.pitch = clamp(cam.pitch - WEAPONS[r.a.k].recoil, 0.05, 1.1);
+        S.shake = Math.max(S.shake, r.a.k === 'rpg' ? .22 : .12);
+      }
+      launcherPending.delete(c);
     }
     if (r.a && r.a.hits > 0) {
       G.hitT = 0.18;
@@ -428,22 +527,25 @@ export function gunResult(c: any, r: any) {
         }
       }
     }
-    if (r.a && typeof r.a.m === 'number') G.pred.m = Math.min(G.pred.m, r.a.m);
+    if (pendingShot && G.predEpoch === pendingShot.epoch && G.pred.id === pendingShot.id && r.a && typeof r.a.m === 'number') G.pred.m = Math.min(G.pred.m, r.a.m);
+    shotPending.delete(c);
   }
-  if (c.t === 'reload' && !r.ok && player && player.gs) player.gs.rel = null;
-  if (c.t === 'equip' && !r.ok) G.selPending = 0;
+  if (c.t === 'reload') { const q = reloadPending.get(c); if (!r.ok && q?.fighter.gs?.rel === q.rel) q.fighter.gs.rel = null; reloadPending.delete(c); }
+  if (c.t === 'equip') { const seq = equipPending.get(c); if (seq === G.equipSeq) { if (!r.ok) { G.selPending = 0; G.selTarget = null; G.selAck = false; } else G.selAck = true; } equipPending.delete(c); }
 }
 function startReload(k: any, id: string) {
   const w = WEAPONS[id];
   const a = k.ammo[id];
   if (!w || !w.mag || !a || a.m >= w.mag || a.r <= 0 || (player.gs && player.gs.rel)) return;
   const shells = w.perShell ? Math.min(w.mag - a.m, a.r) : 1;
-  const r: any = G.link!.send({ t: 'reload' });
-  if (r && !r.ok) return;
-  gunReload(player, w.perShell ? w.perShell * shells : w.reload, shells);
+  const empty = (id === 'pistol' || id === 'smg' || id === 'rifle' || id === 'sniper') && (G.pred.id === id && G.pred.m >= 0 ? Math.min(a.m, G.pred.m) : a.m) <= 0;
+  gunReload(player, w.perShell ? w.perShell * shells : w.reload, shells, empty);
+  const command = { t: 'reload' as const };
+  reloadPending.set(command, { fighter: player, rel: player.gs?.rel });
+  G.link!.send(command);
 }
 function onKey(kind: string, arg?: number) {
-  if (!G.link || !player || S.mode !== 'play') return;
+  if (!G.link?.connected || !player || S.mode !== 'play') return;
   const k = myKit();
   if (!k) return;
   if (kind === 'reload') startReload(k, inHandOf(k));
@@ -457,39 +559,18 @@ function onKey(kind: string, arg?: number) {
 }
 function equip(k: any, s: number) {
   if (s >= 0 && !k.w[s]) return;
-  if (s === k.sel) return;
-  G.link!.send({ t: 'equip', s });
-  // draw it now; the authority's view follows
+  if (s === k.sel && !selPending()) return;
+  const command = { t: 'equip' as const, s };
+  const seq = ++G.equipSeq;
+  equipPending.set(command, seq);
+  G.selTarget = s >= 0 ? k.w[s] : '';
+  G.selAck = false;
   G.selPending = performance.now() / 1000 + 0.6;
+  const result: any = G.link!.send(command);
+  if (result && !result.ok) return;
+  // Draw immediately, but do not shoot until the authority confirms the selected weapon.
   holdWeapon(player, s >= 0 ? k.w[s] : '');
 }
-/** Aiming: the camera moves in over the shoulder; the marksman rifle looks through its scope. */
-function adsCamera(on: boolean, id: string, dt: number) {
-  const k = Math.min(1, dt * 10);
-  if (on) {
-    if (!G.savedDist) G.savedDist = cam.dist;
-    if (!G.savedFov) G.savedFov = camera.fov;
-    const scope = id === 'sniper';
-    cam.dist += ((scope ? 1.4 : 2.4) - cam.dist) * k;
-    const fov = scope ? G.savedFov * 0.32 : G.savedFov * 0.82;
-    camera.fov += (fov - camera.fov) * k;
-    camera.updateProjectionMatrix();
-    scopeEl.hidden = !scope;
-  } else if (G.savedDist) {
-    cam.dist += (G.savedDist - cam.dist) * k;
-    camera.fov += (G.savedFov - camera.fov) * k;
-    camera.updateProjectionMatrix();
-    scopeEl.hidden = true;
-    if (Math.abs(cam.dist - G.savedDist) < 0.05 && Math.abs(camera.fov - G.savedFov) < 0.2) {
-      cam.dist = G.savedDist;
-      camera.fov = G.savedFov;
-      camera.updateProjectionMatrix();
-      G.savedDist = 0;
-      G.savedFov = 0;
-    }
-  }
-}
-
 /* ---------------------------------------------------------------- bots (solo play) */
 /** W6: a Destroyer bot with nobody to fight shoots at people in the street now and then. Its rounds go to the authority
  *  like anyone's (ammunition, heat); the passer-by it hits is hurt the same way a player's round hurts one. */
