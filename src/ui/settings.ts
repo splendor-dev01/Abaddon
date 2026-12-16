@@ -1,4 +1,5 @@
 import { HX, setHudClassic } from './hud2';
+import { CAMERA_PREF, saveCameraPreferences } from '../camera/preferences';
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 import { CLIPS, setClipsOn } from '../share/clips';
 import { renderer, scene, sun } from '../core/renderer';
@@ -39,6 +40,8 @@ export function syncSettings() {
   $('sTodL').textContent = fmtTime(ENV.tod);
   $('sAuto').checked = ENV.auto;
   $('sStats').checked = ENV.stats;
+  $('sLeftShoulder').checked = CAMERA_PREF.leftShoulder;
+  $('sReduceShake').checked = CAMERA_PREF.reduceShake;
   $('sClips').checked = CLIPS.on;
   ($('sHudClassic') as HTMLInputElement).checked = !HX.on;
   ($('sClips') as HTMLInputElement).disabled = !CLIPS.ok;
@@ -79,6 +82,8 @@ GOV.onQuality = () => {
   applyQuality();
   syncSettings();
 };
+$('sLeftShoulder').addEventListener('change', (e) => { CAMERA_PREF.leftShoulder = (e.target as HTMLInputElement).checked; saveCameraPreferences(); });
+$('sReduceShake').addEventListener('change', (e) => { CAMERA_PREF.reduceShake = (e.target as HTMLInputElement).checked; saveCameraPreferences(); });
 $('sHudClassic').addEventListener('change', (e) => setHudClassic((e.target as HTMLInputElement).checked));
 $('sClips').addEventListener('change', (e) => setClipsOn((e.target as HTMLInputElement).checked));
 $('sStats').addEventListener('change', (e) => {

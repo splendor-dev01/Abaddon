@@ -499,7 +499,9 @@ export type Kit = {
   sel: number; // -1 fists, 0 melee, 1 sidearm, 2 primary
   ready: number; // time the weapon in hand can be used (drawing it)
   rel: number; // time the reload in progress completes (0: none)
-  relS: number; // when it started
+  relS: number; // last credited shell boundary (start for magazine reloads)
+  relAt?: number; // original reload start, for observer animation synchronization
+  relN?: number; // reload generation, distinct even when interrupted and restarted in one tick
   bud: number; // fire-rate budget (shots), refilled with time
   budT: number;
   worn: Record<string, number>; // armour id -> durability left
@@ -2690,11 +2692,11 @@ export class Authority {
     }
     if (w.perShell) {
       const n = Math.min(w.mag - a.m, a.r, Math.floor((Math.min(s.now, k.rel) - k.relS) / w.perShell + 1e-6));
-      if (s.now >= k.rel || interrupt) {
-        a.m += n;
-        a.r -= n;
-        k.rel = 0;
-      }
+      // Credit completed shells on each authority tick, retaining fractional progress for the next shell.
+      a.m += n;
+      a.r -= n;
+      k.relS += n * w.perShell;
+      if (s.now >= k.rel || interrupt || a.m >= w.mag || a.r <= 0) k.rel = 0;
       return;
     }
     if (s.now >= k.rel) {
@@ -2727,6 +2729,8 @@ export class Authority {
     if (a.m >= w.mag) return { ok: false, why: 'Magazine full.' };
     if (a.r <= 0) return { ok: false, why: 'No ammunition left. Restock at an armory or pick some up.' };
     k.relS = s.now;
+    k.relAt = s.now;
+    k.relN = (k.relN || 0) + 1;
     k.rel = s.now + (w.perShell ? w.perShell * Math.min(w.mag - a.m, a.r) : w.reload);
     return { ok: true, a: { until: k.rel } };
   }
@@ -2936,7 +2940,7 @@ export class Authority {
       this.tickPlayer(p);
       this.rest(p, dt);
       this.daily(p);
-      if (p.kit && p.kit.rel && s.now >= p.kit.rel) this.settleReload(p);
+      if (p.kit && p.kit.rel && (s.now >= p.kit.rel || WEAPONS[this.inHand(p)]?.perShell)) this.settleReload(p);
       if (p.job) this.tickJob(p);
       if (p.run) this.tickRun(p, dt);
     }
@@ -3410,9 +3414,12 @@ export class Authority {
         shT: k.shT,
         shH: k.shH,
         shW: k.shW,
+        // Visible empty-action state only; exact ammunition remains private to its owner.
+        se: (this.inHand(p) === 'pistol' || this.inHand(p) === 'smg' || this.inHand(p) === 'rifle' || this.inHand(p) === 'sniper' || this.inHand(p) === 'rpg') && (k.ammo[this.inHand(p)]?.m ?? 0) === 0,
         ...(k.shB ? { shB: k.shB } : {}),
         ...shieldView(this as any, p, own),
         rl: k.rel ? 1 : 0,
+        ...(k.rel ? { rla: k.relAt ?? k.relS, rln: k.relN || 0 } : {}),
         ar: Object.keys(k.worn),
         ...(own
           ? {

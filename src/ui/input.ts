@@ -114,6 +114,7 @@ cv.addEventListener(
 );
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === cv;
+  if (!locked) { GUN_IN.fire = false; GUN_IN.ads = false; }
 });
 // touch
 (function () {

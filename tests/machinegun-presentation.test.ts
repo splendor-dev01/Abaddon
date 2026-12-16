@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {machinegunPressure,machinegunShotPressure,machinegunRecoil,machinegunReload} from '../src/combat/machinegun-presentation.ts';
+import {reloadCues,advanceReloadCues} from '../src/combat/reload-cues.ts';
+import {WEAPONS,loadKg,speedFactor,spreadOf} from '../src/conflict/arms.ts';
+let p=0;for(let i=0;i<20;i++){p=machinegunShotPressure(machinegunPressure(p,.075));}assert.ok(p>.7&&p<=1);assert.ok(machinegunRecoil(p,false,1).pitch>machinegunRecoil(0,false,1).pitch);assert.ok(machinegunRecoil(p,true,1).pitch<machinegunRecoil(p,false,1).pitch);assert.ok(machinegunRecoil(p,false,1).yaw*machinegunRecoil(p,false,2).yaw<0);assert.ok(machinegunPressure(p,3)<.01);
+let a=1,b=1;for(let i=0;i<30;i++)a=machinegunPressure(a,1/30);for(let i=0;i<120;i++)b=machinegunPressure(b,1/120);assert.ok(Math.abs(a-b)<1e-10);
+assert.equal(machinegunReload(0).cover,0);assert.equal(machinegunReload(.3).cover,1);assert.equal(machinegunReload(.45).box,false);assert.equal(machinegunReload(.45).belt,false);assert.equal(machinegunReload(.7).box,true);assert.equal(machinegunReload(.7).belt,true);assert.equal(machinegunReload(1).cover,0);
+const cues=reloadCues('lmg',4.6,1);assert.deepEqual(cues.map(x=>x.sound),['bolt','magout','magin','bolt']);assert.equal(advanceReloadCues(cues,0,5).sounds.length,4);assert.equal(advanceReloadCues(cues,4,9).sounds.length,0);
+const lmg=WEAPONS.lmg,rifle=WEAPONS.rifle;assert.ok(speedFactor(loadKg({w:['bat','pistol','lmg'],a:[]}))*lmg.move < speedFactor(loadKg({w:['bat','pistol','rifle'],a:[]}))*rifle.move);assert.ok(spreadOf(lmg,false,true)>spreadOf(lmg,true,false));assert.equal(lmg.mag,100);assert.equal(lmg.rate,.075);
+console.log('HX-60 handling, movement, recoil, belt reload and cues passed');

@@ -241,6 +241,7 @@ function makeImpact(sr: number, k: string, seed: number): AudioBuffer {
 export function initGunSound(c: AudioContext) {
   if (ctx === c && street) return;
   ctx = c;
+  lastAt = -Infinity;
   const sr = c.sampleRate;
   for (const id in VOICES) BUF[id] = [0, 1, 2].map((s) => makeShot(sr, VOICES[id], id.length * 97 + s * 13));
   BUF.glass = [0, 1, 2].map((s) => makeGlass(sr, 501 + s * 7));
@@ -270,7 +271,7 @@ function panOf(x?: number, z?: number) {
 }
 /** Time scale for sounds (the bullet camera slows the world; the sounds it plays slow with it). */
 export const SND = { rate: 1 };
-let lastAt = 0;
+let lastAt = -Infinity;
 /**
  * Play one of the built sounds at a place. `vol` 0..1; far sounds are quieter, darker (air absorbs the highs) and
  * wetter (more of the street than of the gun), the way gunfire across a city really sounds.

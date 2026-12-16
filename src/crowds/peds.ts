@@ -287,7 +287,7 @@ const _sa = new T.Vector3(),
  */
 /** The last bullet tested against the crowd (for browser checks). */
 export const PED_SHOT = { a: [0, 0, 0], b: [0, 0, 0], near: 1e9, zone: '', kill: false, ped: null as any };
-export function shootPeds(att, a: T.Vector3, b: T.Vector3, dmg: number): T.Vector3 | null {
+export function shootPeds(att, a: T.Vector3, b: T.Vector3, dmg: number, apply = true): T.Vector3 | null {
   PED_SHOT.a = [a.x, a.y, a.z];
   PED_SHOT.b = [b.x, b.y, b.z];
   _sa.subVectors(b, a);
@@ -315,6 +315,7 @@ export function shootPeds(att, a: T.Vector3, b: T.Vector3, dmg: number): T.Vecto
     by = y;
   }
   if (!best) return null;
+  if (!apply) return _sb.set(a.x + _sa.x * bt, a.y + _sa.y * bt, a.z + _sa.z * bt);
   const p = best;
   const kx = _sa.x,
     kz = _sa.z,

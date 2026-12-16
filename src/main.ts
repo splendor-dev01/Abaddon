@@ -65,6 +65,7 @@ import './core/viewport';
 import './net/recruit';
 import * as T from 'three';
 import { updCamera } from './camera/camera';
+import { AIM_VIEW } from './camera/aim-view';
 import { fly, startFlyover } from './camera/flyover';
 import { pose } from './characters/pose';
 import { CORE_BASES, cullHumans, loadHumans, loadLaterBases, startCharacterDownloads } from './characters/humans';
@@ -415,6 +416,8 @@ function update(dt) {
   updLifeFx(sdt);
   updClips(dt, keys);
   updShowroom(dt);
+  // Gunplay renews its camera request every frame; stale/disconnected sessions cannot hold ADS.
+  AIM_VIEW.requested = false;
   updCityWar(sdt);
   updEmergency(sdt);
   let cpuStart = ENV.stats ? performance.now() : 0;
@@ -477,9 +480,15 @@ function update(dt) {
     }
   }
   if (S.mode === 'play') netTick(dt);
-  updCamera(dt);
+  updCamera(dt, KC.on);
   if (KC.on && (!player || player.dead > 0 || driving() || S.mode !== 'play')) cancelKillCam();
   updKillCam(dt);
+  // In tight cover the boom can put the lens inside the player's head. Keep other fighters
+  // visible, but hide the local body until the lens has room again (never during killcam).
+  if (S.mode === 'play' && !KC.on && !driving() && player && player.rig && player.rig.root.visible) {
+    const dx = camera.position.x - player.x, dy = camera.position.y - (player.y + 1.55), dz = camera.position.z - player.z;
+    if (dx * dx + dy * dy + dz * dz < 0.64) player.rig.root.visible = false;
+  }
   // in prison the city keeps streaming around the spot where the player was taken
   const fx = S.mode === 'flyover' ? { x: camera.position.x, z: camera.position.z } : player.inPrison ? CW.cityPos : player;
   updEnv(dt, player);

@@ -35,6 +35,8 @@ export default defineConfig(({ mode }) => {
     server: {
       host: true,
       allowedHosts: true,
+      // Asset sources and local research are not served modules; watching them can exhaust OS watchers.
+      watch: { ignored: ['**/.venv/**', '**/.cache/**', '**/assets-src/**', '**/google_drive/**', '**/trailer-delivery/**'] },
       // /admin/api owns the statistics, /api/track the traffic beacon — both belong to the City War server
       proxy: { '/admin/api': 'http://localhost:8787', '/api': 'http://localhost:8787' },
     },
