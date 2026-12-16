@@ -1,3 +1,4 @@
+import { gameAudioOutput } from '../share/audio-bus';
 // Driving in the game (docs/vehicles/VEHICLE_SYSTEM_DESIGN.md, stage V1): get into a parked sedan or taxi, drive it
 // with the physics in sim.ts (keyboard, gamepad or the touch controls in ui/controls.ts), crash into the city
 // (collide.ts), and get out again; the car then stays where it was left, solid and enterable.
@@ -548,7 +549,7 @@ function lockClick(good: boolean) {
   o.frequency.value = good ? 2400 : 180;
   g.gain.setValueAtTime(good ? 0.05 : 0.04, t);
   g.gain.exponentialRampToValueAtTime(0.0005, t + (good ? 0.05 : 0.12));
-  o.connect(g).connect(ctx.destination);
+  o.connect(g).connect(gameAudioOutput(ctx));
   o.start(t);
   o.stop(t + 0.15);
   lockCtx++;
@@ -632,7 +633,7 @@ export function alarmAt(x: number, z: number, secs = 20) {
     lp.type = 'lowpass';
     lp.frequency.value = 1800;
     g.gain.value = 0;
-    o.connect(lp).connect(g).connect(ctx.destination);
+    o.connect(lp).connect(g).connect(gameAudioOutput(ctx));
     o.start();
     lfo.start();
     o.stop(ctx.currentTime + secs);
@@ -1401,7 +1402,7 @@ function engine(rpm: number, cls: string, thr: number, on: boolean, cond = 100) 
     mix.gain.value = 0.5;
     o1.connect(lp);
     o2.connect(mix).connect(lp);
-    lp.connect(g).connect(ctx.destination);
+    lp.connect(g).connect(gameAudioOutput(ctx));
     o1.start();
     o2.start();
     eng = { o1, o2, g, lp };
@@ -1440,7 +1441,7 @@ function horn(on: boolean) {
       o.connect(lp);
       o.start();
     }
-    lp.connect(g).connect(ctx.destination);
+    lp.connect(g).connect(gameAudioOutput(ctx));
     hornNode = { g };
   }
   hornNode.g.gain.setTargetAtTime(on ? 0.06 : 0, ctx.currentTime, 0.015);
@@ -1460,7 +1461,7 @@ function crash(speed: number) {
   lp.frequency.value = 900 + speed * 120;
   const g = ctx.createGain();
   g.gain.setValueAtTime(Math.min(0.5, 0.06 + speed * 0.025), t);
-  s.connect(lp).connect(g).connect(ctx.destination);
+  s.connect(lp).connect(g).connect(gameAudioOutput(ctx));
   s.start(t);
 }
 /** For checks in the browser (window.__fl.DRIVE). */

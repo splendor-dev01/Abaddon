@@ -1,3 +1,4 @@
+import { gameAudioOutput } from '../share/audio-bus';
 // Dance emotes for the player (characters/dances.ts does the bodies): the Dance button and its picker, the T key,
 // the dance camera, a synthesized beat for each dance, and stopping as soon as the player moves, jumps, fights or
 // gets in a car. What the player dances goes out with their position (citywar.ts) so everyone near sees it.
@@ -315,7 +316,7 @@ const music = (() => {
       D = d;
       out = c.createGain();
       out.gain.value = 0.22;
-      out.connect(c.destination);
+      out.connect(gameAudioOutput(c));
       step = 0;
       next = c.currentTime + 0.06;
       timer = setInterval(tick, 25);

@@ -1,3 +1,4 @@
+import { gameAudioOutput } from '../share/audio-bus';
 // Police light bars and sirens, shared by every police car in the game: the one the player drives (fx.ts), units on
 // patrol and in pursuit, roadblocks (puppets.ts) and the cars answering a City War incident (citywar.ts, drawn as
 // puppets too).
@@ -225,8 +226,8 @@ function voice(ctx: AudioContext, id: string): Voice {
   o1.connect(mix);
   o2.connect(mix);
   mix.connect(sh).connect(hp).connect(bp).connect(lp).connect(g);
-  if (pan) g.connect(pan).connect(ctx.destination);
-  else g.connect(ctx.destination);
+  if (pan) g.connect(pan).connect(gameAudioOutput(ctx));
+  else g.connect(gameAudioOutput(ctx));
   o1.frequency.value = o2.frequency.value = 700;
   o1.start();
   o2.start();

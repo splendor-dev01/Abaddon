@@ -1,3 +1,4 @@
+import { gameAudioOutput } from '../share/audio-bus';
 // W9 on screen: a broke Hero's "Ask for help" button, and the people who walk up and hand over money. The authority
 // (donate.ts) decides who may ask, how many people give and how much; this only shows it. Each 'give' event sends one
 // passer-by (from the Hero's crowd if there is one, otherwise the nearest person on the street) over to the Hero:
@@ -198,7 +199,7 @@ function coin(f: any) {
     g.gain.setValueAtTime(0, t + at);
     g.gain.linearRampToValueAtTime(g0, t + at + 0.005);
     g.gain.exponentialRampToValueAtTime(0.001, t + at + 0.35);
-    o.connect(g).connect(c.destination);
+    o.connect(g).connect(gameAudioOutput(c));
     o.start(t + at);
     o.stop(t + at + 0.4);
   }

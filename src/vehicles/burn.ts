@@ -1,3 +1,4 @@
+import { gameAudioOutput } from '../share/audio-bus';
 // UI3: a car wrecked in a crash smokes, catches fire and blows up (docs/design/ABADDON_UI_REDESIGN.md).
 // The authority decides it (rules.ts vdmg starts the fuse, tickBurn sets off the blast and deals its damage); this
 // file only shows it: thick smoke from under the hood that grows darker, flames after a couple of seconds, then the
@@ -158,7 +159,7 @@ function boomSound(d: number) {
   const g = ctx.createGain();
   g.gain.setValueAtTime(vol, t);
   g.gain.exponentialRampToValueAtTime(0.001, t + 1.8);
-  src.connect(lp).connect(g).connect(ctx.destination);
+  src.connect(lp).connect(g).connect(gameAudioOutput(ctx));
   src.start(t);
   // the thump under it
   const o = ctx.createOscillator(),
@@ -167,7 +168,7 @@ function boomSound(d: number) {
   o.frequency.exponentialRampToValueAtTime(28, t + 0.9);
   og.gain.setValueAtTime(vol * 1.4, t);
   og.gain.exponentialRampToValueAtTime(0.001, t + 1);
-  o.connect(og).connect(ctx.destination);
+  o.connect(og).connect(gameAudioOutput(ctx));
   o.start(t);
   o.stop(t + 1.05);
 }

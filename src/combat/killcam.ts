@@ -1,3 +1,4 @@
+import { gameAudioOutput } from '../share/audio-bus';
 // W1: the bullet camera. When the player's own shot kills someone, or takes them in the head, the moment plays as a
 // short cinematic that only the shooter sees: the world slows nearly to a stop, the camera zooms in and rides beside
 // the bullet to the target, the target turns to an x-ray (a translucent body with the skeleton glowing through), the
@@ -277,7 +278,7 @@ function whoosh(dur: number) {
   g.gain.setValueAtTime(0.0001, t);
   g.gain.exponentialRampToValueAtTime(0.35, t + dur * 0.7);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  s.connect(bp).connect(g).connect(c.destination);
+  s.connect(bp).connect(g).connect(gameAudioOutput(c));
   s.start(t);
 }
 function heartbeat() {
@@ -292,7 +293,7 @@ function heartbeat() {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(at ? 0.35 : 0.5, t + 0.01);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
-    o.connect(g).connect(c.destination);
+    o.connect(g).connect(gameAudioOutput(c));
     o.start(t);
     o.stop(t + 0.22);
   }
@@ -315,7 +316,7 @@ function boneCrack() {
   hp.frequency.value = 1200;
   const g = c.createGain();
   g.gain.value = 0.45;
-  s.connect(hp).connect(g).connect(c.destination);
+  s.connect(hp).connect(g).connect(gameAudioOutput(c));
   s.start(t);
 }
 

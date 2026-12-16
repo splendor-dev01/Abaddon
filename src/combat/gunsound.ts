@@ -1,3 +1,4 @@
+import { gameAudioOutput } from '../share/audio-bus';
 // W1: gunfire, glass and impact sounds built from the physics of the real thing, not from recordings (no recording
 // with a licence that allows shipping it was available). Every sound is computed once into an AudioBuffer when the
 // audio context first exists, then played as a buffer: cheap at fire rate, and the same on every device.
@@ -253,7 +254,7 @@ export function initGunSound(c: AudioContext) {
   streetIn.gain.value = 1;
   const wetOut = c.createGain();
   wetOut.gain.value = 0.55;
-  streetIn.connect(street).connect(wetOut).connect(c.destination);
+  streetIn.connect(street).connect(wetOut).connect(gameAudioOutput(c));
 }
 export const gunSoundReady = () => !!street;
 
@@ -295,7 +296,7 @@ export function playAt(k: string, x?: number, z?: number, vol = 1, at = 0) {
   lp.frequency.value = Math.max(700, 18000 / (1 + d / 30));
   const p = c.createStereoPanner();
   p.pan.value = panOf(x, z);
-  s.connect(lp).connect(g).connect(p).connect(c.destination);
+  s.connect(lp).connect(g).connect(p).connect(gameAudioOutput(c));
   // the street: louder in proportion when far away
   const w = c.createGain();
   w.gain.value = vol * (v ? v.wet : 0.35) * Math.min(1.2, 0.35 + d / 60) * Math.min(1, 1 / (1 + d / 40));

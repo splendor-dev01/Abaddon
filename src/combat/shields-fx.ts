@@ -1,3 +1,4 @@
+import { gameAudioOutput } from '../share/audio-bus';
 // W4: what the shields look like and do on screen. The authority (conflict/shields.ts) decides every block; this file
 // draws the shields on whoever has one up (from the view's `shu`), the rounds glancing off a gun shield and dropping
 // to the street (where they stay), the clang of a fist on a combat shield, and the attacker's pain: they clutch the
@@ -305,7 +306,7 @@ function cry(c: AudioContext, vol: number, fem: boolean) {
   nf.frequency.value = 1500;
   nf.Q.value = 0.8;
   ns.connect(nf).connect(out);
-  out.connect(c.destination);
+  out.connect(gameAudioOutput(c));
   o.start(t0);
   lfo.start(t0);
   ns.start(t0);
