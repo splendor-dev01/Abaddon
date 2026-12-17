@@ -247,9 +247,9 @@ if (vRoof < 0.5) {
 }
 `;
 
-function patch(m: T.MeshStandardMaterial, box: boolean) {
+function patch(m: T.MeshStandardMaterial, box: boolean, uniforms = CITY) {
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, CITY);
+    Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = sh.vertexShader
       .replace(
         '#include <common>',
@@ -279,6 +279,11 @@ function patch(m: T.MeshStandardMaterial, box: boolean) {
 }
 
 export const WALLMAT = patch(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 }), false);
+/** Separate clock uniforms for an isolated scene. Detail textures remain shared with the city. */
+export function missionFacadeMaterial() {
+  const uniforms = { ...CITY, uLit:{value:.62}, uWin:{value:.85}, uShop:{value:.35}, uCrown:{value:.3} };
+  return patch(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 }), false, uniforms);
+}
 /** For the far shores' instanced boxes: wall coordinates from the instance scale, roofs left plain. */
 export function boxFacadeMaterial() {
   return patch(new T.MeshStandardMaterial({ vertexColors: false, roughness: 0.88, metalness: 0 }), true);
