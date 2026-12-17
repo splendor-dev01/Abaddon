@@ -1,0 +1,3 @@
+OVERWATCH // DUSK — HVAC AHU-01
+Source: user's interactive-threejs-rooftop-scene project, src/scene/props/hvac.ts and procedural materials. The user confirmed ownership of the project. Its included CREDITS.md offers the original scene assets under CC0 1.0 or MIT; this trial uses CC0 1.0.
+Exported from the scene with its GLB exporter; flattened and joined by material for the Solo-only trial. The EXT_materials_bump extension is not retained in the optimized version. No third-party scene asset was added.

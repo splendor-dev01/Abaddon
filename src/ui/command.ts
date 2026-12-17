@@ -167,10 +167,89 @@ function toCity(after?: () => void) {
   }
   $('cPlay').click();
 }
-// Solo / Live: pick how you play, then Play
+// Campaign entry is separate from the city. The campaign authority is not connected yet:
+// use unknown progress rather than inventing a fresh account or allowing unvalidated starts.
+let campaignOpening = false;
+let practiceOpening = false;
+let campaignUI: { update(p: import('../solo-operations/campaign-ui').CampaignProgress | null): void; setStatus(s: string): void; dispose(): void } | null = null;
+let campaignAbort: AbortController | null = null;
+let campaignGeneration = 0;
+function closeCampaign() {
+  campaignGeneration++; campaignAbort?.abort(); campaignAbort = null;
+  removeEventListener('abaddon-account', reloadCampaignProgress);
+  campaignUI?.dispose(); campaignUI = null;
+}
+async function reloadCampaignProgress() {
+  const ui = campaignUI; if (!ui) return;
+  const generation = ++campaignGeneration;
+  campaignAbort?.abort(); const controller = campaignAbort = new AbortController();
+  ui.update(null); ui.setStatus(signedIn() ? 'Loading campaign progress…' : 'Sign in to load campaign progress.');
+  if (!signedIn()) return;
+  try {
+    const { fetchCampaignProgress } = await import('../solo-operations/campaign-client');
+    const progress = await fetchCampaignProgress(controller.signal);
+    if (campaignGeneration !== generation || campaignUI !== ui) return;
+    ui.update(progress); ui.setStatus('');
+  } catch (error) {
+    if (campaignGeneration !== generation || campaignUI !== ui || controller.signal.aborted) return;
+    ui.setStatus(error instanceof Error ? error.message : 'Campaign progress is unavailable.');
+  }
+}
+async function openSoloOperations() {
+  if (campaignOpening || campaignUI) return;
+  campaignOpening = true;
+  const solo = $('mSolo') as HTMLButtonElement;
+  solo.disabled = true;
+  try {
+    const { mountCampaignUI } = await import('../solo-operations/campaign-ui');
+    if (S.mode !== 'command' || $('command').hidden) return;
+    campaignUI = mountCampaignUI(document.body, {
+      progress: null,
+      onBack: () => {
+        closeCampaign();
+        $('command').hidden = false;
+        (solo as HTMLButtonElement).focus();
+      },
+      onSoloCity: () => {
+        closeCampaign();
+        $('command').hidden = false; setPlayMode('solo'); renderCommand();
+        $('cPlay').focus();
+      },
+      onStart: () => { /* no mission is released without a trusted mission authority */ },
+      onPractice: async () => {
+        if (practiceOpening || !campaignUI) return;
+        practiceOpening = true;
+        const ui = campaignUI;
+        ui.setStatus('Loading offline practice…');
+        try {
+          const { launchPractice } = await import('../solo-operations/practice-mission');
+          if (campaignUI !== ui) return;
+          const operation = await launchPractice(() => {
+            if (campaignUI === ui) { const el = document.querySelector<HTMLElement>('.ops'); if (el) el.style.display = ''; ui.setStatus(''); }
+          });
+          if (campaignUI !== ui) { operation.dispose(); return; }
+          const el = document.querySelector<HTMLElement>('.ops'); if (el) el.style.display = 'none';
+          ui.setStatus('');
+        } catch (error) {
+          console.error('Practice unavailable', error);
+          if (campaignUI === ui) ui.setStatus('Practice could not be loaded. Please try again.');
+        } finally { practiceOpening = false; }
+      },
+    });
+    $('command').hidden = true;
+    addEventListener('abaddon-account', reloadCampaignProgress);
+    void reloadCampaignProgress();
+    document.querySelector<HTMLButtonElement>('.ops-back')?.focus();
+  } catch (error) {
+    console.error('Campaign failed to open', error);
+    alert('Solo Operations could not be opened. Please try again.');
+  } finally { campaignOpening = false; solo.disabled = false; }
+}
+// Live selection remains unchanged; the Solo button now opens campaign selection instead of the city.
 for (const b of Array.from(document.querySelectorAll<HTMLElement>('.hmode')))
   b.addEventListener('click', () => {
-    setPlayMode(b.dataset.m as 'solo' | 'live');
+    if (b.dataset.m === 'solo') { void openSoloOperations(); return; }
+    setPlayMode('live');
     renderCommand();
   });
 // today's featured plays (the same three as on the Play button's list), straight into one

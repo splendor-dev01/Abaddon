@@ -1,7 +1,7 @@
 // Split from the single-file prototype (reference/fault-line-nyc.html), behavior unchanged.
 // Module evaluation order mirrors the order of sections in the original single-file prototype.
 import { cwBanner } from './conflict/cwui';
-import { LOBBY } from './core/hooks';
+import { LOBBY, SOLO_MISSION } from './core/hooks';
 import { initReports } from './net/report';
 initReports();
 import { updPulse } from './conflict/pulse-ui';
@@ -324,7 +324,7 @@ function frame(now) {
     // the next slot; after a stall, start the schedule again from now
     nextFrame60 = now - nextFrame60 > FRAME_MS ? now + FRAME_MS : nextFrame60 + FRAME_MS;
   }
-  govern(now - last);
+  if (!SOLO_MISSION.current) govern(now - last);
   perfFrame(now - last, S.mode === 'play');
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
@@ -332,9 +332,9 @@ function frame(now) {
   const updateStart = prof ? performance.now() : 0;
   update(dt);
   if (prof) PERF.cpu.updateMs = performance.now() - updateStart;
-  capTextures(scene, now);
-  // static meshes give up their page-memory copy after their next draw (core/geofree.ts)
-  if (now - geoT > 3000) {
+  if (!SOLO_MISSION.current) capTextures(scene, now);
+  // City resources are unchanged during the mission; do not traverse them while it owns the frame.
+  if (!SOLO_MISSION.current && now - geoT > 3000) {
     geoT = now;
     sweepGeometry(scene);
   }
@@ -343,6 +343,7 @@ function frame(now) {
   if (prof) PERF.cpu.renderSubmitMs = performance.now() - renderStart;
 }
 function render() {
+  if (SOLO_MISSION.current) { renderer.info.reset(); SOLO_MISSION.current.render(); return; }
   renderer.info.reset(); // one aggregate for every pass of this frame, including shadows/post
   if (S.view === 'globe') {
     if (!LOBBY.cover) renderer.render(gScene, gCam);
@@ -368,6 +369,7 @@ function render() {
   }
 }
 function update(dt) {
+  if (SOLO_MISSION.current) { SOLO_MISSION.current.update(dt); return; }
   updStats(dt);
   if (S.view === 'globe') {
     if (!LOBBY.cover) updGlobe(dt);

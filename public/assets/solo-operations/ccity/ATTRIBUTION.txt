@@ -1,0 +1,4 @@
+CCity Building Set 1 by Neberkenezer
+Source: https://sketchfab.com/3d-models/ccity-building-set-1-a2d5c7bfcc2148fb8994864c43dfcc97
+License: Creative Commons Attribution 4.0 International, https://creativecommons.org/licenses/by/4.0/
+Changes: flattened and merged geometry for browser test; positioned and scaled in scene.
