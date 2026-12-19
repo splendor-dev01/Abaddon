@@ -14,6 +14,7 @@ import { FOOD } from './conflict/rules';
 import { CLIPS, clipFrame, clipNow, updClips } from './share/clips';
 import { sessionFrame, updSessionRecorder } from './share/session-ui';
 import './styles.css';
+import './city/living-world.css';
 import './ui/hud2.css';
 import './ui/cine.css';
 import './core/util';
@@ -125,6 +126,7 @@ import { PHONE_DEBUG, updPhone } from './ui/phone-ui';
 import { DANCE_DEBUG, updDanceUI } from './ui/dance-ui';
 import { renderShowroom, updShowroom } from './showroom/showroom';
 import { updControls } from './ui/controls';
+import { initLivingWorld, livingInfo, LIVING, preLivingUpdate, updLivingWorld } from './city/living-world';
 import { updVehHud } from './vehicles/hud';
 import { GOV, SHADOW, govern, shadowFrame } from './core/governor';
 import { buildBillboards, updBillboards } from './world/billboards';
@@ -250,6 +252,9 @@ async function boot() {
   await nextFrame();
   initTraffic();
   initPeds();
+  // The living-world layer attaches schedules, businesses and contextual activity to the existing city.
+  // It is initialized after the shared crowd pool so every nearby civilian can receive a stable identity.
+  initLivingWorld();
   setPlayer(
     mkFighter({
       type: 'player',
@@ -429,8 +434,10 @@ function update(dt) {
   updTraffic(sdt);
   if (ENV.stats) PERF.cpu.trafficMs = performance.now() - cpuStart;
   cpuStart = ENV.stats ? performance.now() : 0;
+  preLivingUpdate(sdt);
   updPeds(sdt, S.time);
   if (ENV.stats) PERF.cpu.pedsMs = performance.now() - cpuStart;
+  updLivingWorld(sdt);
   updFans(sdt);
   updParticles(sdt);
   updBlood(sdt);
@@ -563,6 +570,8 @@ window.__fl = {
   clipNow,
   SHADOW,
   LOOK,
+  LIVING,
+  livingInfo,
   T,
   renderCity,
   PARKED,
