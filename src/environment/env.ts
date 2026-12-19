@@ -22,11 +22,13 @@ function weakDesktop() {
   }
 }
 export const ENV = {
-  tod: 17.6,
+  // The reference keyframe is a wet blue-hour city. Keep that as the playable default while preserving the live clock
+  // and the weather controls: the pavement starts damp, the sky is overcast, and rain can still be toggled on.
+  tod: 18.15,
   auto: false,
   rain: false,
   /** overcast without rain: soft shadows, flat light */
-  cloudy: false,
+  cloudy: true,
   /** daylight sky-fill factor (1 under cloud, lower under a clear sky): updEnv, used by look.ts */
   fillK: 1,
   // high everywhere (phones get their own high profile below); the lighter mode after a lost 3D context starts low
@@ -249,15 +251,17 @@ scene.add(water);
 
 export const SUNV = new T.Vector3();
 export const C_SKY = {
-  dayTop: new T.Color('#3b76c9'),
-  dayHor: new T.Color('#c4dbf1'),
-  setTop: new T.Color('#2f477f'),
-  setHor: new T.Color('#ffa062'),
-  // Manhattan at night: no black sky; low cloud and haze lit orange-brown by the city
-  nightTop: new T.Color('#0a0e18'),
-  nightHor: new T.Color('#3a3034'),
-  rainTop: new T.Color('#5d6672'),
-  rainHor: new T.Color('#9ba4ae'),
+  // Blue-hour palette from the approved target: teal cloud ceiling, a desaturated green-grey horizon, and warm
+  // sodium light reserved for windows, shopfronts and signals rather than the whole sky.
+  dayTop: new T.Color('#4d7891'),
+  dayHor: new T.Color('#b7c8c4'),
+  setTop: new T.Color('#245563'),
+  setHor: new T.Color('#789a98'),
+  // Manhattan at night: no black sky; low cloud and haze keep the city readable.
+  nightTop: new T.Color('#081b22'),
+  nightHor: new T.Color('#203c40'),
+  rainTop: new T.Color('#3e606b'),
+  rainHor: new T.Color('#91a9a6'),
 };
 
 export function sunVec(tod, out) {

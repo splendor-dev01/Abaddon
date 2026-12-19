@@ -93,7 +93,7 @@ import { CW, initCityWar, updCityWar } from './conflict/citywar';
 import { BW, TS } from './data/nyc';
 import { ENV, QUAL, sky, stars, updEnv, updRain } from './environment/env';
 import { LOOK, initLook, renderCity } from './environment/look';
-import { DIST, buildDistrict, claimBuildings, loadDistrict, updDistrict } from './world/district';
+import { DIST, buildDistrict, claimBuildings, inDistrict, loadDistrict, updDistrict } from './world/district';
 import { buildGlobe, gCam, gScene, setGlobeClock, updGlobe } from './globe/globe';
 import { indexNodes, initStaging } from './navigation/nav';
 import { netTick } from './net/multiplayer';
@@ -130,6 +130,7 @@ import { initLivingWorld, livingInfo, LIVING, preLivingUpdate, updLivingWorld } 
 import { updVehHud } from './vehicles/hud';
 import { GOV, SHADOW, govern, shadowFrame } from './core/governor';
 import { buildBillboards, updBillboards } from './world/billboards';
+import { buildReferenceVisuals, referenceVisualInfo } from './city/reference-visuals';
 import { buildBuildings, initFacades } from './world/buildings';
 import { BLD, LODB, pushOut } from './world/collision';
 import { core, coreMat, ringMat } from './world/coreMarker';
@@ -194,10 +195,20 @@ async function boot() {
   buildFurniture();
   buildBillboards();
   buildFiller();
+  // Art-direct the existing data-driven city toward the approved wet blue-hour reference: a real procedural
+  // waterfront axis and bridge landmark, not a PNG overlay or replacement environment.
+  buildReferenceVisuals();
+  // __fl is created before boot starts so diagnostics are available to the loader; refresh the snapshot once the
+  // landmark group has actually been attached.
+  if (window.__fl) window.__fl.REFERENCE_LOOK = referenceVisualInfo();
   setProg(0.26, 'Raising the skyline beyond Midtown');
   await nextFrame();
+  // The street district replaces the same footprints with its authored sidewalks/facades. The global skyline LOD is
+  // otherwise still drawn over those walls, causing depth-buffer stipple where two building shells occupy one facade.
+  // Keep the tallest skyline outside the authoritative district and let district hi/lo/detail versions own the inside.
+  const farSource = DIST.on ? LODB.filter((b) => !inDistrict(b.cx, b.cz)) : LODB;
   const farChunks = [];
-  for (let i = 0; i < LODB.length; i += 600) farChunks.push(LODB.slice(i, i + 600));
+  for (let i = 0; i < farSource.length; i += 600) farChunks.push(farSource.slice(i, i + 600));
   await chunked(
     farChunks,
     (ch) => {
@@ -634,6 +645,7 @@ window.__fl = {
   VFX: VFX_DEBUG,
   BURN: BURN_DEBUG,
   PUP: PUPPET_DEBUG,
+  REFERENCE_LOOK: referenceVisualInfo(),
   TRADE,
   SH,
   KEY,
