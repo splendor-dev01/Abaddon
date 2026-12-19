@@ -31,11 +31,13 @@ CITY.tStone.value = detailTex('concrete_wall_003', () => (CITY.uDetailK.value = 
 /** Construction types (aSty.x). */
 export const K = { BRICK: 0, STONE: 1, CURTAIN: 2, RIBBON: 3, POSTWAR: 4 };
 const PAL: Record<number, string[]> = {
-  [K.BRICK]: ['#7d4031', '#8a4a37', '#6f3b2e', '#965540', '#a0624a', '#7a5242', '#b07a5a', '#c49a72', '#d2c3a8', '#5d3a2e'],
-  [K.STONE]: ['#c8bca4', '#b9ad94', '#d4cbb6', '#a89c86', '#e0d8c6', '#9d978c'],
-  [K.CURTAIN]: ['#2b3540', '#33403f', '#3d3a36', '#4a5058', '#1f2328', '#5a6470'],
-  [K.RIBBON]: ['#9da3a8', '#c2c0b8', '#6f767e', '#d8d6ce', '#4a4f55'],
-  [K.POSTWAR]: ['#b8b2a6', '#a29d94', '#c9c3b5', '#8d8880', '#d6d0c2'],
+  // Reference-directed construction palette: dark red/brown pre-war brick against cool blue-green glass and
+  // weathered masonry. Window light supplies the contrast at blue hour; the walls themselves stay moody.
+  [K.BRICK]: ['#63302f', '#713633', '#5a2c2e', '#82413a', '#8f4b3d', '#4d292c', '#75453c', '#96584a', '#5f3b36', '#3f2528'],
+  [K.STONE]: ['#8c928f', '#7e8787', '#a1a39b', '#707b7d', '#b0aaa0', '#626f73'],
+  [K.CURTAIN]: ['#1d3440', '#24424c', '#2b4a50', '#385760', '#162830', '#41616a'],
+  [K.RIBBON]: ['#68787d', '#8e9b9b', '#52666d', '#a9b2ad', '#3d535b'],
+  [K.POSTWAR]: ['#8d928d', '#747e80', '#a3a49b', '#646f73', '#b4afa1'],
 };
 const PALC: Record<number, T.Color[]> = {};
 for (const k in PAL) PALC[k] = PAL[k].map((h) => new T.Color(h));
@@ -48,7 +50,10 @@ export function cityStyle(b: { id: number; h: number; v: number }): CityStyle {
   const h = b.h,
     v = b.v;
   let kind: number;
+  // The reference avenue is framed by pre-war brick blocks, not an endless field of identical grey boxes. Preserve
+  // the real footprint/height data and modern towers, but give shorter non-modern buildings a strong brick bias.
   if (v === 2 || v === 3 || v === 6) kind = h >= 30 ? (r() < 0.68 ? K.CURTAIN : K.RIBBON) : K.POSTWAR;
+  else if (h < 48 && r() < 0.68) kind = K.BRICK;
   else if (v === 0 || v === 5) kind = h > 110 ? K.STONE : K.BRICK;
   else kind = h > 90 ? (r() < 0.5 ? K.RIBBON : K.STONE) : r() < 0.6 ? K.STONE : K.POSTWAR;
   const pal = PALC[kind];
@@ -127,122 +132,79 @@ const GLSL_FACADE = /* glsl */ `
 float cfG = 0.0, cfM = 0.0; vec3 cfE = vec3(0.0);
 if (vRoof < 0.5) {
   float kind = vSty.x, top = vSty.y, wr = vSty.z, tsel = vSty.w;
-  float fh = vFac.x, bay = vFac.y, gf = vFac.z, seed = vFac.w;
+  float fh = max(vFac.x, 0.1), bay = vFac.y, gf = vFac.z, seed = vFac.w;
   vec2 p = vMUv;
   bool glassy = kind > 1.5 && kind < 3.5;
-  // real brick / stone structure near the camera, faded out before its texels get smaller than a pixel
-  vec2 duv = p / 3.0;
-  float tw = length(fwidth(duv));
-  float dk = (1.0 - smoothstep(0.012, 0.07, tw)) * uDetailK * (glassy ? 0.0 : 0.75);
-  vec3 dtx = kind < 0.5 ? texture2D(tBrick, duv).rgb : texture2D(tStone, duv).rgb;
-  diffuseColor.rgb *= mix(vec3(1.0), dtx * 2.0, dk);
-  // weathering: broad blotches and rain streaks, grime at the base
-  diffuseColor.rgb *= 0.9 + 0.2 * cfNoise(p / vec2(11.0, 17.0) + seed * 7.0);
-  diffuseColor.rgb *= 0.94 + 0.06 * cfNoise(vec2(p.x * 1.3, p.y * 0.05) + seed * 3.0);
-  diffuseColor.rgb *= 0.72 + 0.28 * smoothstep(0.0, 2.2, p.y);
-  float par = top - 1.0;
-  float fy = (p.y - gf) / fh, fx = p.x / bay;
-  vec2 cell = floor(vec2(fx, fy)), f = fract(vec2(fx, fy));
-  float wx = fwidth(fx), wy = fwidth(fy);
-  float far = smoothstep(0.25, 0.6, max(wx, wy));
-  float upper = step(gf, p.y) * (1.0 - smoothstep(par - 0.6, par - 0.3, p.y));
-  float g = 0.0, cover = 0.0, frm = 0.0, edge = 0.0;
-  if (!glassy) {
-    float x0 = 0.5 - wr * 0.5, x1 = 0.5 + wr * 0.5, y0 = 0.3, y1 = 0.84;
-    g = cfBox(f.x, x0, x1, wx) * cfBox(f.y, y0, y1, wy);
-    float fr = cfBox(f.x, x0 - 0.045, x1 + 0.045, wx) * cfBox(f.y, y0 - 0.06, y1 + 0.035, wy);
-    frm = fr - g;
-    // reveal: shadow along the top and one side of the opening
-    edge = g * (1.0 - smoothstep(0.0, 0.07, min(y1 - f.y, f.x - x0)));
-    cover = wr * (y1 - y0);
-    // sash bar for older buildings
-    if (kind < 1.5) frm = max(frm, g * (1.0 - cfBox(f.y, 0.0, 0.565, wy) * 1.0 - cfBox(f.y, 0.59, 1.0, wy)) * (1.0 - far));
-  } else if (kind < 2.5) {
-    float mull = 1.0 - cfBox(f.x, 0.035, 0.965, wx);
-    float spand = 1.0 - cfBox(f.y, 0.26, 0.995, wy);
-    g = (1.0 - mull) * (1.0 - spand);
-    frm = mull;
-    cover = 0.93 * 0.735;
-  } else {
-    float band = cfBox(f.y, 0.36, 0.9, wy);
-    float mull = 1.0 - cfBox(f.x, 0.025, 0.975, wx);
-    g = band * (1.0 - mull);
-    frm = band * mull;
-    cover = 0.95 * 0.54;
-  }
-  g = mix(g, cover, far) * upper;
-  frm = frm * (1.0 - far) * upper;
-  edge *= (1.0 - far) * upper;
-  // stone belt course over the shopfronts of masonry buildings
-  if (!glassy && gf > 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.58, 0.5), cfBox(p.y, gf - 0.05, gf + 0.4, fwidth(p.y)) * (kind < 0.5 ? 1.0 : 0.0));
-  // a room behind every window
-  float r = cfH(cell + seed * 31.0);
-  float rf = cfH(vec2(cell.y, seed * 13.0));
-  // offices empty out after work: whole floors stay lit for cleaning crews and late shifts
-  float on = glassy ? step(rf, uLit * 0.55) * step(0.12, r) : step(r, uLit);
-  vec3 warm = mix(vec3(1.0, 0.56, 0.26), vec3(1.0, 0.76, 0.5), cfH(cell * 1.7 + seed));
-  vec3 cool = mix(vec3(0.72, 0.84, 1.0), vec3(1.0, 0.96, 0.9), cfH(cell * 2.3 + seed));
-  float tv = step(0.93, cfH(cell * 4.1 + seed));
-  vec3 lc = glassy ? cool : mix(warm, cool, step(0.8, cfH(cell * 3.1 + seed)));
-  lc = mix(lc, vec3(0.35, 0.5, 1.0) * 0.6, tv * (glassy ? 0.0 : 1.0));
-  float br = 0.3 + 0.7 * cfH(cell * 5.3 + seed);
-  // curtains / blinds drawn in some homes, ceiling light brighter at the top
-  float blind = glassy ? 0.0 : step(0.55, cfH(cell * 7.7 + seed)) * (1.0 - far);
-  float shade = mix(1.0, 0.35 + 0.65 * smoothstep(0.3, 0.75, f.y), blind);
-  vec3 room = lc * br * shade * (0.55 + 0.45 * smoothstep(0.2, 0.95, f.y)) * on * (glassy ? 0.7 : 1.0);
-  // windows stay individual points of light down to a fraction of a pixel (a night skyline is a field of lights, not
-  // a grey wall); only far below that do they fade to a dimmed average
-  vec3 avg = (glassy ? vec3(0.85, 0.9, 1.0) * 0.23 : vec3(1.0, 0.68, 0.42)) * uLit * 0.3;
-  room = mix(room, avg, smoothstep(1.5, 4.0, max(wx, wy)));
-  // glass by day: dark, reflective; offices tinted and coated
-  vec3 gc = glassy ? cfGlassTint(tsel) : vec3(0.03, 0.035, 0.045);
-  vec3 fc = glassy ? vec3(0.32, 0.34, 0.36) : (tsel > 0.55 ? vec3(0.72, 0.71, 0.68) : vec3(0.05, 0.05, 0.05));
-  diffuseColor.rgb = mix(diffuseColor.rgb, fc, frm);
-  diffuseColor.rgb = mix(diffuseColor.rgb, gc * (1.0 - 0.6 * edge), g);
-  cfE += room * g * (1.0 - 0.75 * edge) * uWin * 2.4;
+  // The facade is deliberately low frequency. Per-pixel shelf/product hashes looked like white static in a large
+  // city view on software/mobile renderers; one stable colour per window cell gives the same readable skyline cue.
+  float bayW = abs(bay);
+  float fy = (p.y - gf) / fh;
+  float fx = p.x / max(bayW, 0.001);
+  vec2 f = fract(vec2(fx, fy));
+  // A window cell becomes smaller than a pixel long before a building leaves the view. Sampling a new hash in
+  // every pixel at that point produces the familiar white salt-and-pepper facade. Fade the cell pattern to a broad
+  // wall tone using the actual screen footprint instead of letting the hash alias.
+  float cellFoot = max(fwidth(fx), fwidth(fy));
+  float cellDetail = 1.0 - smoothstep(0.6, 1.8, cellFoot);
+  float upper = step(gf, p.y) * step(p.y, top - 0.35);
+  float xHalf = glassy ? 0.45 : min(0.48, max(0.2, wr * 0.5));
+  float y0 = glassy ? 0.16 : 0.25;
+  float y1 = glassy ? 0.92 : 0.82;
+  float xIn = smoothstep(0.0, 0.025, xHalf - abs(f.x - 0.5));
+  float yIn = smoothstep(0.0, 0.035, min(f.y - y0, y1 - f.y));
+  float g = xIn * yIn * upper * step(0.25, bayW) * cellDetail;
+  float frame = (1.0 - xIn) * yIn * upper * step(0.25, bayW) * cellDetail;
+  frame += xIn * (1.0 - yIn) * upper * step(0.25, bayW) * cellDetail;
+  // Solid wall and weathering stay broad so brick remains brick at every distance.
+  diffuseColor.rgb *= 0.92 + 0.12 * cfNoise(p / vec2(17.0, 23.0) + seed * 5.0);
+  diffuseColor.rgb *= 0.74 + 0.26 * smoothstep(0.0, 2.2, p.y);
+  float broadOn = 0.46 + 0.08 * sin(seed * 23.0 + p.y * 0.17 + p.x * 0.013);
+  // Keep lighting continuous at the screen-space limit. A hash per room is attractive up close but turns into white
+  // salt when a whole floor is sampled by a handful of pixels.
+  float on = broadOn;
+  float tone = 0.5 + 0.2 * sin(seed * 17.0 + p.y * 0.11);
+  vec3 warm = mix(vec3(0.78, 0.31, 0.09), vec3(1.0, 0.62, 0.24), tone);
+  vec3 cool = mix(vec3(0.24, 0.48, 0.62), vec3(0.62, 0.78, 0.88), tone);
+  vec3 room = (glassy ? cool : mix(warm, cool, step(0.82, tone))) * (0.62 + 0.22 * tone) * on;
+  room *= 0.72 + 0.28 * smoothstep(y0, y1, f.y);
+  vec3 gc = glassy ? cfGlassTint(tsel) : vec3(0.025, 0.032, 0.045);
+  vec3 fc = glassy ? vec3(0.30, 0.34, 0.37) : vec3(0.06, 0.055, 0.05);
+  diffuseColor.rgb = mix(diffuseColor.rgb, fc, frame * 0.9);
+  diffuseColor.rgb = mix(diffuseColor.rgb, gc, g);
+  cfE += room * g * uWin * 0.46;
   cfG = g;
-  cfM = glassy ? 0.75 * g + 0.6 * frm : 0.0;
-  // ground floor: storefronts under sign bands
+  // Keep distant panes as rough blue glass instead of a near-mirror. Low-resolution HDR reflections were the
+  // remaining source of white pinpricks after the window masks themselves were made deterministic.
+  cfM = glassy ? 0.12 * g + 0.08 * frame : 0.0;
+
+  // Ground-floor shop glazing and sign bands: one broad colour per bay, no fine product pattern.
   if (gf > 0.5 && p.y < gf) {
-    float sx = p.x / 7.5, sid = floor(sx), sf = fract(sx), sw = fwidth(sx), yw = fwidth(p.y);
-    float gl = cfBox(p.y, 0.4, gf - 1.4, yw) * cfBox(sf, 0.05, 0.95, sw);
-    gl *= 1.0 - (1.0 - cfBox(fract(p.x / 2.5), 0.03, 0.97, fwidth(p.x / 2.5))) * (1.0 - far);
-    float sign = cfBox(p.y, gf - 1.25, gf - 0.35, yw) * cfBox(sf, 0.06, 0.94, sw);
+    float sx = p.x / 7.5, sid = floor(sx), sf = fract(sx);
+    float gl = smoothstep(0.0, 0.08, p.y - 0.4) * smoothstep(0.0, 0.08, gf - 1.4 - p.y);
+    gl *= smoothstep(0.02, 0.08, sf) * smoothstep(0.02, 0.08, 0.95 - sf);
+    float sign = smoothstep(0.0, 0.06, p.y - (gf - 1.25)) * smoothstep(0.0, 0.06, (gf - 0.35) - p.y);
+    sign *= smoothstep(0.05, 0.1, sf) * smoothstep(0.05, 0.1, 0.94 - sf);
     float hs = cfH(vec2(sid, seed * 19.0));
     vec3 sc = hs < 0.2 ? vec3(0.5, 0.05, 0.04) : hs < 0.35 ? vec3(0.04, 0.12, 0.35) : hs < 0.5 ? vec3(0.04, 0.22, 0.08) : hs < 0.6 ? vec3(0.65, 0.45, 0.05) : hs < 0.75 ? vec3(0.08) : vec3(0.75, 0.72, 0.66);
+    // Shader storefront lettering is intentionally omitted at this distance; the authored district keeps its real sign
+    // meshes where they are close enough to resolve. Repeating sign pixels here were another source of salt noise.
+    float shopDetail = 0.0;
+    sign *= shopDetail;
+    gl *= shopDetail;
     diffuseColor.rgb = mix(diffuseColor.rgb, sc, sign);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.04, 0.04, 0.045), gl);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.035, 0.045, 0.06), gl);
     float open = step(cfH(vec2(sid, seed * 5.0 + 1.0)), uShop);
-    vec3 shopL = mix(vec3(1.0, 0.86, 0.66), vec3(0.92, 0.96, 1.0), step(0.6, cfH(vec2(sid, 3.0 + seed))));
-    // A low-cost display behind the glass, not an enterable interior: shelves and varied
-    // product silhouettes use the existing wall shader and add no objects or draw calls.
-    // Filter to an average at a distance to avoid flickering on sub-pixel shelves.
-    float row = floor((p.y - 0.4) / 0.52), ry = fract((p.y - 0.4) / 0.52);
-    float col = floor(p.x / 0.32), rx = fract(p.x / 0.32);
-    float product = step(0.08, rx) * step(rx, 0.87) * step(0.12, ry) * step(ry, 0.76);
-    float pr = cfH(vec2(col + sid * 13.0, row + seed * 31.0));
-    vec3 pack = mix(vec3(0.52, 0.46, 0.38), mix(vec3(0.32, 0.43, 0.38), vec3(0.65, 0.49, 0.35), pr), 0.75);
-    float shelf = 1.0 - smoothstep(0.05, 0.11, ry);
-    vec3 display = mix(vec3(0.16, 0.17, 0.17), pack, product);
-    display = mix(display, vec3(0.11), shelf);
-    float displayFar = smoothstep(0.18, 0.5, max(fwidth(p.x / 0.32), fwidth(p.y / 0.52)));
-    display = mix(display, vec3(0.32, 0.31, 0.28), displayFar);
-    cfE += shopL * display * gl * open * mix(0.25, 1.2, uWin);
-    cfE += sc * sign * open * 1.6 * uWin;
+    vec3 shopL = mix(vec3(1.0, 0.68, 0.3), vec3(0.7, 0.84, 0.96), step(0.6, cfH(vec2(sid, 3.0 + seed))));
+    cfE += shopL * vec3(0.16, 0.18, 0.16) * gl * open * mix(0.18, 0.55, uWin);
+    cfE += sc * sign * open * 0.3 * uWin;
     cfG = max(cfG, gl);
   }
-  // parapet cap
-  diffuseColor.rgb *= 1.0 - 0.4 * cfBox(p.y, top - 0.3, top + 1.0, fwidth(p.y));
-  // tower tops at night: floodlit crowns on masonry towers, a thin LED line on some glass ones
+  diffuseColor.rgb *= 1.0 - 0.32 * smoothstep(top - 0.35, top + 0.5, p.y);
   if (top > 150.0) {
     float hc = cfH(vec2(seed, 7.0));
-    vec3 cc = cfH(vec2(seed, 9.0)) < 0.6 ? vec3(1.0, 0.85, 0.6) : vec3(0.75, 0.85, 1.0);
-    if (!glassy && hc < 0.6) {
-      float k = smoothstep(top - 35.0, top, p.y);
-      cfE += cc * (diffuseColor.rgb * 1.3 + 0.03) * k * k * uCrown;
-    } else if (glassy && hc < 0.35) {
-      cfE += cc * cfBox(p.y, top - 2.2, top - 1.3, fwidth(p.y)) * uCrown * 0.9;
-    }
+    vec3 cc = cfH(vec2(seed, 9.0)) < 0.6 ? vec3(1.0, 0.78, 0.48) : vec3(0.65, 0.8, 1.0);
+    if (!glassy && hc < 0.6) cfE += cc * (diffuseColor.rgb * 0.8 + 0.02) * smoothstep(top - 35.0, top, p.y) * uCrown;
+    else if (glassy && hc < 0.35) cfE += cc * smoothstep(top - 2.2, top - 1.3, p.y) * uCrown * 0.5;
   }
 }
 `;
@@ -270,7 +232,7 @@ function patch(m: T.MeshStandardMaterial, box: boolean, uniforms = CITY) {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\n' + GLSL_COMMON)
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + GLSL_FACADE)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.05, cfG);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.42, cfG);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = max(metalnessFactor, cfM);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += cfE;');
   };
@@ -278,15 +240,15 @@ function patch(m: T.MeshStandardMaterial, box: boolean, uniforms = CITY) {
   return m;
 }
 
-export const WALLMAT = patch(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 }), false);
+export const WALLMAT = patch(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0, envMapIntensity: 0.22 }), false);
 /** Separate clock uniforms for an isolated scene. Detail textures remain shared with the city. */
 export function missionFacadeMaterial() {
   const uniforms = { ...CITY, uLit:{value:.62}, uWin:{value:.85}, uShop:{value:.35}, uCrown:{value:.3} };
-  return patch(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 }), false, uniforms);
+  return patch(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0, envMapIntensity: 0.22 }), false, uniforms);
 }
 /** For the far shores' instanced boxes: wall coordinates from the instance scale, roofs left plain. */
 export function boxFacadeMaterial() {
-  return patch(new T.MeshStandardMaterial({ vertexColors: false, roughness: 0.88, metalness: 0 }), true);
+  return patch(new T.MeshStandardMaterial({ vertexColors: false, roughness: 0.88, metalness: 0, envMapIntensity: 0.18 }), true);
 }
 
 /** Share of lit rooms by hour: evening peak, late-night low, a morning rise. */

@@ -157,12 +157,26 @@ export function* buildBuildingsSteps(data: StreetData, idx: BuildingIndex, light
 
 function facadeMaterials() {
   const mats: Record<string, T.Material> = {};
+  // Flat walls are viewed across hundreds of metres. Omit every scanned map here: their high-frequency diffuse,
+  // normal and packed roughness texels turn distant facade bands into black/white stipple on software/mobile GPUs.
+  // Hero geometry still receives the full PBR set below.
+  const flatPbr = (id: string, o: any = {}) => {
+    const m = pbr(id, { ...o, envI: o.envI ?? 0.16 });
+    m.map = null;
+    m.normalMap = null;
+    m.aoMap = null;
+    m.roughnessMap = null;
+    m.metalnessMap = null;
+    m.normalScale.set(0, 0);
+    m.needsUpdate = true;
+    return flatFacadeMaterial(m);
+  };
   for (const id of BRICKS_OLD.concat([BRICK_NEW])) {
     mats['brick:' + id] = pbr(id, { normal: 1.2 });
-    mats['flat:' + id] = flatFacadeMaterial(pbr(id, { normal: 1.0 }));
+    mats['flat:' + id] = flatPbr(id);
   }
   mats.stone = pbr('concrete_wall_003', { normal: 0.8, scale: 0.6 });
-  mats['flat:stone'] = flatFacadeMaterial(pbr('concrete_wall_003', { normal: 0.8 }));
+  mats['flat:stone'] = flatPbr('concrete_wall_003');
   mats.cornice = plain(0.55, 0.35);
   mats.frame = plain(0.42, 0.1);
   mats.metal = plain(0.5, 0.7);
@@ -264,7 +278,18 @@ function opening(B: (k: string, ex?: any) => MeshBuilder, e: Edge, st: Style, wa
   const g = B('glass', WIN_EX);
   const gd = fd - 0.01;
   const ex = { aWin: [opts.seed, opts.lit ?? 0, opts.shop ? 1 : 0, opts.cover ?? 0], aWsz: [w, h], aRight: [e.tx, 0, e.tz] };
-  g.quad(P(e, u0, y0, gd), P(e, u1, y0, gd), P(e, u1, y1, gd), P(e, u0, y1, gd), nn, [0, 0, w, 0, w, h, 0, h], [1, 1, 1], ex, {
+  // Encode the room's broad colour in the pane vertices. This is deliberately low-frequency: the original fragment
+  // interior mapper could alias into white noise on software/mobile renderers, while a solid pane still reads as lit
+  // at street distance and leaves the real frames, sills and awnings to provide the detail.
+  const warm = (Math.abs(Math.floor(opts.seed * 17.0)) % 3) !== 0;
+  const pane = opts.lit
+    ? opts.shop
+      ? lin(0xffb45e, 0.74)
+      : warm
+        ? lin(0xffc477, 0.62)
+        : lin(0x86b9d1, 0.5)
+    : lin(0x102737, 0.92);
+  g.quad(P(e, u0, y0, gd), P(e, u1, y0, gd), P(e, u1, y1, gd), P(e, u0, y1, gd), nn, [0, 0, w, 0, w, h, 0, h], pane, ex, {
     aWuv: [
       [0, 0],
       [1, 0],
@@ -606,48 +631,45 @@ function flatFacadeMaterial(m: T.MeshStandardMaterial) {
         '#include <common>',
         `#include <common>
         varying vec4 vFac; varying vec2 vMUv; uniform float uNightF;
-        float fh1(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`,
+        `,
       )
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
-        float winMask = 0.0; vec3 winCol = vec3(0.0); float winEdge = 0.0;
-        float bayW = abs(vFac.y);
-        if (vFac.y > 0.0 && vMUv.y < vFac.z) {
-          // street frontage ground floor: shop glass under a dark sign band
-          float gy = vMUv.y, top = vFac.z - 0.33;
-          float glass = step(0.45, gy) * step(gy, top - 1.4) * step(0.08, fract(vMUv.x / 1.8));
-          float band = step(top - 1.3, gy) * step(gy, top - 0.35);
-          float shopLit = step(0.25, fh1(vec2(floor(vMUv.x / 7.0), vFac.w * 17.0)));
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03), glass);
-          diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.08), vec3(0.5, 0.1, 0.08), fh1(vec2(floor(vMUv.x / 7.0), 3.0))), band);
-          winMask = glass; winCol = vec3(1.0, 0.92, 0.8) * 2.2 * shopLit * mix(0.15, 1.0, uNightF);
-        }
-        if (bayW > 0.0 && vMUv.y > vFac.z) {
-          float fy = (vMUv.y - vFac.z) / vFac.x, fx = vMUv.x / bayW;
-          vec2 cell = floor(vec2(fx, fy)), f = fract(vec2(fx, fy));
-          float ww = 0.44, wy0 = 0.27, wy1 = 0.82;
-          vec2 dw = vec2(abs(f.x - 0.5) - ww * 0.5, max(wy0 - f.y, f.y - wy1));
-          float inside = step(dw.x, 0.0) * step(dw.y, 0.0);
-          // reveal shadow on the upper and left inner edges, sill highlight below
-          float edge = inside * (1.0 - smoothstep(0.0, 0.05, min(-dw.x, -dw.y)));
-          float rnd = fh1(cell + vFac.w * 31.0);
-          float lit = step(0.6, rnd);
-          vec3 room = mix(vec3(0.015, 0.018, 0.024), mix(vec3(1.0, 0.68, 0.38), vec3(1.0, 0.82, 0.6), fh1(cell * 1.7)) * 1.6, lit);
-          room *= 0.6 + 0.4 * smoothstep(wy0, wy1, f.y);
-          winMask = inside; winEdge = edge; winCol = room * mix(0.02, 1.0, uNightF);
-          float sill = step(abs(f.x - 0.5), ww * 0.5 + 0.03) * step(abs(f.y - (wy0 - 0.02)), 0.02);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.58, 0.54), sill);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02), inside);
-        }`,
+        // Use broad, continuous room tones. The former shelf/product ray detail and per-room hash aliasing were the
+        // source of white stipple on wide storefront rows in software and mobile renderers.
+        float winMask = 0.0; vec3 winCol = vec3(0.0);
+        float bayW = abs(vFac.y), hasBays = step(0.1, vFac.y);
+        float fy = (vMUv.y - vFac.z) / max(vFac.x, 0.1), fx = vMUv.x / max(bayW, 0.1);
+        vec2 f = fract(vec2(fx, fy));
+        // Once a floor/bay cell is smaller than a pixel, fade the repeating window treatment into a stable,
+        // low-frequency facade tone instead of letting the pattern shimmer.
+        float cellFoot = max(fwidth(fx), fwidth(fy));
+        float cellDetail = 1.0 - smoothstep(0.6, 1.8, cellFoot);
+        float upper = hasBays * step(vFac.z, vMUv.y);
+        float inside = upper * smoothstep(0.0, 0.035, 0.22 - abs(f.x - 0.5)) * smoothstep(0.0, 0.04, f.y - 0.22) * smoothstep(0.0, 0.04, 0.84 - f.y) * cellDetail;
+        float frame = upper * (1.0 - smoothstep(0.0, 0.035, 0.22 - abs(f.x - 0.5))) * smoothstep(0.0, 0.04, f.y - 0.18) * smoothstep(0.0, 0.04, 0.88 - f.y) * cellDetail;
+        float broadLit = 0.46 + 0.08 * sin(vFac.w * 23.0 + vMUv.y * 0.17 + vMUv.x * 0.013);
+        float lit = broadLit * uNightF;
+        float warmTone = 0.5 + 0.2 * sin(vFac.w * 17.0 + vMUv.y * 0.11);
+        float coolTone = 0.5 + 0.2 * sin(vFac.w * 13.0 + vMUv.x * 0.07);
+        vec3 warm = mix(vec3(0.65, 0.24, 0.07), vec3(1.0, 0.58, 0.22), warmTone);
+        vec3 cool = mix(vec3(0.08, 0.18, 0.24), vec3(0.24, 0.42, 0.5), coolTone);
+        vec3 room = mix(vec3(0.012, 0.02, 0.032), warm, lit) * (0.7 + 0.3 * smoothstep(0.2, 0.9, f.y));
+        room = mix(room, cool, 0.06 * lit);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.028, 0.035, 0.05), inside);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.28, 0.27, 0.25), frame * 0.65);
+        winMask = inside; winCol = room;
+        // Readable signs belong to the authored storefront meshes; shader-only walls stop at the broad window grid.
+        diffuseColor.rgb *= 0.78 + 0.22 * smoothstep(0.0, 2.2, vMUv.y);`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
-        '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.08, winMask);',
+        '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.52, winMask);',
       )
       .replace(
         '#include <emissivemap_fragment>',
-        '#include <emissivemap_fragment>\ntotalEmissiveRadiance += winCol * winMask * (1.0 - 0.7 * winEdge);',
+        '#include <emissivemap_fragment>\ntotalEmissiveRadiance += winCol * winMask * 0.42;',
       );
   };
   m.customProgramCacheKey = () => 'flatfacade';

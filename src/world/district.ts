@@ -195,7 +195,17 @@ export async function buildDistrict(scene: T.Scene, x: number, z: number, step?:
   const d = DIST.data;
   if (!d) return;
   const [x0, x1, z0, z1] = DIST.win;
-  Object.assign(HERO, { x0, x1, z0, z1 });
+  // The street facade generator was authored for the Harlem slice, whose hero rectangle is centred at the origin. The
+  // playable Midtown data is in the shared NYC frame, so move that same detail budget onto the player's opening
+  // blocks. This is what puts real cornices, fire escapes, storefront glazing and roof tanks in the foreground instead
+  // of leaving the entire district as shader-only boxes.
+  const heroRadius = isTouch ? 125 : 240;
+  Object.assign(HERO, {
+    x0: Math.max(x0, x - heroRadius),
+    x1: Math.min(x1, x + heroRadius),
+    z0: Math.max(z0, z - heroRadius),
+    z1: Math.min(z1, z + heroRadius),
+  });
   // Midtown towers: full facade detail (windows with reveals, sills, fire escapes) on the lower floors only, the
   // shader facade above. The cap follows the quality setting at load.
   DETAIL.top = isTouch
@@ -208,7 +218,13 @@ export async function buildDistrict(scene: T.Scene, x: number, z: number, step?:
         ? 20
         : 30;
   FACADE_OPTS.shareMaterials = true;
-  FACADE_OPTS.isStreet = (px, pz) => DIST.gi!.isRaised(px, pz) || DIST.gi!.isRoad(px, pz);
+  // Low preset keeps the same brick/glass facade shader and wet lighting, but skips the geometry-heavy interior
+  // mapper. This prevents mobile/SwiftShader from turning every shop window into unstable white stipple while the
+  // medium/high presets retain full reveals, fire escapes and enterable-looking storefronts.
+  FACADE_OPTS.isStreet =
+    ENV.quality === 'low'
+      ? () => false
+      : (px, pz) => DIST.gi!.isRaised(px, pz) || DIST.gi!.isRoad(px, pz);
   POOL.ppm = 1.5;
   await loadManifest();
   DIST.scene = scene;
@@ -223,10 +239,11 @@ export async function buildDistrict(scene: T.Scene, x: number, z: number, step?:
   scene.add(g);
   DIST.group = g;
   // no planar reflection pass in the game (it would draw the whole city twice): the wet shader reflects one colour
-  // instead, a dim share of the haze colour that follows the time of day (updDistrict), plus the light pools
+  // instead, a dim share of the haze colour that follows the time of day (updDistrict), plus the light pools. Start
+  // the reference city with a rain-darkened film and puddles; the normal clock dries it gradually when rain is off.
   WET.tLight.value = REFL;
   WET.tSoft.value = REFL;
-  WET.uWet.value = 0.1;
+  WET.uWet.value = 0.68;
   DIST.rig = new LightRig(scene, DIST.lights, 6);
   // far versions of every block, like the game's own tiles; then the detailed blocks around the start
   // (merged into a few large meshes; each block's c.lo is a handle that shows or hides it: world/loTiles.ts)
